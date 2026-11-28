@@ -84,14 +84,27 @@ func (s *EmbeddedBrowserService) Update(ctx context.Context, document, slot, add
 		return state, errors.New("CEF_PRESENTER_WINDOW_CHANGED")
 	}
 	// A live covered view retains its last clip. An unmount still physically hides it.
-	if runtime.GOOS == "windows" && gate.blocked && visible && address == "" {
+	held := gate.blocked || underlayPressActive(parent)
+	if runtime.GOOS == "windows" && held && visible && address == "" {
 		err := call(ctx, s.Client, "EmbeddedBrowserService", "CoveredLayout", []any{parent, gate.admission.Lease, slot}, &state)
 		return state, err
 	}
-	visible = visible && !gate.blocked
+	visible = visible && !held
 	err = call(ctx, s.Client, "EmbeddedBrowserService", "Update", []any{parent, gate.admission.Lease, slot, address, bounds, zoom, visible, presenterDisplayRevision(parent)}, &state)
 	// Native Present can succeed while the document is still loading. Protect
 	// that guest now: later State polling alone does not issue another Update.
+	if err == nil {
+		if fenceErr := acknowledgeUnderlaySlot(parent, slot, state); fenceErr != nil {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			hideErr := call(cleanup, s.Client, "EmbeddedBrowserService", "Hide", nil, nil)
+			cancel()
+			if hideErr == nil {
+				state.Visible = false
+				state.RetainedPixels = false
+			}
+			return state, errors.Join(fenceErr, hideErr)
+		}
+	}
 	if err == nil && state.Visible {
 		if protectionErr := protectPresenterWindow(window); protectionErr != nil {
 			// Preserve this window's gate and trusted context through the Hide barrier.
@@ -314,6 +327,7 @@ func (s *EmbeddedBrowserService) BeginDocument(ctx context.Context, document str
 		gate.admission = admission
 		gate.parent = parent
 		gate.blocked = false
+		resetUnderlayInput(parent)
 	}
 	return true, err
 }
@@ -341,7 +355,7 @@ func (s *EmbeddedBrowserService) SelectControl(ctx context.Context, document, ge
 		return automation.OwnedSelectionState{}, err
 	}
 	defer gate.Unlock()
-	if gate.blocked {
+	if gate.blocked || underlayPressActive(gate.parent) {
 		return automation.OwnedSelectionState{}, errors.New("BROWSER_VIEW_HIDDEN")
 	}
 	window, err := trustedWindow(ctx)

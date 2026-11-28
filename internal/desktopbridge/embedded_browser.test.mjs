@@ -43,7 +43,7 @@ test('shell resamples the last resize after native bounds settle and cancels it 
 test('ancestor clipping hides retained pages and late Present cannot revive an unmounted slot',async()=>{
  const requests=[],listeners=new Map();let id=0,collapsed=false,width=200,left=0,visibility='visible';const mutations=[],resizes=[];
  const fills=[];
- const element={isConnected:true,getBoundingClientRect:()=>({left,top:0,right:left+width,bottom:100}),getClientRects:()=>[1],closest:()=>({closest:()=>({hasAttribute:()=>!collapsed})}),setAttribute(){},removeAttribute(){}};
+ const element={isConnected:true,getBoundingClientRect:()=>({left,top:0,right:left+width,bottom:100}),getClientRects:()=>[1],closest:selector=>selector==='[data-dockkit-pane]'?null:({closest:()=>({hasAttribute:()=>!collapsed})}),setAttribute(){},removeAttribute(){}};
  const parent={postMessage:m=>requests.push(m)};
  const intersections=[],timers=new Map();
  class IntersectionObserver {
@@ -54,7 +54,7 @@ test('ancestor clipping hides retained pages and late Present cannot revive an u
   unobserve(){}
   disconnect(){}
  }
- const context=vm.createContext({console,URL,decodeURIComponent,location:{ancestorOrigins:['wails://localhost'],hash:'#__dsh_work_doc=doc'},parent,window:{},innerWidth:500,innerHeight:500,crypto:{randomUUID:()=>String(++id)},setTimeout:(fn,ms)=>{const n=++id;if(ms===25)timers.set(n,fn);return n},clearTimeout:n=>timers.delete(n),setInterval:()=>++id,clearInterval(){},ResizeObserver:class{constructor(fn){resizes.push(fn)}observe(){}disconnect(){}},IntersectionObserver,MutationObserver:class{constructor(fn){mutations.push(fn)}observe(){}},getComputedStyle:()=>({visibility}),document:{head:{append(){}},body:{prepend:e=>fills.push(e)},documentElement:{},createElement:()=>({style:{},setAttribute(){}}),querySelectorAll:()=>[],getElementById:()=>element},addEventListener:(type,fn)=>listeners.set(type,[...(listeners.get(type)||[]),fn]),removeEventListener(){}});
+ const context=vm.createContext({console,URL,decodeURIComponent,requestAnimationFrame:fn=>setImmediate(fn),location:{ancestorOrigins:['wails://localhost'],hash:'#__dsh_work_doc=doc'},parent,window:{},innerWidth:500,innerHeight:500,crypto:{randomUUID:()=>String(++id)},setTimeout:(fn,ms)=>{const n=++id;if(ms===25)timers.set(n,fn);return n},clearTimeout:n=>timers.delete(n),setInterval:()=>++id,clearInterval(){},ResizeObserver:class{constructor(fn){resizes.push(fn)}observe(){}disconnect(){}},IntersectionObserver,MutationObserver:class{constructor(fn){mutations.push(fn)}observe(){}},getComputedStyle:()=>({visibility}),document:{head:{append(){}},body:{prepend:e=>fills.push(e)},documentElement:{},createElement:()=>({style:{},setAttribute(){}}),querySelectorAll:()=>[],getElementById:()=>element},addEventListener:(type,fn)=>listeners.set(type,[...(listeners.get(type)||[]),fn]),removeEventListener(){}});
  vm.runInContext(readFileSync(new URL('./embedded_browser.js',import.meta.url),'utf8'),context);
  const respond=(m,value)=>{for(const fn of listeners.get('message')||[])fn({source:parent,origin:'wails://localhost',data:{version:1,type:'dsh-work/browser-result',id:m.id,value}})};
  for(const fn of listeners.get('DOMContentLoaded')||[])fn();await tick();
@@ -554,4 +554,35 @@ test('artifact copy uses the trusted Host locale and updates existing documents'
  assert.equal(messages.at(-1).type,'dsh-work/browser-artifact-labels');
  assert.equal(messages.at(-1).document,'doc');
  assert.equal(messages.at(-1).value.scope,'ja-JP:browser.artifact.scope');
+});
+
+test('underlay switch waits for hard hide and rejects the delayed old tab layout',async()=>{
+ const source=readFileSync(new URL('../../frontend/src/embedded-browser.ts',import.meta.url),'utf8');
+ const hardHide=deferred(),calls=[],messages=[];
+ const bindings={
+  BeginDocument:async()=>true,Availability:async()=>({state:'ready',code:'CEF_READY'}),Capability:async()=>true,
+  SettleUnderlayInput:async token=>{calls.push(['hide',token]);return await hardHide.promise},
+  Update:async(_doc,slot,_url,_bounds,visible)=>{calls.push(['update',slot,visible]);return{state:'ready',visible,bounds:{X:70,Y:100,Width:100,Height:100}}},
+ };
+ const exports={};const context=vm.createContext({
+  exports,require:()=>({t:key=>key,subscribeLocale:()=>{},EmbeddedBrowserService:bindings,bridgeOrigin:globalThis.__DSH_WORK_ORIGINS__.origin}),
+  location:{search:'?browser-underlay=1'},document:{documentElement:{dataset:{}}},devicePixelRatio:1,
+  URL,Promise,Error,Number,ResizeObserver:class{observe(){}}
+ });
+ vm.runInContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,context);
+ const frame={hidden:false,getAttribute:()=> 'http://dsh/',contentWindow:{postMessage:m=>messages.push(m)},getBoundingClientRect:()=>({left:0,top:40,right:500,bottom:340,width:500,height:300}),clientWidth:500,clientHeight:300};
+ const bridge=exports.embeddedBrowserBridge(frame);await bridge.retireDocument('doc');bridge.activateDocument('doc');
+ const send=(action,fields)=>bridge.handle({data:{version:1,type:'dsh-work/browser',document:'doc',action,...fields}});
+ const update=(id,slot,layoutRevision)=>send('update',{id,slot,address:'',visible:true,rect:{x:70,y:60,width:100,height:100},layoutRevision});
+ update('old-initial','old',0);await tick();
+ send('underlay-settle',{id:'settle'});await tick();
+ update('old-late','old',0);await tick();
+ assert.deepEqual(calls,[['update','old',true],['hide','doc']]);
+ assert.equal(messages.some(m=>m.layoutRevision===1),false);
+ hardHide.resolve(true);await tick();
+ assert.equal(messages.find(m=>m.id==='old-late').errorCode,'CEF_PRESENTATION_LAYOUT_STALE');
+ const selection=messages.find(m=>m.type==='dsh-work/browser-blocked'&&m.layoutRevision===1);
+ assert.equal(selection.blocked,false);
+ update('current','new',1);await tick();
+ assert.deepEqual(calls,[['update','old',true],['hide','doc'],['update','new',true]]);
 });

@@ -144,6 +144,20 @@ export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
    const execute=async()=>{
     if(!accepting||documentToken!==token)throw Error("Browser document retired");
     if(m.action==="artifact-labels")return artifactLabels();
+    if(m.action==="underlay-strips"){
+     if(!underlay||!Array.isArray(m.strips)||m.strips.length>16)throw Error("Invalid switch geometry");
+     return EmbeddedBrowserService.ConfigureUnderlayInput(token,m.strips.map(clamp));
+    }
+    if(m.action==="underlay-settle"){
+     if(!underlay)throw Error("Invalid switch acknowledgement");
+     if(!await EmbeddedBrowserService.SettleUnderlayInput(token)||!accepting||documentToken!==token)return false;
+     visibleSlots.clear();coveredSlots.clear();
+     // Updates sampled before this press cannot reopen the retired HWND.
+     layoutRevision++;
+     const src=frame.getAttribute("src"),origin=src?bridgeOrigin(src):undefined;
+     if(origin)frame.contentWindow?.postMessage({version:1,type:"dsh-work/browser-blocked",document:token,blocked:occlusions.size>0,layoutRevision,...coverMode},origin);
+     return true;
+    }
     const prepare=async()=>{
      if(!accepting||documentToken!==token)throw Error("Browser document retired");
      if(!enabled){await ensureAvailability();if(!accepting||documentToken!==token)throw Error("Browser document retired");enabled=await EmbeddedBrowserService.Capability();if(!accepting||documentToken!==token)throw Error("Browser document retired");if(!enabled)throw Error("Embedded browser is unavailable")}

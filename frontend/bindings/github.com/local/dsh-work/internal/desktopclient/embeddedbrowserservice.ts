@@ -43,6 +43,14 @@ export function Capability(): $CancellablePromise<boolean> {
     return $Call.ByID(3254308590);
 }
 
+/**
+ * ConfigureUnderlayInput accepts only current-document DSH strip geometry.
+ * The native HWND and all guest bounds come from the trusted host.
+ */
+export function ConfigureUnderlayInput(document: string, strips: embeddedbrowser$0.SlotBounds[] | null): $CancellablePromise<void> {
+    return $Call.ByID(1879400764, document, strips);
+}
+
 export function Detach(document: string, slot: string): $CancellablePromise<void> {
     return $Call.ByID(3944625447, document, slot);
 }
@@ -93,6 +101,14 @@ export function SelectControl(document: string, generation: string, session: str
  */
 export function SetOcclusion(document: string, blocked: boolean): $CancellablePromise<embeddedbrowser$0.Preview[] | null> {
     return $Call.ByID(28883977, document, blocked);
+}
+
+/**
+ * SettleUnderlayInput acknowledges one native press only after the old views
+ * have lost both their HWND hit route and their presentation authorization.
+ */
+export function SettleUnderlayInput(document: string): $CancellablePromise<boolean> {
+    return $Call.ByID(4167085069, document);
 }
 
 export function State(document: string, slot: string): $CancellablePromise<embeddedbrowser$0.ViewState> {

@@ -51,6 +51,47 @@
   for(const node of next){if(!cut.has(node)){node.setAttribute('data-dsh-work-underlay-cut','');cut.add(node)}}
  }
  const pages=new Set(),artifactPages=new Map();let artifactLabels,artifactLabelRevision=0;
+ // The pinned sidebar renders each tab body with its occurrence marker. The
+ // pane area above that body contains the strip (including the add control).
+ function underlayStrips(){
+  const result=[];
+  for(const pane of document.querySelectorAll('[data-sidebar-right-open] [data-dockkit-pane]')){
+   if(pane.closest('[hidden],[aria-hidden="true"]'))continue;
+   const body=[...pane.querySelectorAll('div[data-sidebar-right-occurrence]')].find(el=>el.closest('[data-dockkit-pane]')===pane&&el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
+   if(!body)continue;
+   const extent=pane.getBoundingClientRect(),bottom=body.getBoundingClientRect().top;
+   if(extent.width>0&&bottom>extent.top)result.push({x:extent.left,y:extent.top,width:extent.width,height:bottom-extent.top});
+  }
+  return result.slice(0,16);
+ }
+ let lastStrips='[]',stripQueued=false,pressed=false;
+ function refreshStrips(){
+  if(!liveCover||stripQueued)return;
+  stripQueued=true;
+  requestAnimationFrame(()=>{
+   stripQueued=false;
+   const strips=underlayStrips(),key=JSON.stringify(strips);
+   if(key===lastStrips)return;
+   lastStrips=key;
+   void request('underlay-strips',{strips}).catch(()=>{
+    if(lastStrips===key)lastStrips='';
+   });
+  });
+ }
+ addEventListener('mousedown',event=>{
+  if(!liveCover||!event.isTrusted||event.button!==0)return;
+  const x=event.clientX,y=event.clientY;
+  pressed=underlayStrips().some(b=>x>=b.x&&x<b.x+b.width&&y>=b.y&&y<b.y+b.height);
+ },true);
+ function settleStrip(){
+  if(!pressed)return;
+  pressed=false;
+  // Let the trusted pointer handler and its click finish before asking the
+  // shell to retire the old layout. No original click is replayed.
+  requestAnimationFrame(()=>void request('underlay-settle').catch(error=>console.error('Unable to retire browser input',String(error))));
+ }
+ addEventListener('mouseup',event=>{if(event.isTrusted&&event.button===0)settleStrip()},true);
+ addEventListener('blur',settleStrip);
  const applyArtifactLabels=value=>{artifactLabels=value;artifactLabelRevision++;for(const page of pages)page.labelsChanged()};
  function request(action,data={}){return new Promise((resolve,reject)=>{const id=crypto.randomUUID();const timer=action==='artifact-open'?undefined:setTimeout(()=>{pending.delete(id);reject(Error('Browser request timed out'))},12000);pending.set(id,{resolve,reject,timer});parent.postMessage({version:1,type:'dsh-work/browser',id,action,document:documentToken,...data},shellOrigin)})}
  addEventListener('message',event=>{
@@ -64,7 +105,7 @@
    if(!Number.isSafeInteger(nextRevision)||nextRevision<layoutRevision)return;
    const remeasure=nextRevision!==layoutRevision||(blocked&&!m.blocked);
    liveCover=m.liveCover===true;blocked=!!m.blocked;layoutRevision=nextRevision;
-   refreshCut();
+   refreshCut();refreshStrips();
    for(const page of pages)page.schedule(remeasure);
    return;
   }
@@ -88,7 +129,7 @@
   for(const e of modals)if(!e.hasAttribute('data-dsh-work-modal-ready')){const mask=maskFor(e);if(mask){mask.setAttribute('data-dsh-work-modal-pending','');pendingMasks.add(mask)}}
   modalQueue=modalQueue.catch(()=>{}).then(async()=>{if(revision!==modalRevision)return;await request('modal-overlay',{blocked:active.length>0});if(revision!==modalRevision)return;for(const e of active)if(e.isConnected){e.setAttribute('data-dsh-work-modal-ready','');readyModals.add(e)}for(const mask of pendingMasks)mask.removeAttribute('data-dsh-work-modal-pending');pendingMasks.clear()}).catch(error=>console.error('Browser modal pause failed',String(error)));
  };
- const modalObserver=new MutationObserver(()=>{scanModals();for(const page of pages)page.schedule()});modalObserver.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['role','aria-modal','data-shortcut-modal','hidden','open','class','style','aria-hidden','data-sidebar-right-open']});
+ const modalObserver=new MutationObserver(()=>{scanModals();refreshStrips();for(const page of pages)page.schedule()});modalObserver.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['role','aria-modal','data-shortcut-modal','hidden','open','class','style','aria-hidden','data-sidebar-right-open']});
  // A CSS transition can finish without a resize or a new intersection entry.
  const onLayoutTransition=event=>{
   if(event.propertyName==='visibility')for(const page of pages)page.schedule();
@@ -314,11 +355,14 @@
    if(!rect)return{rect:{x:0,y:0,width:0,height:0},visible:false};
    const dock=container.closest?.('[data-dockkit-host="dock"]'),panel=dock?.closest('[data-sidebar-right-panel]');
    const collapsed=panel&&!panel.hasAttribute('data-sidebar-right-open');
+   const pane=liveCover?container.closest?.('[data-dockkit-pane]'):null;
+   const selected=pane?.querySelector?.('[role="tab"][aria-selected="true"] [data-sidebar-right-tab]');
+   const selectedHere=!pane||selected?.getAttribute('data-sidebar-right-tab')===options.key;
    const left=Math.min(innerWidth,Math.max(0,rect.left+(intersectionClip?.left??0)));
    const top=Math.min(innerHeight,Math.max(0,rect.top+(intersectionClip?.top??0)));
    const right=Math.min(innerWidth,rect.right-(intersectionClip?.right??0));
    const bottom=Math.min(innerHeight,rect.bottom-downloadHeight,rect.bottom-(intersectionClip?.bottom??0));
-   return{rect:{x:left,y:top,width:Math.max(0,right-left),height:Math.max(0,bottom-top)},visible:mounted&&!choosing&&!collapsed&&intersecting&&container.isConnected&&container.getClientRects().length>0&&getComputedStyle(container).visibility!=='hidden'&&right>left&&bottom>top};
+   return{rect:{x:left,y:top,width:Math.max(0,right-left),height:Math.max(0,bottom-top)},visible:mounted&&!choosing&&!collapsed&&selectedHere&&intersecting&&container.isConnected&&container.getClientRects().length>0&&getComputedStyle(container).visibility!=='hidden'&&right>left&&bottom>top};
   };
   const canInteract=()=>!blocked&&acknowledgedLayout===layoutRevision&&acknowledgedMount===mountGeneration&&geometry().visible;
   const enqueue=task=>{const result=queued.then(task);queued=result.catch(error=>{if(!disposed&&error?.code!=='CEF_PRESENTATION_LAYOUT_STALE'&&!/CEF_(DIALOG|POPUP)_AUTHORIZATION_CHANGED/.test(String(error)))fail(error)});return result};
@@ -354,7 +398,7 @@
    const right=Math.min(rect.x+rect.width,native.right),bottom=Math.min(rect.y+rect.height,native.bottom);
    if(!(right>left&&bottom>top))return null;
    return {container,rect:{left,top,right,bottom}};
-  },intersectsOverlay(e){if(!mounted||!container||!container.isConnected)return false;const a=container.getBoundingClientRect(),b=e.getBoundingClientRect();const l=Math.max(a.left,b.left),t=Math.max(a.top,b.top),r=Math.min(a.right,b.right),bottom=Math.min(a.bottom,b.bottom);if(r<=l||bottom<=t)return false;const x=(l+r)/2,y=(t+bottom)/2;const top=document.elementFromPoint(x,y);return !!top&&(e===top||e.contains(top))},labelsChanged:()=>publish({...state}),applyPreview(p){if(!mounted||!container||!view)return;clearPreview();previewIdentity=identity(view);previewLayer=document.createElement('div');previewLayer.className='dsh-browser-preview';previewLayer.setAttribute('aria-hidden','true');if(p&&identity(p)===previewIdentity&&/^[-A-Za-z0-9+/=]+$/.test(p.data)&&p.data.length<=6*1024*1024)previewLayer.style.backgroundImage=`url(data:image/png;base64,${p.data})`;else previewLayer.textContent=view.state==='loading'?'页面加载中…':'页面暂时隐藏';if(getComputedStyle(container).position==='static')container.style.position='relative';syncPreviewBounds();container.prepend(previewLayer)},visible:canInteract,select:()=>{if(!view?.lease||view.state!=='ready'||!canInteract())throw Error('Reload the visible page first');return request('select-control',{session,slot,lease:view.lease})},schedule(remeasure=false){if(disposed||!mounted)return;if(remeasure)lastGeometry='';refreshCut();scanModals();syncOverlay();
+  },intersectsOverlay(e){if(!mounted||!container||!container.isConnected)return false;const a=container.getBoundingClientRect(),b=e.getBoundingClientRect();const l=Math.max(a.left,b.left),t=Math.max(a.top,b.top),r=Math.min(a.right,b.right),bottom=Math.min(a.bottom,b.bottom);if(r<=l||bottom<=t)return false;const x=(l+r)/2,y=(t+bottom)/2;const top=document.elementFromPoint(x,y);return !!top&&(e===top||e.contains(top))},labelsChanged:()=>publish({...state}),applyPreview(p){if(!mounted||!container||!view)return;clearPreview();previewIdentity=identity(view);previewLayer=document.createElement('div');previewLayer.className='dsh-browser-preview';previewLayer.setAttribute('aria-hidden','true');if(p&&identity(p)===previewIdentity&&/^[-A-Za-z0-9+/=]+$/.test(p.data)&&p.data.length<=6*1024*1024)previewLayer.style.backgroundImage=`url(data:image/png;base64,${p.data})`;else previewLayer.textContent=view.state==='loading'?'页面加载中…':'页面暂时隐藏';if(getComputedStyle(container).position==='static')container.style.position='relative';syncPreviewBounds();container.prepend(previewLayer)},visible:canInteract,select:()=>{if(!view?.lease||view.state!=='ready'||!canInteract())throw Error('Reload the visible page first');return request('select-control',{session,slot,lease:view.lease})},schedule(remeasure=false){if(disposed||!mounted)return;if(remeasure)lastGeometry='';refreshStrips();refreshCut();scanModals();syncOverlay();
    // ResizeObserver already follows layout frames. Timers are throttled in
    // covered WebViews, so dispatch directly and coalesce while native is busy.
    if(layoutQueued)return;const key=JSON.stringify(geometry());if(key===lastGeometry)return;
