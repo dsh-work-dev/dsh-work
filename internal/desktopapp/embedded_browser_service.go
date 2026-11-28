@@ -77,6 +77,13 @@ func (s *embeddedBrowserService) State(ctx context.Context, slot string) (embedd
 	}
 	return s.Registry.State(ctx, peer, surface, slot)
 }
+func (s *embeddedBrowserService) CoveredLayout(ctx context.Context, parent uint64, lease, slot string) (embeddedbrowser.ViewState, error) {
+	peer, surface, err := s.peer(ctx)
+	if err != nil {
+		return embeddedbrowser.ViewState{}, err
+	}
+	return s.Registry.CoveredLayout(ctx, peer, surface, uintptr(parent), lease, slot)
+}
 func (s *embeddedBrowserService) Hide(ctx context.Context) error {
 	peer, surface, err := s.peer(ctx)
 	if err != nil {

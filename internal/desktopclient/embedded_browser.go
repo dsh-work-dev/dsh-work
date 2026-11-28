@@ -75,14 +75,6 @@ func (s *EmbeddedBrowserService) Update(ctx context.Context, document, slot, add
 	if document == "" || gate.document != document {
 		return embeddedbrowser.ViewState{}, errors.New("CEF_PRESENTER_DOCUMENT_RETIRED")
 	}
-	// A live covered Windows view retains its last clip. Unmounts still
-	// follow the ordinary hide path; blocked geometry cannot reveal new pixels.
-	if runtime.GOOS == "windows" && gate.blocked && visible && address == "" {
-		var state embeddedbrowser.ViewState
-		err := call(ctx, s.Client, "EmbeddedBrowserService", "State", []any{slot}, &state)
-		return state, err
-	}
-	visible = visible && !gate.blocked
 	var state embeddedbrowser.ViewState
 	parent, zoom, err := presenterNativeWindow(window)
 	if err != nil {
@@ -91,6 +83,12 @@ func (s *EmbeddedBrowserService) Update(ctx context.Context, document, slot, add
 	if gate.parent != parent || gate.admission.Lease == "" {
 		return state, errors.New("CEF_PRESENTER_WINDOW_CHANGED")
 	}
+	// A live covered view retains its last clip. An unmount still physically hides it.
+	if runtime.GOOS == "windows" && gate.blocked && visible && address == "" {
+		err := call(ctx, s.Client, "EmbeddedBrowserService", "CoveredLayout", []any{parent, gate.admission.Lease, slot}, &state)
+		return state, err
+	}
+	visible = visible && !gate.blocked
 	err = call(ctx, s.Client, "EmbeddedBrowserService", "Update", []any{parent, gate.admission.Lease, slot, address, bounds, zoom, visible, presenterDisplayRevision(parent)}, &state)
 	// Native Present can succeed while the document is still loading. Protect
 	// that guest now: later State polling alone does not issue another Update.

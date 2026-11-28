@@ -140,11 +140,66 @@ func TestNativeOcclusionAcknowledgesDisabledPixelsWithoutPreview(t *testing.T) {
 		if err := <-done; err != nil {
 			t.Fatal(err)
 		}
-		if p.view.Visible || p.view.Epoch != mode.epoch || p.retainedPixels != mode.live {
+		if p.view.Visible || p.view.Epoch != mode.epoch || p.view.RetainedPixels != mode.live {
 			t.Fatalf("incorrect state after native acknowledgement: %+v", p.view)
 		}
 		if p.matchesLayout(bounds, false, 0) == mode.live {
 			t.Fatal("invisible cached geometry must not skip physically hiding retained pixels")
 		}
+	}
+}
+
+func TestUnderlayRetiresUnacknowledgedGuestBeforeReplacement(t *testing.T) {
+	host, peer := net.Pipe()
+	t.Cleanup(func() { host.Close(); peer.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := peer.SetDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	b := &Broker{conn: host, generation: "fixture", done: make(chan struct{}), closed: make(chan struct{}), controls: map[string]chan controlResult{}}
+	go b.receive()
+	r := NewPresenterRegistry(b)
+	r.liveUnderlay = true
+	owner := PresenterPeer{PID: 42, Started: 1}
+	old := &presentation{peer: owner, surface: "workbench", parent: 3, target: &OwnedTarget{broker: b, owner: "old"}, epoch: 1}
+	current := &presentation{peer: owner, surface: "workbench", parent: 3, target: &OwnedTarget{broker: b, owner: "current"}, epoch: 1}
+	r.views[presentationKey("workbench", "old")] = old
+	r.views[presentationKey("workbench", "current")] = current
+	exchange := func(kind, route, failure string) {
+		t.Helper()
+		var m struct{ Kind, Request, Route string }
+		if err := browsernative.ReadWireMessage(peer, &m); err != nil {
+			t.Fatal(err)
+		}
+		if m.Kind != kind || m.Route != route {
+			t.Fatalf("wanted %s %s; got %+v", kind, route, m)
+		}
+		response := map[string]any{"kind": "target.result", "request": m.Request, "generation": "fixture"}
+		if failure != "" {
+			response["error"] = failure
+		} else {
+			response["result"] = map[string]any{}
+		}
+		if err := browsernative.WriteWireMessage(peer, response); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bounds := PixelBounds{X: 60, Y: 70, Width: 500, Height: 400}
+	result := make(chan error, 1)
+	go func() { _, err := r.presentLocked(ctx, old, bounds, true, map[string]any{}); result <- err }()
+	exchange("target.present", "old", "fixture-present-no-ack")
+	if err := <-result; err == nil || old.view.Visible || !old.uncertainNative {
+		t.Fatalf("failed Present lost its possible physical occupant: %v %+v", err, old.view)
+	}
+	go func() { result <- r.retireOverlapping(ctx, current, bounds) }()
+	exchange("target.hide", "old", "fixture-hide-no-ack")
+	if err := <-result; err == nil || !old.uncertainNative {
+		t.Fatal("failed Hide released the slot")
+	}
+	go func() { result <- r.retireOverlapping(ctx, current, bounds) }()
+	exchange("target.hide", "old", "")
+	if err := <-result; err != nil || old.uncertainNative {
+		t.Fatal("acknowledged Hide did not release the slot", err)
 	}
 }

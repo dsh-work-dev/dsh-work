@@ -11,10 +11,10 @@
   if(!liveCover)return;
   const next=new Set(),holes=[];
   for(const page of pages){
-   const slot=page.underlaySlot();
-   if(!slot)continue;
-   holes.push(slot.getBoundingClientRect());
-   for(let node=slot;node;node=node.parentElement)next.add(node);
+   const cutout=page.underlaySlot();
+   if(!cutout)continue;
+   holes.push(cutout.rect);
+   for(let node=cutout.container;node;node=node.parentElement)next.add(node);
   }
   if(next.size&&!cutStyle){
    cutStyle=document.createElement('style');
@@ -27,7 +27,22 @@
   }
   if(cutBackground){
    const rectangle=(l,t,r,b)=>'M '+l+' '+t+' H '+r+' V '+b+' H '+l+' Z';
-   const path=[rectangle(0,0,innerWidth,innerHeight),...holes.map(h=>rectangle(h.left,h.top,h.right,h.bottom))].join(' ');
+   // Slabs form a union: overlap between asynchronously sampled slots must
+   // not cancel out the aperture under the even/odd path fill rule.
+   const ys=[...new Set(holes.flatMap(h=>[h.top,h.bottom]))].sort((a,b)=>a-b);
+   const cuts=[];
+   for(let row=1;row<ys.length;row++){
+    const top=ys[row-1],bottom=ys[row];
+    const spans=holes.filter(h=>h.top<=top&&h.bottom>=bottom).sort((a,b)=>a.left-b.left);
+    let left,right;
+    for(const span of spans){
+     if(right!==undefined&&span.left>right){cuts.push(rectangle(left,top,right,bottom));left=right=undefined}
+     if(left===undefined)left=span.left;
+     right=Math.max(right??span.right,span.right);
+    }
+    if(left!==undefined)cuts.push(rectangle(left,top,right,bottom));
+   }
+   const path=[rectangle(0,0,innerWidth,innerHeight),...cuts].join(' ');
    if(cutBackground.hidden!==!next.size)cutBackground.hidden=!next.size;
    const clip='path(evenodd,"'+path+'")';
    if(lastCutPath!==clip){lastCutPath=clip;cutBackground.style.clipPath=clip}
@@ -332,7 +347,14 @@
     return accept(value);
    });
   };
-  const page={key:options.key,slot,underlaySlot(){return geometry().visible&&view?.state==="ready"?container:null},intersectsOverlay(e){if(!mounted||!container||!container.isConnected)return false;const a=container.getBoundingClientRect(),b=e.getBoundingClientRect();const l=Math.max(a.left,b.left),t=Math.max(a.top,b.top),r=Math.min(a.right,b.right),bottom=Math.min(a.bottom,b.bottom);if(r<=l||bottom<=t)return false;const x=(l+r)/2,y=(t+bottom)/2;const top=document.elementFromPoint(x,y);return !!top&&(e===top||e.contains(top))},labelsChanged:()=>publish({...state}),applyPreview(p){if(!mounted||!container||!view)return;clearPreview();previewIdentity=identity(view);previewLayer=document.createElement('div');previewLayer.className='dsh-browser-preview';previewLayer.setAttribute('aria-hidden','true');if(p&&identity(p)===previewIdentity&&/^[-A-Za-z0-9+/=]+$/.test(p.data)&&p.data.length<=6*1024*1024)previewLayer.style.backgroundImage=`url(data:image/png;base64,${p.data})`;else previewLayer.textContent=view.state==='loading'?'页面加载中…':'页面暂时隐藏';if(getComputedStyle(container).position==='static')container.style.position='relative';syncPreviewBounds();container.prepend(previewLayer)},visible:canInteract,select:()=>{if(!view?.lease||view.state!=='ready'||!canInteract())throw Error('Reload the visible page first');return request('select-control',{session,slot,lease:view.lease})},schedule(remeasure=false){if(disposed||!mounted)return;if(remeasure)lastGeometry='';scanModals();syncOverlay();
+  const page={key:options.key,slot,underlaySlot(){
+   const {rect,visible}=geometry(),native=view?.aperture;
+   if(!visible||!native||(!view.visible&&!view.retainedPixels))return null;
+   const left=Math.max(rect.x,native.left),top=Math.max(rect.y,native.top);
+   const right=Math.min(rect.x+rect.width,native.right),bottom=Math.min(rect.y+rect.height,native.bottom);
+   if(!(right>left&&bottom>top))return null;
+   return {container,rect:{left,top,right,bottom}};
+  },intersectsOverlay(e){if(!mounted||!container||!container.isConnected)return false;const a=container.getBoundingClientRect(),b=e.getBoundingClientRect();const l=Math.max(a.left,b.left),t=Math.max(a.top,b.top),r=Math.min(a.right,b.right),bottom=Math.min(a.bottom,b.bottom);if(r<=l||bottom<=t)return false;const x=(l+r)/2,y=(t+bottom)/2;const top=document.elementFromPoint(x,y);return !!top&&(e===top||e.contains(top))},labelsChanged:()=>publish({...state}),applyPreview(p){if(!mounted||!container||!view)return;clearPreview();previewIdentity=identity(view);previewLayer=document.createElement('div');previewLayer.className='dsh-browser-preview';previewLayer.setAttribute('aria-hidden','true');if(p&&identity(p)===previewIdentity&&/^[-A-Za-z0-9+/=]+$/.test(p.data)&&p.data.length<=6*1024*1024)previewLayer.style.backgroundImage=`url(data:image/png;base64,${p.data})`;else previewLayer.textContent=view.state==='loading'?'页面加载中…':'页面暂时隐藏';if(getComputedStyle(container).position==='static')container.style.position='relative';syncPreviewBounds();container.prepend(previewLayer)},visible:canInteract,select:()=>{if(!view?.lease||view.state!=='ready'||!canInteract())throw Error('Reload the visible page first');return request('select-control',{session,slot,lease:view.lease})},schedule(remeasure=false){if(disposed||!mounted)return;if(remeasure)lastGeometry='';refreshCut();scanModals();syncOverlay();
    // ResizeObserver already follows layout frames. Timers are throttled in
    // covered WebViews, so dispatch directly and coalesce while native is busy.
    if(layoutQueued)return;const key=JSON.stringify(geometry());if(key===lastGeometry)return;

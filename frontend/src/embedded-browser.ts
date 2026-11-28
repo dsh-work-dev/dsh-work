@@ -1,7 +1,7 @@
 import {EmbeddedBrowserService} from "../bindings/github.com/local/dsh-work/internal/desktopclient";
 import {t, subscribeLocale} from "./i18n";
 import {bridgeOrigin} from "../../internal/desktopbridge/origin-policy";
-import type {SlotBounds, WebDialog, WebPopup} from "../bindings/github.com/local/dsh-work/internal/embeddedbrowser/models";
+import type {SlotBounds, ViewState, WebDialog, WebPopup} from "../bindings/github.com/local/dsh-work/internal/embeddedbrowser/models";
 
 /** DSH supplies CSS slot intent; this shell owns the iframe transform and clip. */
 export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
@@ -61,6 +61,14 @@ export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
   return {X:x,Y:y,Width:Math.max(0,right-x),Height:Math.max(0,bottom-y)} satisfies SlotBounds;
  };
  const layoutChanged=(remeasure=false)=>{const src=frame.getAttribute("src"),origin=src?bridgeOrigin(src):undefined;if(accepting&&origin)frame.contentWindow?.postMessage({version:1,type:"dsh-work/browser-layout",document:documentToken,remeasure},origin)};
+ const withAperture=(view:ViewState)=>{
+  if(!underlay||!view.visible&&!view.retainedPixels)return view;
+  const bounds=view.bounds,frameRect=frame.getBoundingClientRect(),dpr=devicePixelRatio;
+  if(!bounds||!dpr||!frame.clientWidth||!frame.clientHeight||!frameRect.width||!frameRect.height)return view;
+  const toFrameX=(x:number)=>(x/dpr-frameRect.left)*frame.clientWidth/frameRect.width;
+  const toFrameY=(y:number)=>(y/dpr-frameRect.top)*frame.clientHeight/frameRect.height;
+  return {...view,aperture:{left:toFrameX(bounds.X),top:toFrameY(bounds.Y),right:toFrameX(bounds.X+bounds.Width),bottom:toFrameY(bounds.Y+bounds.Height)}};
+ };
  let resizeRecheck:ReturnType<typeof setTimeout>|undefined;
  const frameObserver=new ResizeObserver(()=>{
   if(!accepting)return;
@@ -172,11 +180,11 @@ export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
          else coveredSlots.set(slot,rect);
         }
        }
-       return result;
+       return withAperture(result);
       }catch(error){visibleSlots.delete(slot);if(fresh)coveredSlots.delete(slot);throw error}
      }
      case "artifact-open":return EmbeddedBrowserService.OpenArtifact(token,slot);
-     case "state":return EmbeddedBrowserService.State(token,slot);
+     case "state":return withAperture(await EmbeddedBrowserService.State(token,slot));
      case "select-control":if(typeof m.session!=="string"||m.session.length>1024||typeof m.lease!=="string")throw Error("Invalid browser selection");return EmbeddedBrowserService.SelectControl(token,new URL(frame.src).searchParams.get("generation")||"",m.session,slot,m.lease);
      case "recover":if(typeof m.address!=="string"||m.address.length>8192)throw Error("Invalid browser address");return EmbeddedBrowserService.Recover(token,slot,m.address);
      case "dialog-suspend":case "dialog-ready":case "dialog-answer":{

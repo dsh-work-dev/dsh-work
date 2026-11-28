@@ -42,7 +42,8 @@ test('shell resamples the last resize after native bounds settle and cancels it 
 
 test('ancestor clipping hides retained pages and late Present cannot revive an unmounted slot',async()=>{
  const requests=[],listeners=new Map();let id=0,collapsed=false,width=200,left=0,visibility='visible';const mutations=[],resizes=[];
- const element={isConnected:true,getBoundingClientRect:()=>({left,top:0,right:left+width,bottom:100}),getClientRects:()=>[1],closest:()=>({closest:()=>({hasAttribute:()=>!collapsed})})};
+ const fills=[];
+ const element={isConnected:true,getBoundingClientRect:()=>({left,top:0,right:left+width,bottom:100}),getClientRects:()=>[1],closest:()=>({closest:()=>({hasAttribute:()=>!collapsed})}),setAttribute(){},removeAttribute(){}};
  const parent={postMessage:m=>requests.push(m)};
  const intersections=[],timers=new Map();
  class IntersectionObserver {
@@ -53,7 +54,7 @@ test('ancestor clipping hides retained pages and late Present cannot revive an u
   unobserve(){}
   disconnect(){}
  }
- const context=vm.createContext({console,URL,decodeURIComponent,location:{ancestorOrigins:['wails://localhost'],hash:'#__dsh_work_doc=doc'},parent,window:{},innerWidth:500,innerHeight:500,crypto:{randomUUID:()=>String(++id)},setTimeout:(fn,ms)=>{const n=++id;if(ms===25)timers.set(n,fn);return n},clearTimeout:n=>timers.delete(n),setInterval:()=>++id,clearInterval(){},ResizeObserver:class{constructor(fn){resizes.push(fn)}observe(){}disconnect(){}},IntersectionObserver,MutationObserver:class{constructor(fn){mutations.push(fn)}observe(){}},getComputedStyle:()=>({visibility}),document:{head:{append(){}},documentElement:{},createElement:()=>({}),querySelectorAll:()=>[],getElementById:()=>element},addEventListener:(type,fn)=>listeners.set(type,[...(listeners.get(type)||[]),fn]),removeEventListener(){}});
+ const context=vm.createContext({console,URL,decodeURIComponent,location:{ancestorOrigins:['wails://localhost'],hash:'#__dsh_work_doc=doc'},parent,window:{},innerWidth:500,innerHeight:500,crypto:{randomUUID:()=>String(++id)},setTimeout:(fn,ms)=>{const n=++id;if(ms===25)timers.set(n,fn);return n},clearTimeout:n=>timers.delete(n),setInterval:()=>++id,clearInterval(){},ResizeObserver:class{constructor(fn){resizes.push(fn)}observe(){}disconnect(){}},IntersectionObserver,MutationObserver:class{constructor(fn){mutations.push(fn)}observe(){}},getComputedStyle:()=>({visibility}),document:{head:{append(){}},body:{prepend:e=>fills.push(e)},documentElement:{},createElement:()=>({style:{},setAttribute(){}}),querySelectorAll:()=>[],getElementById:()=>element},addEventListener:(type,fn)=>listeners.set(type,[...(listeners.get(type)||[]),fn]),removeEventListener(){}});
  vm.runInContext(readFileSync(new URL('./embedded_browser.js',import.meta.url),'utf8'),context);
  const respond=(m,value)=>{for(const fn of listeners.get('message')||[])fn({source:parent,origin:'wails://localhost',data:{version:1,type:'dsh-work/browser-result',id:m.id,value}})};
  for(const fn of listeners.get('DOMContentLoaded')||[])fn();await tick();
@@ -114,7 +115,7 @@ test('ancestor clipping hides retained pages and late Present cannot revive an u
  intersections[0].emit(true);await tick();
  assert.equal(requests[0].visible,true);respond(requests.shift(),{state:'ready',visible:true});await tick();
 
- const setBlocked=(blocked,layoutRevision)=>{for(const fn of listeners.get('message')||[])fn({source:parent,origin:'wails://localhost',data:{version:1,type:'dsh-work/browser-blocked',document:'doc',blocked,layoutRevision}})};
+ const setBlocked=(blocked,layoutRevision,liveCover=false)=>{for(const fn of listeners.get('message')||[])fn({source:parent,origin:'wails://localhost',data:{version:1,type:'dsh-work/browser-blocked',document:'doc',blocked,layoutRevision,liveCover}})};
  setBlocked(true,0);await tick();
  assert.equal(requests.length,0,'native occlusion does not change the provider layout intent');
  width=228;resizes[0]();await tick();
@@ -135,6 +136,23 @@ test('ancestor clipping hides retained pages and late Present cannot revive an u
  notifyLayout('retired');await tick();assert.equal(requests.length,0);
  notifyLayout('doc');await tick();assert.equal(requests[0].rect.width,231,'window zoom remeasures even when the CSS rect is unchanged');
  respond(requests.shift(),{state:'ready',visible:true});await tick();
+ // Windows underlay paints only the actual native clip, even if a resize
+ // grows the DOM viewport while the acknowledged child is disabled.
+ setBlocked(true,2,true);await tick();
+ assert.equal(requests[0].visible,true);
+ const aperture={left:10,top:5,right:190,bottom:75};
+ respond(requests.shift(),{state:'ready',visible:false,retainedPixels:true,aperture});await tick();
+ assert.match(fills[0].style.clipPath,/M 10 5 H 190 V 75 H 10 Z/);
+ const heldCut=fills[0].style.clipPath;
+ width=290;resizes[0]();await tick();
+ assert.equal(requests[0]?.rect.width,290);
+ assert.equal(fills[0].style.clipPath,heldCut,'an unacknowledged growth cannot punch outside the retained CEF clip');
+ respond(requests.shift(),{state:'ready',visible:false,retainedPixels:true,aperture});await tick();
+ assert.equal(fills[0].style.clipPath,heldCut);
+ setBlocked(false,3,true);await tick();
+ respond(requests.shift(),{state:'ready',visible:true,aperture:{...aperture,right:290}});await tick();
+ assert.match(fills[0].style.clipPath,/M 10 5 H 290 V 75 H 10 Z/);
+
  width=232;resizes[0]();await tick();const pendingLayout=requests.shift();
  notifyLayout('doc');await tick();assert.equal(requests.length,0,'window remeasurement waits behind active layout');
  for(const fn of listeners.get('message')||[])fn({source:parent,origin:'wails://localhost',data:{version:1,type:'dsh-work/browser-result',id:pendingLayout.id,error:'CEF_FIXTURE_PRESENT_FAILED'}});

@@ -593,7 +593,7 @@ func runDaemon(identity string, resources Resources) {
 		}
 		defer store.Close()
 		registry, err := embeddedbrowser.NewInstancePresenterRegistry(embeddedbrowser.InstanceRegistryConfig{
-			Store: store, AcquireProfile: acquire,
+			Store: store, AcquireProfile: acquire, LiveUnderlay: runtime.GOOS == "windows",
 			ArtifactLocale: func() dshworksettings.Locale { return loadNativeLocale(&activeLocale) },
 			DownloadDecision: func(ctx context.Context) (bool, error) {
 				return askDownloadShutdown(ctx, desktop, loadNativeLocale(&activeLocale))

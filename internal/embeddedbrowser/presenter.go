@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"runtime"
 	"sync"
 	"time"
 )
@@ -104,6 +103,7 @@ type ViewState struct {
 	State            string         `json:"state"`
 	URL              string         `json:"url"`
 	Visible          bool           `json:"visible"`
+	RetainedPixels   bool           `json:"retainedPixels,omitempty"`
 	Target           string         `json:"target"`
 	Document         string         `json:"document"`
 	// Read-only CEF identity evidence; never accepts authority from a caller.
@@ -127,11 +127,11 @@ type presentation struct {
 	epoch           uint64
 	displayRevision uint64
 	cleaned         bool
-	retainedPixels  bool
+	uncertainNative bool
 }
 
 func (p *presentation) matchesLayout(bounds PixelBounds, visible bool, displayRevision uint64) bool {
-	return !p.retainedPixels && p.view.Bounds == bounds && p.view.Visible == visible && p.displayRevision == displayRevision &&
+	return !p.uncertainNative && !p.view.RetainedPixels && p.view.Bounds == bounds && p.view.Visible == visible && p.displayRevision == displayRevision &&
 		p.view.State != "empty" && p.view.State != "presentationFailed"
 }
 
@@ -144,6 +144,7 @@ type PresenterRegistry struct {
 	windows       map[string]*presenterWindow
 	WindowRetired func(PresenterPeer, string)
 	closed        bool
+	liveUnderlay  bool
 }
 
 func NewPresenterRegistry(b *Broker) *PresenterRegistry {
@@ -291,7 +292,13 @@ func (r *PresenterRegistry) updateLocked(ctx context.Context, peer PresenterPeer
 }
 
 func (r *PresenterRegistry) presentLocked(ctx context.Context, p *presentation, pixels PixelBounds, visible bool, parameters map[string]any) (ViewState, error) {
-	if runtime.GOOS == "windows" && visible {
+	if r.liveUnderlay && visible {
+		if p.uncertainNative {
+			// The previous Present may have completed after its caller timed out.
+			if err := p.hide(ctx); err != nil {
+				return p.view, err
+			}
+		}
 		if err := r.retireOverlapping(ctx, p, pixels); err != nil {
 			return p.view, err
 		}
@@ -302,13 +309,15 @@ func (r *PresenterRegistry) presentLocked(ctx context.Context, p *presentation, 
 	parameters["visible"] = visible
 	_, err := p.target.broker.controlCall(ctx, "target.present", p.target.owner, parameters)
 	if err != nil {
+		p.uncertainNative = r.liveUnderlay
 		p.view.State = "presentationFailed"
 		p.view.Visible = false
 		p.view.Failure = err.Error()
 		p.clearViewEvidence()
 		return p.view, err
 	}
-	p.retainedPixels = false
+	p.uncertainNative = false
+	p.view.RetainedPixels = false
 	p.view.Visible = visible
 	p.view.Epoch = epoch
 	p.view.Bounds = pixels
@@ -334,10 +343,11 @@ func (r *PresenterRegistry) retireOverlapping(ctx context.Context, current *pres
 	r.mu.Unlock()
 	for _, p := range others {
 		p.serial.Lock()
+		var err error
 		b := p.view.Bounds
 		overlap := bounds.X < b.X+b.Width && b.X < bounds.X+bounds.Width && bounds.Y < b.Y+b.Height && b.Y < bounds.Y+bounds.Height
-		var err error
-		if overlap && p.peer == current.peer && p.parent == current.parent && p.target != nil && (p.view.Visible || p.retainedPixels) {
+		mayOccupy := p.uncertainNative || ((p.view.Visible || p.view.RetainedPixels) && overlap)
+		if mayOccupy && p.peer == current.peer && p.parent == current.parent && p.target != nil {
 			err = p.hide(ctx)
 		}
 		p.serial.Unlock()
@@ -431,7 +441,7 @@ func (r *PresenterRegistry) hideViews(ctx context.Context, peer PresenterPeer, s
 		if capture && p.view.Visible && p.view.State == "ready" && p.view.Frame != "" {
 			preview = capturePresentation(ctx, p, key[len(surface)+1:])
 		}
-		if err := p.suspend(ctx, retainPixels && (p.view.Visible || p.retainedPixels)); err != nil {
+		if err := p.suspend(ctx, retainPixels && !p.uncertainNative && (p.view.Visible || p.view.RetainedPixels)); err != nil {
 			result = errors.Join(result, err)
 		} else if preview.Data != "" {
 			previews = append(previews, preview)
@@ -467,7 +477,8 @@ func (p *presentation) suspend(ctx context.Context, retainPixels bool) error {
 	if _, err := p.target.broker.controlCall(ctx, "target.hide", p.target.owner, args); err != nil {
 		return err
 	}
-	p.retainedPixels = retainPixels
+	p.uncertainNative = false
+	p.view.RetainedPixels = retainPixels
 	p.view.Visible = false
 	p.view.Epoch = epoch
 	return nil
@@ -477,6 +488,7 @@ func (p *presentation) suspend(ctx context.Context, retainPixels bool) error {
 // Failure retains both target and process owners so Detach/Close can retry.
 func (r *PresenterRegistry) loseLocked(p *presentation) error {
 	p.view.State = "NeedsReload"
+	p.view.RetainedPixels = false
 	p.view.Frame = ""
 	p.view.Visible = false
 	p.epoch++
@@ -645,6 +657,8 @@ func (r *PresenterRegistry) refreshLocked(ctx context.Context, p *presentation) 
 		return errors.New("CEF_NAVIGATION_STATE_REJECTED")
 	}
 	if state.PresentationFailure != "" {
+		p.uncertainNative = r.liveUnderlay
+		p.view.RetainedPixels = false
 		p.view.State = "presentationFailed"
 		p.view.Visible = false
 		p.view.Failure = state.PresentationFailure

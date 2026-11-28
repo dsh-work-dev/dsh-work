@@ -57,6 +57,7 @@ export interface ViewState {
     "state": string;
     "url": string;
     "visible": boolean;
+    "retainedPixels"?: boolean;
     "target": string;
     "document": string;
 

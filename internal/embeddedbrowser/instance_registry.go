@@ -20,6 +20,7 @@ type InstanceRegistryConfig struct {
 	OnFailure        func(string, error)
 	DownloadDecision DownloadDecision
 	ArtifactLocale   func() settings.Locale
+	LiveUnderlay     bool
 }
 
 type instancePresenter struct {
@@ -161,6 +162,7 @@ func (r *InstancePresenterRegistry) RegisterInstanceWindow(ctx context.Context, 
 		i.retired = false
 		i.lifetime, i.cancel = context.WithCancel(context.Background())
 		i.views = NewPresenterRegistry(nil)
+		i.views.liveUnderlay = r.config.LiveUnderlay
 		i.views.WindowRetired = func(p PresenterPeer, s string) {
 			if r.WindowRetired != nil {
 				r.WindowRetired(p, s)
@@ -584,6 +586,30 @@ func (r *InstancePresenterRegistry) State(ctx context.Context, p PresenterPeer, 
 	r.report(i, r.rememberLocked(i))
 	return r.identityLocked(i, v), e
 }
+
+// CoveredLayout reads the last acknowledged clip without moving a covering HWND.
+// A first layout for an unused Browser page preserves Update's empty result.
+func (r *InstancePresenterRegistry) CoveredLayout(ctx context.Context, peer PresenterPeer, surface string, parent uintptr, lease, slot string) (ViewState, error) {
+	i, err := r.lockSurface(peer, surface)
+	if err != nil {
+		return ViewState{}, err
+	}
+	defer i.serial.Unlock()
+	w, err := i.views.lockWindow(peer, surface, parent, lease)
+	if err != nil {
+		return ViewState{}, err
+	}
+	defer w.serial.Unlock()
+	if len(slot) == 0 || len(slot) > 1024 {
+		return ViewState{}, errors.New("CEF_SLOT_REJECTED")
+	}
+	if i.views.get(surface, slot) == nil {
+		return ViewState{State: "empty"}, nil
+	}
+	v, err := i.views.State(ctx, peer, surface, slot)
+	return r.identityLocked(i, v), err
+}
+
 func (r *InstancePresenterRegistry) Hide(ctx context.Context, p PresenterPeer, s string) error {
 	i, e := r.lockSurface(p, s)
 	if e != nil {
