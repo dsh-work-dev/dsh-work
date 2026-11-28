@@ -125,7 +125,6 @@ func (p *macPreviewConsumer) verifyOverlaysAndFocus() error {
 	}
 	result["displayRefreshPassed"] = true
 	p.before = state
-	p.backingBytes, _ = native["frameBytes"].(float64)
 	return nil
 }
 
@@ -163,11 +162,12 @@ func (p *macPreviewConsumer) verifyBackingResize() error {
 				}
 			}
 			scale, _ := last["scale"].(float64)
-			frameBytes, _ := last["frameBytes"].(float64)
+			// The shared mapping can keep its capacity after a shrink. The
+			// NSView's displayed image must still match the new pixel dimensions.
 			return observeErr == nil && scale >= 1 && last["layerScale"] == scale && last["layoutEpoch"] == state.Epoch &&
 				last["pixelWidth"] == math.Ceil(float64(state.Bounds.Width)*scale) &&
 				last["pixelHeight"] == math.Ceil(float64(state.Bounds.Height)*scale) &&
-				(!shrinking || frameBytes < p.backingBytes) && last["nativeHitTestIsCEF"] == true
+				last["nativeHitTestIsCEF"] == true
 		})
 		if err != nil {
 			actualWidth, actualHeight := window.Size()

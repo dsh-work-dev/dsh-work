@@ -27,7 +27,6 @@ type macPreviewConsumer struct {
 	requested      macPreviewReport
 	before         embeddedbrowser.ViewState
 	afterInput     macPreviewPageState
-	backingBytes   float64
 	result         map[string]any
 	await          func(string) (macPreviewReport, error)
 	httpClient     *http.Client
