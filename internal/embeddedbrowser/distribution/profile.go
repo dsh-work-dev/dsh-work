@@ -5,18 +5,15 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 )
 
 const profileMarker = "dsh-cef-engine.json"
 const profileMarkerStagePrefix = ".dsh-cef-engine-"
-const appMacKeychain = "dsh-work"
 
 type profileIdentity struct {
-	CEFVersion  string `json:"cefVersion"`
-	MacKeychain string `json:"macKeychain,omitempty"`
+	CEFVersion string `json:"cefVersion"`
 }
 
 func readProfileIdentity(directory string) (profileIdentity, error) {
@@ -28,35 +25,15 @@ func readProfileIdentity(directory string) (profileIdentity, error) {
 	if json.Unmarshal(data, &identity) != nil || identity.CEFVersion != CEFVersion {
 		return identity, errors.New("CEF_PROFILE_ENGINE_INCOMPATIBLE")
 	}
-	if identity.MacKeychain != "" && identity.MacKeychain != appMacKeychain {
-		return identity, errors.New("CEF_PROFILE_KEYCHAIN_INCOMPATIBLE")
-	}
 	return identity, nil
-}
-
-// UsesAppMacKeychain preserves the default keychain for legacy profiles and
-// private development fixtures that do not use the installed profile marker.
-func UsesAppMacKeychain(directory string) (bool, error) {
-	identity, err := readProfileIdentity(directory)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	return identity.MacKeychain == appMacKeychain, err
 }
 
 // AdmitProfile is called under the registry's exclusive profile lease before
 // CEF opens it. A profile without a marker is admitted only while empty; older
 // or unknown data is preserved rather than opened by an incompatible engine.
 func AdmitProfile(directory string) error {
-	return admitProfile(directory, runtime.GOOS == "darwin")
-}
-
-func admitProfile(directory string, mac bool) error {
-	identity, err := readProfileIdentity(directory)
+	_, err := readProfileIdentity(directory)
 	if err == nil {
-		if !mac && identity.MacKeychain != "" {
-			return errors.New("CEF_PROFILE_KEYCHAIN_INCOMPATIBLE")
-		}
 		return nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
@@ -80,11 +57,7 @@ func admitProfile(directory string, mac bool) error {
 			return errors.New("CEF_PROFILE_ENGINE_UNKNOWN")
 		}
 	}
-	identity = profileIdentity{CEFVersion: CEFVersion}
-	if mac {
-		identity.MacKeychain = appMacKeychain
-	}
-	data, _ := json.Marshal(identity)
+	data, _ := json.Marshal(profileIdentity{CEFVersion: CEFVersion})
 	file, err := os.CreateTemp(directory, profileMarkerStagePrefix+"*")
 	if err != nil {
 		return err

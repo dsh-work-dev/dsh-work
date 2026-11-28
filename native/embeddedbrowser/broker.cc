@@ -1350,10 +1350,8 @@ int RunBroker(CefMainArgs args,void* sandbox){
   const auto bundle = std::filesystem::path(args.argv[0]).parent_path().parent_path().parent_path();
   CefString(&settings.main_bundle_path) = bundle.string();
   CefString(&settings.framework_dir_path) = (bundle / "Contents" / "Frameworks" / "Chromium Embedded Framework.framework").string();
-  if (TakeEnvironment("DSH_WORK_CEF_KEYCHAIN_SCOPE") == "app") {
-    CefString(&settings.keychain_service_name) = "DSH Work Browser Safe Storage";
-    CefString(&settings.keychain_account_name) = "DSH Work Browser";
-  }
+  CefString(&settings.keychain_service_name) = "DSH Work Browser Safe Storage";
+  CefString(&settings.keychain_account_name) = "DSH Work Browser";
   settings.windowless_rendering_enabled=true;
   settings.log_severity=LOGSEVERITY_DISABLE;
 #endif

@@ -23,7 +23,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/local/dsh-work/internal/embeddedbrowser/distribution"
 	"github.com/local/dsh-work/internal/localipc"
 	"github.com/local/dsh-work/internal/supervisor"
 	"github.com/local/dsh-work/internal/workeripc"
@@ -302,14 +301,6 @@ func (a *Adapter) Start(ctx context.Context, plan supervisor.LaunchPlan, raw sup
 			return nil, errors.New("MAC_CEF_RENDERER_IMAGE_UNAVAILABLE")
 		}
 		plan.Env["DSH_WORK_CEF_PROFILE"] = a.profile
-		delete(plan.Env, "DSH_WORK_CEF_KEYCHAIN_SCOPE")
-		usesAppKeychain, err := distribution.UsesAppMacKeychain(a.profile)
-		if err != nil {
-			return nil, err
-		}
-		if usesAppKeychain {
-			plan.Env["DSH_WORK_CEF_KEYCHAIN_SCOPE"] = "app"
-		}
 	}
 	if a.worker != nil {
 		if err := a.worker.Close(); err != nil {

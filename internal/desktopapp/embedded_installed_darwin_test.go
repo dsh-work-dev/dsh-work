@@ -175,9 +175,6 @@ func TestLiveMacInstalledPublication(t *testing.T) {
 	if err = distribution.AdmitProfile(profile); err != nil {
 		t.Fatal(err)
 	}
-	if appKeychain, err := distribution.UsesAppMacKeychain(profile); err != nil || !appKeychain {
-		t.Fatalf("recovered installed profile did not select the app keychain: %t (%v)", appKeychain, err)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	broker, err := startEmbeddedBroker(ctx, embeddedbrowser.Config{Executable: result.Executable, Profile: profile})
