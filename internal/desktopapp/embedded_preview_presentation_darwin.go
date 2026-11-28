@@ -136,7 +136,7 @@ func (p *macPreviewConsumer) verifyBackingResize() error {
 	var err error
 	var state embeddedbrowser.ViewState
 	var backingFrames []map[string]any
-	checkBacking := func(base embeddedbrowser.ViewState, growBuffer bool) error {
+	checkBacking := func(base embeddedbrowser.ViewState, shrinking bool) error {
 		backingCtx, stop := context.WithTimeout(ctx, 8*time.Second)
 		defer stop()
 		var last map[string]any
@@ -149,8 +149,8 @@ func (p *macPreviewConsumer) verifyBackingResize() error {
 				state.Target != before.Target || state.Document != before.Document || state.Epoch == base.Epoch {
 				return false
 			}
-			if growBuffer {
-				if state.Bounds.Height <= base.Bounds.Height {
+			if shrinking {
+				if state.Bounds.Height >= base.Bounds.Height {
 					return false
 				}
 			} else {
@@ -167,7 +167,7 @@ func (p *macPreviewConsumer) verifyBackingResize() error {
 			return observeErr == nil && scale >= 1 && last["layerScale"] == scale && last["layoutEpoch"] == state.Epoch &&
 				last["pixelWidth"] == math.Ceil(float64(state.Bounds.Width)*scale) &&
 				last["pixelHeight"] == math.Ceil(float64(state.Bounds.Height)*scale) &&
-				(!growBuffer || frameBytes > p.backingBytes) && last["nativeHitTestIsCEF"] == true
+				(!shrinking || frameBytes < p.backingBytes) && last["nativeHitTestIsCEF"] == true
 		})
 		if err != nil {
 			actualWidth, actualHeight := window.Size()
@@ -178,15 +178,16 @@ func (p *macPreviewConsumer) verifyBackingResize() error {
 		return nil
 	}
 	width, height := window.Size()
-	const growBy = 120
-	window.SetSize(width, height+growBy)
+	// The initial window may already fill the screen's available height.
+	const shrinkBy = 120
+	window.SetSize(width, height-shrinkBy)
 	err = checkBacking(before, true)
-	grown := state
+	shrunk := state
 	window.SetSize(width, height)
 	if err != nil {
-		return macPreviewFailure("mac-backing-pixels-grow", err)
+		return macPreviewFailure("mac-backing-pixels-shrink", err)
 	}
-	if err = checkBacking(grown, false); err != nil {
+	if err = checkBacking(shrunk, false); err != nil {
 		return macPreviewFailure("mac-backing-pixels-restore", err)
 	}
 	result["backingFramesAfterWindowResize"] = backingFrames
