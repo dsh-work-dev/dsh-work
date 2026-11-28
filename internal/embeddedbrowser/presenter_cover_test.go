@@ -93,3 +93,58 @@ func TestCoverPublishesPreviewOnlyAfterNativeHide(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeOcclusionAcknowledgesDisabledPixelsWithoutPreview(t *testing.T) {
+	host, peer := net.Pipe()
+	t.Cleanup(func() { host.Close(); peer.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := peer.SetDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	b := &Broker{conn: host, generation: "fixture", done: make(chan struct{}), closed: make(chan struct{}), controls: map[string]chan controlResult{}}
+	go b.receive()
+	r := NewPresenterRegistry(b)
+	owner := PresenterPeer{PID: 42, Started: 1}
+	bounds := PixelBounds{X: 120, Y: 80, Width: 480, Height: 300}
+	p := &presentation{peer: owner, surface: "workbench", target: &OwnedTarget{broker: b, owner: "fixture-target"}, epoch: 5,
+		view: ViewState{Visible: true, State: "ready", Epoch: "5", Bounds: bounds}}
+	r.views[presentationKey("workbench", "slot")] = p
+	for _, mode := range []struct {
+		live  bool
+		epoch string
+	}{{true, "6"}, {false, "7"}} {
+		done := make(chan error, 1)
+		go func() {
+			if mode.live {
+				done <- r.OccludeNative(ctx, owner, "workbench")
+			} else {
+				done <- r.Hide(ctx, owner, "workbench")
+			}
+		}()
+		var request struct {
+			Kind, Request, Route string
+			Arguments            map[string]any
+		}
+		if err := browsernative.ReadWireMessage(peer, &request); err != nil {
+			t.Fatal(err)
+		}
+		if request.Kind != "target.hide" || request.Route != "fixture-target" || request.Arguments["epoch"] != mode.epoch ||
+			(request.Arguments["keepPixels"] == true) != mode.live {
+			t.Fatalf("unexpected native occlusion message: %+v", request)
+		}
+		response := map[string]any{"kind": "target.result", "generation": "fixture", "request": request.Request, "result": map[string]any{}}
+		if err := browsernative.WriteWireMessage(peer, response); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if p.view.Visible || p.view.Epoch != mode.epoch || p.retainedPixels != mode.live {
+			t.Fatalf("incorrect state after native acknowledgement: %+v", p.view)
+		}
+		if p.matchesLayout(bounds, false, 0) == mode.live {
+			t.Fatal("invisible cached geometry must not skip physically hiding retained pixels")
+		}
+	}
+}

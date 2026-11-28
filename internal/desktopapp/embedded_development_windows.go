@@ -27,7 +27,8 @@ func embeddedDevelopmentRoot() string {
 }
 func embeddedComposition(options *application.WebviewWindowOptions) {
 	if embeddedDevelopmentRoot() != "" {
-		options.Windows.WebView2CompositionBehindChildWindows = true
+		options.BackgroundType = application.BackgroundTypeTransparent
+		options.URL += "&browser-underlay=1"
 	}
 }
 func embeddedConfigureManager(c *dshmanager.Config, adapter *dshadapter.Adapter) error {

@@ -13,7 +13,8 @@ func embeddedDevelopmentRoot() string { return "" }
 
 func embeddedComposition(options *application.WebviewWindowOptions) {
 	if embeddedRuntimeReady() {
-		options.Windows.WebView2CompositionBehindChildWindows = true
+		options.BackgroundType = application.BackgroundTypeTransparent
+		options.URL += "&browser-underlay=1"
 	}
 }
 

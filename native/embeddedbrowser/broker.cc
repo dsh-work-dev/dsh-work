@@ -664,7 +664,11 @@ closing_=true;RevokeGuard();view_visible_=false;close_waiters_.push_back(std::mo
 #ifdef __APPLE__
     return dsh_platform::HideBrowser(tabs.at(tab_).browser,args);
 #else
-    return dsh_platform::Hide(tabs.at(tab_).browser->GetHost()->GetWindowHandle());
+    auto hwnd=tabs.at(tab_).browser->GetHost()->GetWindowHandle();
+#ifdef _WIN32
+    if(args&&args->GetBool("keepPixels"))return dsh_platform::Occlude(hwnd);
+#endif
+    return dsh_platform::Hide(hwnd);
 #endif
   }
   bool CapturePreview(CefRefPtr<CefDictionaryValue> response, Dict expected){

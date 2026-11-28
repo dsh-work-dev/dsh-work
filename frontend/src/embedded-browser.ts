@@ -5,6 +5,9 @@ import type {SlotBounds, WebDialog, WebPopup} from "../bindings/github.com/local
 
 /** DSH supplies CSS slot intent; this shell owns the iframe transform and clip. */
 export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
+ const underlay=typeof location!=="undefined" && /(?:[?&])browser-underlay=1(?:&|$)/.test(location.search??"");
+ if(underlay) document.documentElement.dataset.browserUnderlay="";
+ const coverMode=underlay ? {liveCover:true} : {};
  let enabled=false,candidate=false,documentToken="",accepting=false;
  let announcedDocument="";
  let availability:ReturnType<typeof EmbeddedBrowserService.Availability>|undefined;
@@ -80,7 +83,7 @@ export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
   const src=frame.getAttribute("src"),origin=src?bridgeOrigin(src):undefined;
   if(!origin)return;
   if(blocked&&previewAvailable)frame.contentWindow?.postMessage({version:1,type:"dsh-work/browser-previews",document:token,blocked,value:coveredPreviews},origin);
-  frame.contentWindow?.postMessage({version:1,type:"dsh-work/browser-blocked",document:token,blocked,layoutRevision},origin);
+  frame.contentWindow?.postMessage({version:1,type:"dsh-work/browser-blocked",document:token,blocked,layoutRevision,...coverMode},origin);
  };
  const changeSource=(source:OcclusionSource,blocked:boolean)=>{
   const previous=occlusions.has(source);
@@ -138,7 +141,7 @@ export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
      if(!enabled){await ensureAvailability();if(!accepting||documentToken!==token)throw Error("Browser document retired");enabled=await EmbeddedBrowserService.Capability();if(!accepting||documentToken!==token)throw Error("Browser document retired");if(!enabled)throw Error("Embedded browser is unavailable")}
      if(nativeOverlay==="unknown" || (nativeOverlay==="clear")!== (occlusions.size===0))await applyNativeOverlay(occlusions.size>0,token);
      if(!accepting||documentToken!==token)throw Error("Browser document retired");
-     if(announcedDocument!==token){announcedDocument=token;const src=frame.getAttribute("src"),origin=src?bridgeOrigin(src):undefined;if(origin)frame.contentWindow?.postMessage({version:1,type:"dsh-work/browser-blocked",document:token,blocked:occlusions.size>0,layoutRevision},origin)}
+     if(announcedDocument!==token){announcedDocument=token;const src=frame.getAttribute("src"),origin=src?bridgeOrigin(src):undefined;if(origin)frame.contentWindow?.postMessage({version:1,type:"dsh-work/browser-blocked",document:token,blocked:occlusions.size>0,layoutRevision,...coverMode},origin)}
     };
     // The native picker can await a person. Serialize admission and occlusion
     // reconciliation, then let visibility and retirement continue while it waits.

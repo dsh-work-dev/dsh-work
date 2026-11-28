@@ -600,6 +600,17 @@ func (r *InstancePresenterRegistry) Cover(ctx context.Context, p PresenterPeer, 
 	defer i.serial.Unlock()
 	return i.views.Cover(ctx, p, s)
 }
+
+// OccludeNative retains the last paint while the broker revokes all input.
+func (r *InstancePresenterRegistry) OccludeNative(ctx context.Context, p PresenterPeer, s string) error {
+	i, err := r.lockSurface(p, s)
+	if err != nil {
+		return err
+	}
+	defer i.serial.Unlock()
+	return i.views.OccludeNative(ctx, p, s)
+}
+
 func (r *InstancePresenterRegistry) Detach(ctx context.Context, p PresenterPeer, s, slot string) error {
 	i, e := r.lockSurface(p, s)
 	if e != nil {

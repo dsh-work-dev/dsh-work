@@ -4,7 +4,37 @@
  globalThis.__DSH_WORK_EMBEDDED_VERSION__='0.2.2-rc.1';
  const shellOrigin=location.ancestorOrigins?.[0];if(!shellOrigin||shellOrigin==='null'||parent===window)return;
  const documentToken=decodeURIComponent(location.hash.slice(1).match(/(?:^|&)__dsh_work_doc=([^&]+)/)?.[1]||'');
- const pending=new Map();let blocked=false,layoutRevision=0;
+ const pending=new Map();let blocked=false,layoutRevision=0,liveCover=false;
+ const cut=new Set();
+ let cutStyle, cutBackground, lastCutPath;
+ function refreshCut(){
+  if(!liveCover)return;
+  const next=new Set(),holes=[];
+  for(const page of pages){
+   const slot=page.underlaySlot();
+   if(!slot)continue;
+   holes.push(slot.getBoundingClientRect());
+   for(let node=slot;node;node=node.parentElement)next.add(node);
+  }
+  if(next.size&&!cutStyle){
+   cutStyle=document.createElement('style');
+   cutStyle.textContent='[data-dsh-work-underlay-cut]{background-color:transparent!important;background-image:none!important}';
+   document.head.append(cutStyle);
+   cutBackground=document.createElement('div');
+   cutBackground.setAttribute('aria-hidden','true');
+   cutBackground.style.cssText='position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--dsw-alias-bg-base,var(--canvas,Canvas))';
+   document.body.prepend(cutBackground);
+  }
+  if(cutBackground){
+   const rectangle=(l,t,r,b)=>'M '+l+' '+t+' H '+r+' V '+b+' H '+l+' Z';
+   const path=[rectangle(0,0,innerWidth,innerHeight),...holes.map(h=>rectangle(h.left,h.top,h.right,h.bottom))].join(' ');
+   if(cutBackground.hidden!==!next.size)cutBackground.hidden=!next.size;
+   const clip='path(evenodd,"'+path+'")';
+   if(lastCutPath!==clip){lastCutPath=clip;cutBackground.style.clipPath=clip}
+  }
+  for(const node of cut){if(!next.has(node)){node.removeAttribute('data-dsh-work-underlay-cut');cut.delete(node)}}
+  for(const node of next){if(!cut.has(node)){node.setAttribute('data-dsh-work-underlay-cut','');cut.add(node)}}
+ }
  const pages=new Set(),artifactPages=new Map();let artifactLabels,artifactLabelRevision=0;
  const applyArtifactLabels=value=>{artifactLabels=value;artifactLabelRevision++;for(const page of pages)page.labelsChanged()};
  function request(action,data={}){return new Promise((resolve,reject)=>{const id=crypto.randomUUID();const timer=action==='artifact-open'?undefined:setTimeout(()=>{pending.delete(id);reject(Error('Browser request timed out'))},12000);pending.set(id,{resolve,reject,timer});parent.postMessage({version:1,type:'dsh-work/browser',id,action,document:documentToken,...data},shellOrigin)})}
@@ -18,7 +48,8 @@
    const nextRevision=m.layoutRevision??layoutRevision;
    if(!Number.isSafeInteger(nextRevision)||nextRevision<layoutRevision)return;
    const remeasure=nextRevision!==layoutRevision||(blocked&&!m.blocked);
-   blocked=!!m.blocked;layoutRevision=nextRevision;
+   liveCover=m.liveCover===true;blocked=!!m.blocked;layoutRevision=nextRevision;
+   refreshCut();
    for(const page of pages)page.schedule(remeasure);
    return;
   }
@@ -26,7 +57,7 @@
   const held=pending.get(m.id);if(!held)return;pending.delete(m.id);clearTimeout(held.timer);
   if(m.error){const failure=Error(m.error);if(typeof m.errorCode==='string')failure.code=m.errorCode;held.reject(failure)}else held.resolve(m.value);
  });
- // New modals cannot paint or receive input before native Hide is ACKed.
+ // New modals cannot paint or receive input before native occlusion is ACKed.
  // Visibility preserves layout so the observer can read the display intent.
  const modalSelector='[role="dialog"][aria-modal="true"], [data-shortcut-modal][role="dialog"], dialog[open]';
  const popoverSelector='[role="menu"], [role="listbox"], [data-radix-popper-content-wrapper], [popover]:popover-open';
@@ -255,7 +286,7 @@
    void prepare();
   };
   const publish=(next,force=false)=>{if(artifactLabels)next={...next,artifactLabels};if(!force&&JSON.stringify(state)===JSON.stringify(next))return;state=next;for(const listener of listeners)listener()};
-  const accept=value=>{const changedPreview=!!previewLayer&&identity(value)!==previewIdentity;if(previewLayer&&(changedPreview||value.visible&&canInteract()))clearPreview();view=value;if(changedPreview&&blocked)page.applyPreview();registered=value.state!=='empty';const entry=target(value.url),needsReload=value.state==='NeedsReload';if(entry&&value.title)entry.title=value.title;
+  const accept=value=>{const changedPreview=!!previewLayer&&identity(value)!==previewIdentity;if(previewLayer&&(changedPreview||value.visible&&canInteract()))clearPreview();view=value;refreshCut();if(changedPreview&&blocked&&!liveCover)page.applyPreview();registered=value.state!=='empty';const entry=target(value.url),needsReload=value.state==='NeedsReload';if(entry&&value.title)entry.title=value.title;
    // A safe descriptor is not a live frame. Feed the existing DSH restore
    // checkpoint before notifying so its standard title/address/action render
    // even when the provider initially has the same empty frame snapshot.
@@ -301,7 +332,7 @@
     return accept(value);
    });
   };
-  const page={key:options.key,slot,intersectsOverlay(e){if(!mounted||!container||!container.isConnected)return false;const a=container.getBoundingClientRect(),b=e.getBoundingClientRect();const l=Math.max(a.left,b.left),t=Math.max(a.top,b.top),r=Math.min(a.right,b.right),bottom=Math.min(a.bottom,b.bottom);if(r<=l||bottom<=t)return false;const x=(l+r)/2,y=(t+bottom)/2;const top=document.elementFromPoint(x,y);return !!top&&(e===top||e.contains(top))},labelsChanged:()=>publish({...state}),applyPreview(p){if(!mounted||!container||!view)return;clearPreview();previewIdentity=identity(view);previewLayer=document.createElement('div');previewLayer.className='dsh-browser-preview';previewLayer.setAttribute('aria-hidden','true');if(p&&identity(p)===previewIdentity&&/^[-A-Za-z0-9+/=]+$/.test(p.data)&&p.data.length<=6*1024*1024)previewLayer.style.backgroundImage=`url(data:image/png;base64,${p.data})`;else previewLayer.textContent=view.state==='loading'?'页面加载中…':'页面暂时隐藏';if(getComputedStyle(container).position==='static')container.style.position='relative';syncPreviewBounds();container.prepend(previewLayer)},visible:canInteract,select:()=>{if(!view?.lease||view.state!=='ready'||!canInteract())throw Error('Reload the visible page first');return request('select-control',{session,slot,lease:view.lease})},schedule(remeasure=false){if(disposed||!mounted)return;if(remeasure)lastGeometry='';scanModals();syncOverlay();
+  const page={key:options.key,slot,underlaySlot(){return geometry().visible&&view?.state==="ready"?container:null},intersectsOverlay(e){if(!mounted||!container||!container.isConnected)return false;const a=container.getBoundingClientRect(),b=e.getBoundingClientRect();const l=Math.max(a.left,b.left),t=Math.max(a.top,b.top),r=Math.min(a.right,b.right),bottom=Math.min(a.bottom,b.bottom);if(r<=l||bottom<=t)return false;const x=(l+r)/2,y=(t+bottom)/2;const top=document.elementFromPoint(x,y);return !!top&&(e===top||e.contains(top))},labelsChanged:()=>publish({...state}),applyPreview(p){if(!mounted||!container||!view)return;clearPreview();previewIdentity=identity(view);previewLayer=document.createElement('div');previewLayer.className='dsh-browser-preview';previewLayer.setAttribute('aria-hidden','true');if(p&&identity(p)===previewIdentity&&/^[-A-Za-z0-9+/=]+$/.test(p.data)&&p.data.length<=6*1024*1024)previewLayer.style.backgroundImage=`url(data:image/png;base64,${p.data})`;else previewLayer.textContent=view.state==='loading'?'页面加载中…':'页面暂时隐藏';if(getComputedStyle(container).position==='static')container.style.position='relative';syncPreviewBounds();container.prepend(previewLayer)},visible:canInteract,select:()=>{if(!view?.lease||view.state!=='ready'||!canInteract())throw Error('Reload the visible page first');return request('select-control',{session,slot,lease:view.lease})},schedule(remeasure=false){if(disposed||!mounted)return;if(remeasure)lastGeometry='';scanModals();syncOverlay();
    // ResizeObserver already follows layout frames. Timers are throttled in
    // covered WebViews, so dispatch directly and coalesce while native is busy.
    if(layoutQueued)return;const key=JSON.stringify(geometry());if(key===lastGeometry)return;
@@ -315,7 +346,7 @@
    intersection.observe(container);
   }};pages.add(page);
   const polling=setInterval(()=>{if(disposed||!registered||pollQueued||layoutQueued)return;pollQueued=true;void enqueue(async()=>accept(await request('state',{slot}))).then(()=>{pollQueued=false},()=>{pollQueued=false})},250);
-  const frame={async openArtifact(){if(disposed||!mounted||choosing)throw Error("Artifact view unavailable");choosing=true;issued=true;try{await update();if(disposed)return;const value=await request("artifact-open",{slot});if(disposed)return;accept(value)}finally{choosing=false;if(!disposed)await update()}},getSnapshot:()=>state,subscribe(listener){listeners.add(listener);return()=>listeners.delete(listener)},loadUrl(value){if(view?.state==='controlPaused')return;clearPreview();pendingURL=value.url;publish({...state,target:value,address:'requested',loading:true,error:undefined});if(mounted){const url=pendingURL;pendingURL=undefined;void update(url,true)}},goBack(){if(view?.state==='controlPaused')return;clearPreview();void enqueue(async()=>{await request('action',{slot,command:'back'});accept(await request('state',{slot}))})},goForward(){if(view?.state==='controlPaused')return;clearPreview();void enqueue(async()=>{await request('action',{slot,command:'forward'});accept(await request('state',{slot}))})},reload(){if(view?.state==='controlPaused')return;clearPreview();if(view?.state==='presentationFailed'){void update()}else if(view?.state==='NeedsReload'){void enqueue(async()=>{accept(await request('recover',{slot,address:''}));accept(await present('',geometry()))})}else if(registered){void enqueue(async()=>{await request('action',{slot,command:'reload'});accept(await request('state',{slot}))})}else if(state.target){void update(state.target.url,true)}},async dispose(){if(disposed)return;clearPreview();clearDownloads();clearDialog();clearPopup();disposed=true;mounted=false;mountGeneration++;pages.delete(page);clearInterval(polling);observer?.disconnect();intersection?.disconnect();await queued.catch(()=>{});if(issued)await request('detach',{slot});listeners.clear()}};
+  const frame={async openArtifact(){if(disposed||!mounted||choosing)throw Error("Artifact view unavailable");choosing=true;issued=true;try{await update();if(disposed)return;const value=await request("artifact-open",{slot});if(disposed)return;accept(value)}finally{choosing=false;if(!disposed)await update()}},getSnapshot:()=>state,subscribe(listener){listeners.add(listener);return()=>listeners.delete(listener)},loadUrl(value){if(view?.state==='controlPaused')return;clearPreview();pendingURL=value.url;publish({...state,target:value,address:'requested',loading:true,error:undefined});if(mounted){const url=pendingURL;pendingURL=undefined;void update(url,true)}},goBack(){if(view?.state==='controlPaused')return;clearPreview();void enqueue(async()=>{await request('action',{slot,command:'back'});accept(await request('state',{slot}))})},goForward(){if(view?.state==='controlPaused')return;clearPreview();void enqueue(async()=>{await request('action',{slot,command:'forward'});accept(await request('state',{slot}))})},reload(){if(view?.state==='controlPaused')return;clearPreview();if(view?.state==='presentationFailed'){void update()}else if(view?.state==='NeedsReload'){void enqueue(async()=>{accept(await request('recover',{slot,address:''}));accept(await present('',geometry()))})}else if(registered){void enqueue(async()=>{await request('action',{slot,command:'reload'});accept(await request('state',{slot}))})}else if(state.target){void update(state.target.url,true)}},async dispose(){if(disposed)return;clearPreview();clearDownloads();clearDialog();clearPopup();disposed=true;mounted=false;mountGeneration++;pages.delete(page);refreshCut();clearInterval(polling);observer?.disconnect();intersection?.disconnect();await queued.catch(()=>{});if(issued)await request('detach',{slot});listeners.clear()}};
   const presentation={mount(id){container=document.getElementById(id);if(!container)throw Error('Browser viewport unavailable');mounted=true;const generation=++mountGeneration;intersecting=false;intersectionClip=undefined;lastGeometry='';observer?.disconnect();intersection?.disconnect();observer=new ResizeObserver(()=>page.schedule());observer.observe(container);
    // Ancestor overflow/transforms can hide a retained pane without resizing
    // its viewport. A native child must not outlive that DOM clip. Keep it
@@ -344,7 +375,7 @@
    return()=>{
     removeEventListener('scroll',scroll,true);removeEventListener('resize',scroll);
     if(generation!==mountGeneration)return;
-    clearPreview();clearDownloads();clearDialog();clearPopup();mounted=false;intersecting=false;mountGeneration++;lastGeometry='';observer?.disconnect();intersection?.disconnect();void update();
+    clearPreview();clearDownloads();clearDialog();clearPopup();mounted=false;intersecting=false;mountGeneration++;lastGeometry='';observer?.disconnect();intersection?.disconnect();refreshCut();void update();
    };
   }};
   return{frame,presentation};

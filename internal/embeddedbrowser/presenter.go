@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"runtime"
 	"sync"
 	"time"
 )
@@ -126,10 +127,11 @@ type presentation struct {
 	epoch           uint64
 	displayRevision uint64
 	cleaned         bool
+	retainedPixels  bool
 }
 
 func (p *presentation) matchesLayout(bounds PixelBounds, visible bool, displayRevision uint64) bool {
-	return p.view.Bounds == bounds && p.view.Visible == visible && p.displayRevision == displayRevision &&
+	return !p.retainedPixels && p.view.Bounds == bounds && p.view.Visible == visible && p.displayRevision == displayRevision &&
 		p.view.State != "empty" && p.view.State != "presentationFailed"
 }
 
@@ -289,6 +291,11 @@ func (r *PresenterRegistry) updateLocked(ctx context.Context, peer PresenterPeer
 }
 
 func (r *PresenterRegistry) presentLocked(ctx context.Context, p *presentation, pixels PixelBounds, visible bool, parameters map[string]any) (ViewState, error) {
+	if runtime.GOOS == "windows" && visible {
+		if err := r.retireOverlapping(ctx, p, pixels); err != nil {
+			return p.view, err
+		}
+	}
 	epoch := fmt.Sprint(p.epoch)
 	parameters["epoch"] = epoch
 	parameters["bounds"] = pixels
@@ -301,6 +308,7 @@ func (r *PresenterRegistry) presentLocked(ctx context.Context, p *presentation, 
 		p.clearViewEvidence()
 		return p.view, err
 	}
+	p.retainedPixels = false
 	p.view.Visible = visible
 	p.view.Epoch = epoch
 	p.view.Bounds = pixels
@@ -310,6 +318,34 @@ func (r *PresenterRegistry) presentLocked(ctx context.Context, p *presentation, 
 		p.clearViewEvidence()
 	}
 	return p.view, nil
+}
+
+// Window updates are serialized by the authenticated window admission. Native
+// hit-testing cannot disambiguate overlapping HWNDs: retire the old route
+// before publishing the replacement. Disjoint visible panes are unchanged.
+func (r *PresenterRegistry) retireOverlapping(ctx context.Context, current *presentation, bounds PixelBounds) error {
+	r.mu.Lock()
+	var others []*presentation
+	for _, p := range r.views {
+		if p != current && p.surface == current.surface {
+			others = append(others, p)
+		}
+	}
+	r.mu.Unlock()
+	for _, p := range others {
+		p.serial.Lock()
+		b := p.view.Bounds
+		overlap := bounds.X < b.X+b.Width && b.X < bounds.X+bounds.Width && bounds.Y < b.Y+b.Height && b.Y < bounds.Y+bounds.Height
+		var err error
+		if overlap && p.peer == current.peer && p.parent == current.parent && p.target != nil && (p.view.Visible || p.retainedPixels) {
+			err = p.hide(ctx)
+		}
+		p.serial.Unlock()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (p *presentation) clearViewEvidence() {
@@ -361,15 +397,20 @@ func (r *PresenterRegistry) State(ctx context.Context, peer PresenterPeer, surfa
 	return p.view, nil
 }
 func (r *PresenterRegistry) Hide(ctx context.Context, peer PresenterPeer, surface string) error {
-	_, err := r.hideViews(ctx, peer, surface, false)
+	_, err := r.hideViews(ctx, peer, surface, false, false)
 	return err
 }
 
 func (r *PresenterRegistry) Cover(ctx context.Context, peer PresenterPeer, surface string) ([]Preview, error) {
-	return r.hideViews(ctx, peer, surface, true)
+	return r.hideViews(ctx, peer, surface, true, false)
 }
 
-func (r *PresenterRegistry) hideViews(ctx context.Context, peer PresenterPeer, surface string, capture bool) ([]Preview, error) {
+func (r *PresenterRegistry) OccludeNative(ctx context.Context, peer PresenterPeer, surface string) error {
+	_, err := r.hideViews(ctx, peer, surface, false, true)
+	return err
+}
+
+func (r *PresenterRegistry) hideViews(ctx context.Context, peer PresenterPeer, surface string, capture, retainPixels bool) ([]Preview, error) {
 	r.mu.Lock()
 	views := make(map[string]*presentation)
 	for key, p := range r.views {
@@ -390,7 +431,7 @@ func (r *PresenterRegistry) hideViews(ctx context.Context, peer PresenterPeer, s
 		if capture && p.view.Visible && p.view.State == "ready" && p.view.Frame != "" {
 			preview = capturePresentation(ctx, p, key[len(surface)+1:])
 		}
-		if err := p.hide(ctx); err != nil {
+		if err := p.suspend(ctx, retainPixels && (p.view.Visible || p.retainedPixels)); err != nil {
 			result = errors.Join(result, err)
 		} else if preview.Data != "" {
 			previews = append(previews, preview)
@@ -414,12 +455,19 @@ func capturePresentation(ctx context.Context, p *presentation, slot string) Prev
 	return Preview{Slot: slot, Data: shot.Data, Lease: view.Lease, Document: view.Document, Frame: view.Frame, URL: view.URL}
 }
 
-func (p *presentation) hide(ctx context.Context) error {
+func (p *presentation) hide(ctx context.Context) error { return p.suspend(ctx, false) }
+
+func (p *presentation) suspend(ctx context.Context, retainPixels bool) error {
 	p.epoch++
 	epoch := fmt.Sprint(p.epoch)
-	if _, err := p.target.broker.controlCall(ctx, "target.hide", p.target.owner, map[string]any{"epoch": epoch}); err != nil {
+	args := map[string]any{"epoch": epoch}
+	if retainPixels {
+		args["keepPixels"] = true
+	}
+	if _, err := p.target.broker.controlCall(ctx, "target.hide", p.target.owner, args); err != nil {
 		return err
 	}
+	p.retainedPixels = retainPixels
 	p.view.Visible = false
 	p.view.Epoch = epoch
 	return nil

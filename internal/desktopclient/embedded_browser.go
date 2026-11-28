@@ -7,6 +7,7 @@ import (
 	"github.com/local/dsh-work/internal/daemon"
 	"github.com/local/dsh-work/internal/embeddedbrowser"
 	"github.com/local/dsh-work/internal/embeddedbrowser/distribution"
+	"github.com/wailsapp/wails/v3/pkg/application"
 	"runtime"
 	"sync"
 	"time"
@@ -73,6 +74,13 @@ func (s *EmbeddedBrowserService) Update(ctx context.Context, document, slot, add
 	defer gate.Unlock()
 	if document == "" || gate.document != document {
 		return embeddedbrowser.ViewState{}, errors.New("CEF_PRESENTER_DOCUMENT_RETIRED")
+	}
+	// A live covered Windows view retains its last clip. Unmounts still
+	// follow the ordinary hide path; blocked geometry cannot reveal new pixels.
+	if runtime.GOOS == "windows" && gate.blocked && visible && address == "" {
+		var state embeddedbrowser.ViewState
+		err := call(ctx, s.Client, "EmbeddedBrowserService", "State", []any{slot}, &state)
+		return state, err
 	}
 	visible = visible && !gate.blocked
 	var state embeddedbrowser.ViewState
@@ -226,6 +234,17 @@ func (s *EmbeddedBrowserService) SetOcclusion(ctx context.Context, document stri
 	err = call(ctx, s.Client, "EmbeddedBrowserService", "Cover", nil, &previews)
 	if err != nil {
 		return nil, err
+	}
+	if runtime.GOOS == "windows" {
+		window, err := trustedWindow(ctx)
+		if err != nil {
+			return nil, err
+		}
+		application.InvokeSync(func() {
+			if window.IsFocused() {
+				window.Focus()
+			}
+		})
 	}
 	return previews, nil
 }

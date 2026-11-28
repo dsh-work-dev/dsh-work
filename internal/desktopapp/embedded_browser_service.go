@@ -7,6 +7,7 @@ import (
 	"github.com/local/dsh-work/internal/daemon"
 	"github.com/local/dsh-work/internal/embeddedbrowser"
 	"github.com/local/dsh-work/internal/embeddedbrowser/distribution"
+	"runtime"
 )
 
 // embeddedBrowserService is a presenter-only bridge. No Agent identity or
@@ -87,6 +88,9 @@ func (s *embeddedBrowserService) Cover(ctx context.Context) ([]embeddedbrowser.P
 	peer, surface, err := s.peer(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if runtime.GOOS == "windows" {
+		return nil, s.Registry.OccludeNative(ctx, peer, surface)
 	}
 	return s.Registry.Cover(ctx, peer, surface)
 }

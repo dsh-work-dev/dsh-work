@@ -171,6 +171,19 @@ inline std::string Hide(Window hwnd) {
   dsh_presenter::WindowOps ops;
   return dsh_presenter::hide(ops, hwnd);
 }
+// Preserve native pixels, but revoke normal mouse and keyboard delivery on the
+// broker's own GUI thread. Only the already-admitted child can reach here.
+inline std::string Occlude(Window hwnd) {
+  if (!IsWindow(hwnd)) return "CEF_PRESENT_WINDOW_GONE";
+  if (!IsWindowVisible(hwnd)) return {};
+  auto captured = GetCapture();
+  if (captured == hwnd || (captured && IsChild(hwnd, captured))) ReleaseCapture();
+  EnableWindow(hwnd, FALSE);
+  if (!IsWindowEnabled(hwnd) && IsWindowVisible(hwnd)) return {};
+  auto hidden = Hide(hwnd);
+  return hidden.empty() ? "CEF_PRESENT_DISABLE_FAILED"
+                        : "CEF_PRESENT_DISABLE_FAILED / " + hidden;
+}
 inline std::string Present(Window hwnd, CefRefPtr<CefDictionaryValue> args) {
   dsh_presenter::WindowOps ops;
   auto fail = [&](const std::string &code) {
@@ -221,7 +234,11 @@ inline std::string Present(Window hwnd, CefRefPtr<CefDictionaryValue> args) {
   CloseHandle(process);
   if (!error.empty())
     return error;
-
+  if (visible && !IsWindowEnabled(hwnd)) {
+    EnableWindow(hwnd, TRUE);
+    if (!IsWindowEnabled(hwnd))
+      return fail("CEF_PRESENT_ENABLE_FAILED");
+  }
   return {};
 }
 inline void DestroyOwnedGuest(Window expected) {
