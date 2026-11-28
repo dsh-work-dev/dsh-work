@@ -85,10 +85,13 @@ they do not define lifecycle truth.
 ## Desktop communication
 
 Opening the application connects to the existing daemon or starts it with
-`--daemon`. The UI singleton has a separate IPC endpoint: subsequent opens focus
-the existing client, while reopening after UI exit creates a fresh client of
-the same daemon. Both endpoints use go-winio with a current-user SID ACL and
-remote-client rejection. The daemon protocol marker is checked before use.
+`--daemon`. The UI singleton has a separate IPC endpoint. Subsequent opens
+focus the existing client, while reopening after UI exit creates a fresh
+client of the same daemon. On Windows, both endpoints use go-winio named pipes
+with a current-user SID ACL and remote-client rejection. On macOS, both use
+Unix domain sockets in a private per-user directory and authenticate peers
+through Mach before carrying application traffic. The daemon protocol marker
+is checked before use.
 The online CLI uses the same control endpoint; offline access still requires
 the manager lock. These local control endpoints open no TCP or UDP listener.
 Account sign-in uses the callback listener described under

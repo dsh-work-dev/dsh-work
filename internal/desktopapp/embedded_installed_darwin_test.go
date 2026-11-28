@@ -22,6 +22,7 @@ import (
 	"github.com/local/dsh-work/internal/embeddedbrowser"
 	"github.com/local/dsh-work/internal/embeddedbrowser/distribution"
 	"github.com/local/dsh-work/internal/embeddedbrowser/macowner"
+	"github.com/local/dsh-work/internal/lifecycle"
 	"github.com/local/dsh-work/internal/localipc"
 )
 
@@ -284,12 +285,32 @@ func TestLiveMacInstalledDaemonEmptyCatalog(t *testing.T) {
 			t.Fatalf("empty manager catalog was unavailable: %v", err)
 		}
 	}
-	if catalog.SystemNode != nil || len(catalog.Nodes) != 0 || len(catalog.Runtimes) != 0 || len(catalog.DataDirectories) != 1 {
-		t.Fatalf("invalid installed first-run catalog: %+v", catalog)
+	if len(catalog.Nodes) != 0 || len(catalog.Runtimes) != 0 || len(catalog.DataDirectories) != 1 {
+		t.Fatalf("invalid installed first-run managed catalog: %+v", catalog)
+	}
+	// macOS can find an existing Node in standard install locations outside PATH.
+	if node := catalog.SystemNode; node != nil {
+		if node.Selection.Kind != dshmanager.NodeSelectionSystem || node.Selection.InstallationID != "" {
+			t.Fatalf("system Node was reported as a managed selection: %+v", node.Selection)
+		}
+		t.Logf("observed system Node %s with an empty managed catalog", node.Version)
 	}
 	var snapshot daemon.Snapshot
-	if err = client.JSON(ctx, "/snapshot", nil, &snapshot); err != nil {
-		t.Fatal(err)
+	for {
+		if err = client.JSON(ctx, "/snapshot", nil, &snapshot); err != nil {
+			t.Fatal(err)
+		}
+		if snapshot.Status.State != lifecycle.StateStarting {
+			break
+		}
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
+			t.Fatal("installed daemon did not finish first-run discovery")
+		}
+	}
+	if snapshot.Status.State != lifecycle.StateFailed || snapshot.Status.Error == nil || snapshot.Status.Error.Code != lifecycle.ErrorProfileRequired {
+		t.Fatalf("unexpected installed first-run status: %+v", snapshot.Status)
 	}
 	if snapshot.Root != filepath.Join(root, "app") || catalog.DataDirectories[0].Path != filepath.Join(root, "data") {
 		t.Fatal("installed fixture storage escaped its temporary root")
