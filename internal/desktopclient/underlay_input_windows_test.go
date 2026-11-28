@@ -4,6 +4,7 @@ package desktopclient
 
 import (
 	"runtime"
+	"slices"
 	"testing"
 	"unsafe"
 
@@ -39,8 +40,9 @@ func TestUnderlayFenceInterceptsFollowingInputBeforeCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fence.slots = []embeddedbrowser.PixelBounds{bounds}
-	fence.strips = []embeddedbrowser.PixelBounds{{X: 40, Y: 80, Width: 320, Height: 30}}
+	fence.ack["browser-a"] = bounds
+	fence.ack["different-pane"] = embeddedbrowser.PixelBounds{X: 480, Y: 140, Width: 120, Height: 240}
+	fence.regions = []underlaySwitchPixels{{control: embeddedbrowser.PixelBounds{X: 40, Y: 80, Width: 320, Height: 30}, pane: embeddedbrowser.PixelBounds{X: 40, Y: 80, Width: 440, Height: 330}}}
 	point := func(x, y uint32) uintptr { return uintptr(x) | uintptr(y)<<32 }
 	hit := func(x, y uint32) uintptr {
 		h, _, _ := underlayUser32.NewProc("ChildWindowFromPointEx").Call(parent, point(x, y), 3)
@@ -63,10 +65,20 @@ func TestUnderlayFenceInterceptsFollowingInputBeforeCommit(t *testing.T) {
 		t.Fatal("the first strip press left the stale browser reachable")
 	}
 	press(130, 93)
-	if fence.press <= first || fence.release(first) || hit(120, 200) != fence.shield {
-		t.Fatal("a stale acknowledgement released a newer press")
+	second := fence.press
+	if second <= first || fence.claim(130, 93) != first || fence.retirement(first) != nil || fence.release(first) || hit(120, 200) != fence.shield {
+		t.Fatal("the first claim at the same position cannot retire the newer press")
 	}
-	if !fence.release(fence.press) || hit(120, 200) != guest {
+	if fence.claim(130, 93) != second {
+		t.Fatal("second press lost its receipt")
+	}
+	if got := fence.retirement(second); !slices.Equal(got, []string{"browser-a", "in-flight"}) {
+		t.Fatalf("wrong affected slots: %v", got)
+	}
+	if got := fence.retirement(second); len(got) != 2 {
+		t.Fatal("retirement must stay retryable until native hide succeeds")
+	}
+	if !fence.release(second) || hit(120, 200) != guest {
 		t.Fatal("the current acknowledgement did not restore native hit testing")
 	}
 }

@@ -69,6 +69,10 @@ export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
   const toFrameY=(y:number)=>(y/dpr-frameRect.top)*frame.clientHeight/frameRect.height;
   return {...view,aperture:{left:toFrameX(bounds.X),top:toFrameY(bounds.Y),right:toFrameX(bounds.X+bounds.Width),bottom:toFrameY(bounds.Y+bounds.Height)}};
  };
+ const underlayRegions=(raw:unknown)=>{
+  if(!Array.isArray(raw)||raw.length>128)throw Error("Invalid switch geometry");
+  return raw.map(value=>({Control:clamp(value?.control),Pane:clamp(value?.pane)}));
+ };
  let resizeRecheck:ReturnType<typeof setTimeout>|undefined;
  const frameObserver=new ResizeObserver(()=>{
   if(!accepting)return;
@@ -145,17 +149,19 @@ export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
     if(!accepting||documentToken!==token)throw Error("Browser document retired");
     if(m.action==="artifact-labels")return artifactLabels();
     if(m.action==="underlay-strips"){
-     if(!underlay||!Array.isArray(m.strips)||m.strips.length>16)throw Error("Invalid switch geometry");
-     return EmbeddedBrowserService.ConfigureUnderlayInput(token,m.strips.map(clamp));
+     if(!underlay)throw Error("Invalid switch geometry");
+     return EmbeddedBrowserService.ConfigureUnderlayInput(token,underlayRegions(m.regions));
     }
-    if(m.action==="underlay-discard"){
-     if(!underlay)throw Error("Invalid switch acknowledgement");
-     return EmbeddedBrowserService.DiscardUnderlayInput(token);
+    if(m.action==="underlay-claim"){
+     if(!underlay||typeof m.x!=="number"||typeof m.y!=="number")throw Error("Invalid switch press");
+     const point=clamp({x:m.x,y:m.y,width:0,height:0});
+     return EmbeddedBrowserService.ClaimUnderlayInput(token,point.X,point.Y);
     }
     if(m.action==="underlay-settle"){
-     if(!underlay)throw Error("Invalid switch acknowledgement");
-     if(!await EmbeddedBrowserService.SettleUnderlayInput(token)||!accepting||documentToken!==token)return false;
-     visibleSlots.clear();coveredSlots.clear();
+     if(!underlay||typeof m.press!=="number"||!Number.isSafeInteger(m.press)||m.press<=0)throw Error("Invalid switch acknowledgement");
+     const slots=await EmbeddedBrowserService.SettleUnderlayInput(token,m.press);
+     if(!Array.isArray(slots)||!accepting||documentToken!==token)return false;
+     for(const slot of slots){visibleSlots.delete(slot);coveredSlots.delete(slot)}
      // Updates sampled before this press cannot reopen the retired HWND.
      layoutRevision++;
      const src=frame.getAttribute("src"),origin=src?bridgeOrigin(src):undefined;
@@ -191,8 +197,8 @@ export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
       }
       try{
        // Install the press geometry before Present can map or move the child.
-       if(underlay&&fresh&&visible&&Array.isArray(m.strips)&&m.strips.length<=16)
-        await EmbeddedBrowserService.ConfigureUnderlayInput(token,m.strips.map(clamp));
+       if(underlay&&fresh&&visible)
+        await EmbeddedBrowserService.ConfigureUnderlayInput(token,underlayRegions(m.regions));
        const result=await EmbeddedBrowserService.Update(token,slot,m.address,rect,visible);
        if(accepting&&documentToken===token){
         if(result.visible)visibleSlots.set(slot,rect);else visibleSlots.delete(slot);

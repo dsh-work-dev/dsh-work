@@ -2,13 +2,21 @@ package desktopclient
 
 import (
 	"context"
+	"errors"
 
 	"github.com/local/dsh-work/internal/embeddedbrowser"
 )
 
-// ConfigureUnderlayInput accepts only current-document DSH strip geometry.
-// The native HWND and all guest bounds come from the trusted host.
-func (s *EmbeddedBrowserService) ConfigureUnderlayInput(ctx context.Context, document string, strips []embeddedbrowser.SlotBounds) error {
+// UnderlaySwitchRegion is presentation intent in workbench CSS coordinates.
+// Control is a tab/plus hit rectangle; Pane bounds limit which guests are held.
+type UnderlaySwitchRegion struct {
+	Control embeddedbrowser.SlotBounds
+	Pane    embeddedbrowser.SlotBounds
+}
+
+// ConfigureUnderlayInput accepts only current-document DSH switch geometry.
+// The HWND and guest positions come from the trusted host.
+func (s *EmbeddedBrowserService) ConfigureUnderlayInput(ctx context.Context, document string, regions []UnderlaySwitchRegion) error {
 	window, err := trustedWindow(ctx)
 	if err != nil {
 		return err
@@ -18,34 +26,43 @@ func (s *EmbeddedBrowserService) ConfigureUnderlayInput(ctx context.Context, doc
 		return err
 	}
 	defer gate.Unlock()
-	return configureUnderlayInput(window, gate.parent, strips)
+	return configureUnderlayInput(window, gate.parent, regions)
 }
 
-// SettleUnderlayInput acknowledges one native press only after the old views
-// have lost both their HWND hit route and their presentation authorization.
-func (s *EmbeddedBrowserService) SettleUnderlayInput(ctx context.Context, document string) (bool, error) {
+// ClaimUnderlayInput links a DSH mouse-down to a native receipt on the same
+// window. A claim cannot release a fence or create a native press.
+func (s *EmbeddedBrowserService) ClaimUnderlayInput(ctx context.Context, document string, x, y float64) (uint64, error) {
+	window, err := trustedWindow(ctx)
+	if err != nil {
+		return 0, err
+	}
 	gate, err := s.lockDocument(ctx, document)
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 	defer gate.Unlock()
-	press, current := takeUnderlayPress(gate.parent)
+	return claimUnderlayPress(window, gate.parent, x, y), nil
+}
+
+// SettleUnderlayInput releases only the claimed current press and only after
+// the old views in the affected pane(s) have lost their native hit route.
+func (s *EmbeddedBrowserService) SettleUnderlayInput(ctx context.Context, document string, press uint64) ([]string, error) {
+	gate, err := s.lockDocument(ctx, document)
+	if err != nil {
+		return nil, err
+	}
+	defer gate.Unlock()
+	slots, current := underlayRetirement(gate.parent, press)
 	if !current {
-		return false, nil
+		return nil, nil
 	}
-	if err := call(ctx, s.Client, "EmbeddedBrowserService", "Hide", nil, nil); err != nil {
-		return false, err
+	if err := call(ctx, s.Client, "EmbeddedBrowserService", "HideUnderlaySlots", []any{gate.parent, gate.admission.Lease, slots}, nil); err != nil {
+		return nil, err
 	}
-	return releaseUnderlayPress(gate.parent, press), nil
+	if released, err := releaseUnderlayPress(gate.parent, press); err != nil || !released {
+		return nil, err
+	}
+	return slots, nil
 }
 
-// DiscardUnderlayInput retires only superseded native presses.
-func (s *EmbeddedBrowserService) DiscardUnderlayInput(ctx context.Context, document string) error {
-	gate, err := s.lockDocument(ctx, document)
-	if err != nil {
-		return err
-	}
-	defer gate.Unlock()
-	discardUnderlayPress(gate.parent)
-	return nil
-}
+var errUnderlayRelease = errors.New("CEF_INPUT_FENCE_RELEASE_FAILED")

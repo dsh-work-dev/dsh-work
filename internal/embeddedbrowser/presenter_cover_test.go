@@ -203,3 +203,39 @@ func TestUnderlayRetiresUnacknowledgedGuestBeforeReplacement(t *testing.T) {
 		t.Fatal("acknowledged Hide did not release the slot", err)
 	}
 }
+
+func TestScopedUnderlayHideLeavesDisjointPaneAvailable(t *testing.T) {
+	host, peer := net.Pipe()
+	t.Cleanup(func() { host.Close(); peer.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := peer.SetDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	b := &Broker{conn: host, generation: "fixture", done: make(chan struct{}), closed: make(chan struct{}), controls: map[string]chan controlResult{}}
+	go b.receive()
+	r := NewPresenterRegistry(b)
+	owner := PresenterPeer{PID: 42, Started: 1}
+	a := &presentation{peer: owner, parent: 6, surface: "workbench", epoch: 2, target: &OwnedTarget{broker: b, owner: "a"}, view: ViewState{Visible: true, Epoch: "2"}}
+	bPane := &presentation{peer: owner, parent: 6, surface: "workbench", epoch: 7, target: &OwnedTarget{broker: b, owner: "b"}, view: ViewState{Visible: true, Epoch: "7"}}
+	r.views[presentationKey("workbench", "a")] = a
+	r.views[presentationKey("workbench", "b")] = bPane
+	result := make(chan error, 1)
+	go func() { result <- r.hideUnderlaySlots(ctx, owner, "workbench", 6, []string{"a"}) }()
+	var command struct{ Kind, Request, Route string }
+	if err := browsernative.ReadWireMessage(peer, &command); err != nil {
+		t.Fatal(err)
+	}
+	if command.Kind != "target.hide" || command.Route != "a" {
+		t.Fatalf("unrelated pane would lose input: %+v", command)
+	}
+	if err := browsernative.WriteWireMessage(peer, map[string]any{"kind": "target.result", "generation": "fixture", "request": command.Request, "result": map[string]any{}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+	if a.view.Visible || a.view.Epoch != "3" || !bPane.view.Visible || bPane.view.Epoch != "7" {
+		t.Fatalf("unexpected scoped retirement: A=%+v B=%+v", a.view, bPane.view)
+	}
+}

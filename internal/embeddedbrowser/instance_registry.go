@@ -618,6 +618,30 @@ func (r *InstancePresenterRegistry) Hide(ctx context.Context, p PresenterPeer, s
 	defer i.serial.Unlock()
 	return i.views.Hide(ctx, p, s)
 }
+
+// HideUnderlaySlots preserves other panes on an admitted workbench.
+func (r *InstancePresenterRegistry) HideUnderlaySlots(ctx context.Context, peer PresenterPeer, surface string, parent uintptr, lease string, slots []string) error {
+	i, err := r.lockSurface(peer, surface)
+	if err != nil {
+		return err
+	}
+	defer i.serial.Unlock()
+	if !i.views.liveUnderlay || len(slots) > 128 {
+		return errors.New("CEF_UNDERLAY_SLOTS_REJECTED")
+	}
+	w, err := i.views.lockWindow(peer, surface, parent, lease)
+	if err != nil {
+		return err
+	}
+	defer w.serial.Unlock()
+	for _, slot := range slots {
+		if len(slot) == 0 || len(slot) > 1024 {
+			return errors.New("CEF_SLOT_REJECTED")
+		}
+	}
+	return i.views.hideUnderlaySlots(ctx, peer, surface, parent, slots)
+}
+
 func (r *InstancePresenterRegistry) Cover(ctx context.Context, p PresenterPeer, s string) ([]Preview, error) {
 	i, e := r.lockSurface(p, s)
 	if e != nil {

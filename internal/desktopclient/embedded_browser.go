@@ -84,7 +84,7 @@ func (s *EmbeddedBrowserService) Update(ctx context.Context, document, slot, add
 		return state, errors.New("CEF_PRESENTER_WINDOW_CHANGED")
 	}
 	// A live covered view retains its last clip. An unmount still physically hides it.
-	held := gate.blocked || underlayPressActive(parent)
+	held := gate.blocked || underlayPressBlocks(parent, slot)
 	if runtime.GOOS == "windows" && held && visible && address == "" {
 		err := call(ctx, s.Client, "EmbeddedBrowserService", "CoveredLayout", []any{parent, gate.admission.Lease, slot}, &state)
 		return state, err
@@ -362,7 +362,7 @@ func (s *EmbeddedBrowserService) SelectControl(ctx context.Context, document, ge
 		return automation.OwnedSelectionState{}, err
 	}
 	defer gate.Unlock()
-	if gate.blocked || underlayPressActive(gate.parent) {
+	if gate.blocked || underlayPressBlocks(gate.parent, slot) {
 		return automation.OwnedSelectionState{}, errors.New("BROWSER_VIEW_HIDDEN")
 	}
 	window, err := trustedWindow(ctx)

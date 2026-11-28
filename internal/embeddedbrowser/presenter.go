@@ -411,6 +411,24 @@ func (r *PresenterRegistry) Hide(ctx context.Context, peer PresenterPeer, surfac
 	return err
 }
 
+func (r *PresenterRegistry) hideUnderlaySlots(ctx context.Context, peer PresenterPeer, surface string, parent uintptr, slots []string) error {
+	var failure error
+	for _, slot := range slots {
+		p := r.get(surface, slot)
+		if p == nil {
+			continue
+		}
+		p.serial.Lock()
+		if p.peer != peer || p.parent != parent {
+			failure = errors.Join(failure, errors.New("CEF_WINDOW_LEASE_REJECTED"))
+		} else if p.target != nil {
+			failure = errors.Join(failure, p.hide(ctx))
+		}
+		p.serial.Unlock()
+	}
+	return failure
+}
+
 func (r *PresenterRegistry) Cover(ctx context.Context, peer PresenterPeer, surface string) ([]Preview, error) {
 	return r.hideViews(ctx, peer, surface, true, false)
 }

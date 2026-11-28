@@ -91,6 +91,14 @@ func (s *embeddedBrowserService) Hide(ctx context.Context) error {
 	}
 	return s.Registry.Hide(ctx, peer, surface)
 }
+func (s *embeddedBrowserService) HideUnderlaySlots(ctx context.Context, parent uint64, lease string, slots []string) error {
+	peer, surface, err := s.peer(ctx)
+	if err != nil {
+		return err
+	}
+	return s.Registry.HideUnderlaySlots(ctx, peer, surface, uintptr(parent), lease, slots)
+}
+
 func (s *embeddedBrowserService) Cover(ctx context.Context) ([]embeddedbrowser.Preview, error) {
 	peer, surface, err := s.peer(ctx)
 	if err != nil {

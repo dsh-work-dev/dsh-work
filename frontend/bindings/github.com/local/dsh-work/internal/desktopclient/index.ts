@@ -27,5 +27,6 @@ export {
 export type {
     BuiltinComponentStatus,
     LogEntry,
-    ShellPet
+    ShellPet,
+    UnderlaySwitchRegion
 } from "./models.js";

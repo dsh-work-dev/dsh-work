@@ -59,12 +59,18 @@
   const result=[];
   for(const strip of document.querySelectorAll(switchStrip)){
    if(strip.closest('[hidden],[aria-hidden="true"]')||!strip.getClientRects().length||getComputedStyle(strip).visibility!=='visible')continue;
+   const pane=strip.closest('[data-dockkit-pane]');
+   if(!pane)continue;
+   const {x,y,width,height}=pane.getBoundingClientRect();
+   const sr=strip.getBoundingClientRect(),paneBounds={x,y,width,height};
    for(const target of strip.querySelectorAll(switchTargets)){
-    const {x,y,width,height}=target.getBoundingClientRect();
-    if(width>0&&height>0)result.push({x,y,width,height});
+    const r=target.getBoundingClientRect();
+    const left=Math.max(r.left,sr.left),right=Math.min(r.right,sr.right);
+    const top=Math.max(r.top,sr.top),bottom=Math.min(r.bottom,sr.bottom);
+    if(right>left&&bottom>top)result.push({control:{x:left,y:top,width:right-left,height:bottom-top},pane:paneBounds});
    }
   }
-  return result.slice(0,16);
+  return result;
  }
  let lastStrips='[]',stripQueued=false,gesture;
  const selectedTab=pane=>pane?.querySelector('[role="tab"][aria-selected="true"][data-dockkit-tab]')?.getAttribute('data-dockkit-tab');
@@ -73,10 +79,10 @@
   stripQueued=true;
   requestAnimationFrame(()=>{
    stripQueued=false;
-   const strips=underlayStrips(),key=JSON.stringify(strips);
+   const regions=underlayStrips(),key=JSON.stringify(regions);
    if(key===lastStrips)return;
    lastStrips=key;
-   void request('underlay-strips',{strips}).catch(()=>{
+   void request('underlay-strips',{regions}).catch(()=>{
     if(lastStrips===key)lastStrips='';
    });
   });
@@ -85,15 +91,15 @@
   if(!liveCover||!event.isTrusted||event.button!==0)return;
   const control=event.target.closest?.(switchTargets),strip=control?.closest(switchStrip);
   if(!strip)return;
-  const old=gesture,pane=strip.closest('[data-dockkit-pane]');
+  const pane=strip.closest('[data-dockkit-pane]');
   const before=selectedTab(pane);
   const closing=event.target.closest?.('[data-dockkit-tab-close]');
   const key=control.getAttribute('data-dockkit-tab');
   const desired=closing?(key===before?undefined:before):key;
-  gesture={control,pane,before,desired,changing:desired!==before,completed:false,sending:false};
-  // A newer real press supersedes older layout evidence. The native drain
-  // discards only an older generation; it cannot lower the current shield.
-  if(old&&!old.sending)void request('underlay-discard').catch(error=>console.error('Unable to discard browser press',String(error)));
+  const receipt=request('underlay-claim',{x:event.clientX,y:event.clientY}).catch(error=>{
+   console.error('Unable to match browser press',String(error));return 0;
+  });
+  gesture={control,pane,before,desired,changing:desired!==before,completed:false,sending:false,receipt};
  },true);
  function confirmSwitch(){
   const g=gesture;
@@ -106,7 +112,10 @@
    if(!g.cancelled&&!g.desired&&g.changing&&actual===g.before)return;
   }
   g.sending=true;
-  void request('underlay-settle').then(()=>{
+  void g.receipt.then(press=>{
+   if(gesture!==g||!press)return;
+   return request('underlay-settle',{press});
+  }).then(()=>{
    if(gesture===g)gesture=undefined;
   },error=>{
    g.sending=false;
@@ -410,7 +419,7 @@
   const enqueue=task=>{const result=queued.then(task);queued=result.catch(error=>{if(!disposed&&error?.code!=='CEF_PRESENTATION_LAYOUT_STALE'&&!/CEF_(DIALOG|POPUP)_AUTHORIZATION_CHANGED/.test(String(error)))fail(error)});return result};
   const present=async(address,g)=>{
    const sampledRevision=layoutRevision,generation=mountGeneration;
-   const value=await request('update',{slot,address,...g,layoutRevision:sampledRevision,...(liveCover?{strips:underlayStrips()}:{})});
+   const value=await request('update',{slot,address,...g,layoutRevision:sampledRevision,...(liveCover?{regions:underlayStrips()}:{})});
    if(generation===mountGeneration&&sampledRevision===layoutRevision&&value.visible){acknowledgedLayout=sampledRevision;acknowledgedMount=generation}
    return value;
   };

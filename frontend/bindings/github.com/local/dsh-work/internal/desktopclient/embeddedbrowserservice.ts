@@ -15,6 +15,10 @@ import * as embeddedbrowser$0 from "../embeddedbrowser/models.js";
 // @ts-ignore: Unused imports
 import * as distribution$0 from "../embeddedbrowser/distribution/models.js";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as $models from "./models.js";
+
 export function Action(document: string, slot: string, action: string): $CancellablePromise<void> {
     return $Call.ByID(1070156010, document, slot, action);
 }
@@ -44,22 +48,23 @@ export function Capability(): $CancellablePromise<boolean> {
 }
 
 /**
- * ConfigureUnderlayInput accepts only current-document DSH strip geometry.
- * The native HWND and all guest bounds come from the trusted host.
+ * ClaimUnderlayInput links a DSH mouse-down to a native receipt on the same
+ * window. A claim cannot release a fence or create a native press.
  */
-export function ConfigureUnderlayInput(document: string, strips: embeddedbrowser$0.SlotBounds[] | null): $CancellablePromise<void> {
-    return $Call.ByID(1879400764, document, strips);
+export function ClaimUnderlayInput(document: string, x: number, y: number): $CancellablePromise<number> {
+    return $Call.ByID(346828852, document, x, y);
+}
+
+/**
+ * ConfigureUnderlayInput accepts only current-document DSH switch geometry.
+ * The HWND and guest positions come from the trusted host.
+ */
+export function ConfigureUnderlayInput(document: string, regions: $models.UnderlaySwitchRegion[] | null): $CancellablePromise<void> {
+    return $Call.ByID(1879400764, document, regions);
 }
 
 export function Detach(document: string, slot: string): $CancellablePromise<void> {
     return $Call.ByID(3944625447, document, slot);
-}
-
-/**
- * DiscardUnderlayInput retires only superseded native presses.
- */
-export function DiscardUnderlayInput(document: string): $CancellablePromise<void> {
-    return $Call.ByID(252782002, document);
 }
 
 /**
@@ -111,11 +116,11 @@ export function SetOcclusion(document: string, blocked: boolean): $CancellablePr
 }
 
 /**
- * SettleUnderlayInput acknowledges one native press only after the old views
- * have lost both their HWND hit route and their presentation authorization.
+ * SettleUnderlayInput releases only the claimed current press and only after
+ * the old views in the affected pane(s) have lost their native hit route.
  */
-export function SettleUnderlayInput(document: string): $CancellablePromise<boolean> {
-    return $Call.ByID(4167085069, document);
+export function SettleUnderlayInput(document: string, press: number): $CancellablePromise<string[] | null> {
+    return $Call.ByID(4167085069, document, press);
 }
 
 export function State(document: string, slot: string): $CancellablePromise<embeddedbrowser$0.ViewState> {
