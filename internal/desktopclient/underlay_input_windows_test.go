@@ -56,9 +56,10 @@ func TestUnderlayFenceInterceptsFollowingInputBeforeCommit(t *testing.T) {
 	if fence.armed {
 		t.Fatal("a press outside the tab strip armed the fence")
 	}
+	fence.proposed["in-flight"] = embeddedbrowser.PixelBounds{X: 40, Y: 140, Width: 420, Height: 240}
 	press(130, 93)
 	first := fence.press
-	if !fence.armed || hit(120, 200) != fence.shield {
+	if !fence.armed || hit(120, 200) != fence.shield || hit(420, 200) != fence.shield {
 		t.Fatal("the first strip press left the stale browser reachable")
 	}
 	press(130, 93)

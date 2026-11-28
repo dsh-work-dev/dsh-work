@@ -586,3 +586,40 @@ test('underlay switch waits for hard hide and rejects the delayed old tab layout
  update('current','new',1);await tick();
  assert.deepEqual(calls,[['update','old',true],['hide','doc'],['update','new',true]]);
 });
+
+test('native switch remains pending until DSH commits the expected tab or a new Start tab', async()=>{
+ const source=readFileSync(new URL('./embedded_browser.js',import.meta.url),'utf8');
+ const listeners=new Map(),requests=[],frames=[],mutations=[];
+ let selected='tab-a',serial=0;
+ const pane={isConnected:true,querySelector:()=>({getAttribute:()=>selected})};
+ const strip={closest:()=>pane};
+ const makeControl=target=>{
+  const control={getAttribute:()=>target,closest:()=>strip,contains:el=>el===node};
+  const node={closest:selector=>selector.includes('tab-close')?null:control};
+  return node;
+ };
+ const parent={postMessage:m=>requests.push(m)};
+ const context=vm.createContext({
+  console,URL,decodeURIComponent,location:{ancestorOrigins:['wails://localhost'],hash:'#__dsh_work_doc=doc'},parent,window:{},
+  crypto:{randomUUID:()=>String(++serial)},setTimeout:()=>++serial,clearTimeout(){},requestAnimationFrame:fn=>frames.push(fn),
+  MutationObserver:class{constructor(fn){mutations.push(fn)}observe(){}},
+  document:{head:{append(){}},documentElement:{},createElement:()=>({}),querySelectorAll:()=>[]},
+  addEventListener:(kind,fn)=>listeners.set(kind,[...(listeners.get(kind)||[]),fn]),
+ });
+ vm.runInContext(source,context);
+ const emit=(kind,event)=>{for(const fn of listeners.get(kind)||[])fn(event)};
+ const response=(m,value)=>emit('message',{source:parent,origin:'wails://localhost',data:{version:1,type:'dsh-work/browser-result',id:m.id,value}});
+ emit('message',{source:parent,origin:'wails://localhost',data:{version:1,type:'dsh-work/browser-blocked',document:'doc',blocked:false,layoutRevision:0,liveCover:true}});
+ const frame=()=>{for(const fn of frames.splice(0))fn()};
+ const press=target=>{const node=makeControl(target),event={isTrusted:true,button:0,target:node};emit('mousedown',event);emit('mouseup',event);frame()};
+ const settles=()=>requests.filter(m=>m.action==='underlay-settle');
+ press('tab-b');
+ assert.equal(settles().length,0,'rAF is not itself DSH selection proof');
+ selected='tab-b';mutations[0]();frame();
+ assert.equal(settles().length,1);
+ response(settles()[0],true);await tick();
+ press(null);
+ assert.equal(settles().length,1,'add must not settle while the old page is the selected tab');
+ selected='tab-start';mutations[0]();frame();
+ assert.equal(settles().length,2);
+});

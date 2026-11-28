@@ -38,3 +38,14 @@ func (s *EmbeddedBrowserService) SettleUnderlayInput(ctx context.Context, docume
 	}
 	return releaseUnderlayPress(gate.parent, press), nil
 }
+
+// DiscardUnderlayInput retires only superseded native presses.
+func (s *EmbeddedBrowserService) DiscardUnderlayInput(ctx context.Context, document string) error {
+	gate, err := s.lockDocument(ctx, document)
+	if err != nil {
+		return err
+	}
+	defer gate.Unlock()
+	discardUnderlayPress(gate.parent)
+	return nil
+}

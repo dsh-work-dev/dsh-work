@@ -51,20 +51,23 @@
   for(const node of next){if(!cut.has(node)){node.setAttribute('data-dsh-work-underlay-cut','');cut.add(node)}}
  }
  const pages=new Set(),artifactPages=new Map();let artifactLabels,artifactLabelRevision=0;
- // The pinned sidebar renders each tab body with its occurrence marker. The
- // pane area above that body contains the strip (including the add control).
+ // Only controls that can change tab selection arm the native fence. A
+ // modal/menu over the strip keeps its own input and its live CEF underlay.
+ const switchTargets='[role="tab"][data-dockkit-tab], [data-dockkit-add-tab]';
+ const switchStrip='[data-sidebar-right-open] [data-dockkit-strip]';
  function underlayStrips(){
   const result=[];
-  for(const pane of document.querySelectorAll('[data-sidebar-right-open] [data-dockkit-pane]')){
-   if(pane.closest('[hidden],[aria-hidden="true"]'))continue;
-   const body=[...pane.querySelectorAll('div[data-sidebar-right-occurrence]')].find(el=>el.closest('[data-dockkit-pane]')===pane&&el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
-   if(!body)continue;
-   const extent=pane.getBoundingClientRect(),bottom=body.getBoundingClientRect().top;
-   if(extent.width>0&&bottom>extent.top)result.push({x:extent.left,y:extent.top,width:extent.width,height:bottom-extent.top});
+  for(const strip of document.querySelectorAll(switchStrip)){
+   if(strip.closest('[hidden],[aria-hidden="true"]')||!strip.getClientRects().length||getComputedStyle(strip).visibility!=='visible')continue;
+   for(const target of strip.querySelectorAll(switchTargets)){
+    const {x,y,width,height}=target.getBoundingClientRect();
+    if(width>0&&height>0)result.push({x,y,width,height});
+   }
   }
   return result.slice(0,16);
  }
- let lastStrips='[]',stripQueued=false,pressed=false;
+ let lastStrips='[]',stripQueued=false,gesture;
+ const selectedTab=pane=>pane?.querySelector('[role="tab"][aria-selected="true"][data-dockkit-tab]')?.getAttribute('data-dockkit-tab');
  function refreshStrips(){
   if(!liveCover||stripQueued)return;
   stripQueued=true;
@@ -80,18 +83,48 @@
  }
  addEventListener('mousedown',event=>{
   if(!liveCover||!event.isTrusted||event.button!==0)return;
-  const x=event.clientX,y=event.clientY;
-  pressed=underlayStrips().some(b=>x>=b.x&&x<b.x+b.width&&y>=b.y&&y<b.y+b.height);
+  const control=event.target.closest?.(switchTargets),strip=control?.closest(switchStrip);
+  if(!strip)return;
+  const old=gesture,pane=strip.closest('[data-dockkit-pane]');
+  const before=selectedTab(pane);
+  const closing=event.target.closest?.('[data-dockkit-tab-close]');
+  const key=control.getAttribute('data-dockkit-tab');
+  const desired=closing?(key===before?undefined:before):key;
+  gesture={control,pane,before,desired,changing:desired!==before,completed:false,sending:false};
+  // A newer real press supersedes older layout evidence. The native drain
+  // discards only an older generation; it cannot lower the current shield.
+  if(old&&!old.sending)void request('underlay-discard').catch(error=>console.error('Unable to discard browser press',String(error)));
  },true);
- function settleStrip(){
-  if(!pressed)return;
-  pressed=false;
-  // Let the trusted pointer handler and its click finish before asking the
-  // shell to retire the old layout. No original click is replayed.
-  requestAnimationFrame(()=>void request('underlay-settle').catch(error=>console.error('Unable to retire browser input',String(error))));
+ function confirmSwitch(){
+  const g=gesture;
+  if(!g?.completed||g.sending)return;
+  const actual=selectedTab(g.pane);
+  const paneGone=!g.pane?.isConnected;
+  if(!paneGone){
+   if(g.cancelled&&actual!==g.before)return;
+   if(!g.cancelled&&g.desired&&actual!==g.desired)return;
+   if(!g.cancelled&&!g.desired&&g.changing&&actual===g.before)return;
+  }
+  g.sending=true;
+  void request('underlay-settle').then(()=>{
+   if(gesture===g)gesture=undefined;
+  },error=>{
+   g.sending=false;
+   console.error('Unable to retire browser input',String(error));
+   // Keep the native press retryable; a fresh input/selection sample can
+   // retry, and retiring this DSH document clears it via the hide barrier.
+  });
  }
- addEventListener('mouseup',event=>{if(event.isTrusted&&event.button===0)settleStrip()},true);
- addEventListener('blur',settleStrip);
+ function endSwitch(event){
+  if(!gesture||gesture.completed)return;
+  gesture.completed=true;
+  gesture.cancelled=!event||!gesture.control.contains(event.target);
+  // DSH's selection handlers run before the next layout sample. A delayed
+  // selection keeps the barrier up until its actual tab marker changes.
+  requestAnimationFrame(confirmSwitch);
+ }
+ addEventListener('mouseup',event=>{if(event.isTrusted&&event.button===0)endSwitch(event)},true);
+ addEventListener('blur',()=>endSwitch());
  const applyArtifactLabels=value=>{artifactLabels=value;artifactLabelRevision++;for(const page of pages)page.labelsChanged()};
  function request(action,data={}){return new Promise((resolve,reject)=>{const id=crypto.randomUUID();const timer=action==='artifact-open'?undefined:setTimeout(()=>{pending.delete(id);reject(Error('Browser request timed out'))},12000);pending.set(id,{resolve,reject,timer});parent.postMessage({version:1,type:'dsh-work/browser',id,action,document:documentToken,...data},shellOrigin)})}
  addEventListener('message',event=>{
@@ -129,7 +162,7 @@
   for(const e of modals)if(!e.hasAttribute('data-dsh-work-modal-ready')){const mask=maskFor(e);if(mask){mask.setAttribute('data-dsh-work-modal-pending','');pendingMasks.add(mask)}}
   modalQueue=modalQueue.catch(()=>{}).then(async()=>{if(revision!==modalRevision)return;await request('modal-overlay',{blocked:active.length>0});if(revision!==modalRevision)return;for(const e of active)if(e.isConnected){e.setAttribute('data-dsh-work-modal-ready','');readyModals.add(e)}for(const mask of pendingMasks)mask.removeAttribute('data-dsh-work-modal-pending');pendingMasks.clear()}).catch(error=>console.error('Browser modal pause failed',String(error)));
  };
- const modalObserver=new MutationObserver(()=>{scanModals();refreshStrips();for(const page of pages)page.schedule()});modalObserver.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['role','aria-modal','data-shortcut-modal','hidden','open','class','style','aria-hidden','data-sidebar-right-open']});
+ const modalObserver=new MutationObserver(()=>{scanModals();refreshStrips();confirmSwitch();for(const page of pages)page.schedule()});modalObserver.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['role','aria-modal','data-shortcut-modal','hidden','open','class','style','aria-hidden','aria-selected','data-sidebar-right-open']});
  // A CSS transition can finish without a resize or a new intersection entry.
  const onLayoutTransition=event=>{
   if(event.propertyName==='visibility')for(const page of pages)page.schedule();
@@ -167,7 +200,7 @@
  .dsh-popup-target{white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0 20px}
  `;document.head.append(popupStyle);
  const target=url=>{try{const parsed=new URL(url);if(!['http:','https:'].includes(parsed.protocol))return;return{kind:parsed.protocol.slice(0,-1),url:parsed.href,title:parsed.hostname}}catch{}};
- globalThis.__DSH_WORK_BROWSER_PROVIDER__={protocolVersion:1,createArtifactPage(session,key,signal){const id=session+"/"+key;let pair=artifactPages.get(id);if(!pair){pair=this.createPage(session,{key:"artifact/"+key,persist(){},openRequested(){}});artifactPages.set(id,pair);if(!artifactLabels){const revision=artifactLabelRevision;void request("artifact-labels",{slot:session+"/artifact/"+key}).then(value=>{if(revision===artifactLabelRevision)applyArtifactLabels(value)},()=>{})}const close=()=>{artifactPages.delete(id);void pair.frame.dispose()};if(signal.aborted)close();else signal.addEventListener("abort",close,{once:true})}return pair},async selectPage(key){
+ globalThis.__DSH_WORK_BROWSER_PROVIDER__={protocolVersion:1,createArtifactPage(session,key,signal){const id=session+"/"+key;let pair=artifactPages.get(id);if(!pair){pair=this.createPage(session,{key:"artifact/"+key,tabKey:key,persist(){},openRequested(){}});artifactPages.set(id,pair);if(!artifactLabels){const revision=artifactLabelRevision;void request("artifact-labels",{slot:session+"/artifact/"+key}).then(value=>{if(revision===artifactLabelRevision)applyArtifactLabels(value)},()=>{})}const close=()=>{artifactPages.delete(id);void pair.frame.dispose()};if(signal.aborted)close();else signal.addEventListener("abort",close,{once:true})}return pair},async selectPage(key){
   const candidates=[...pages].filter(page=>page.key===key&&page.visible());if(candidates.length!==1)throw Error('Visible browser page required');
   return candidates[0].select();
  },createPage(session,options){
@@ -357,8 +390,17 @@
    const collapsed=panel&&!panel.hasAttribute('data-sidebar-right-open');
    const pane=liveCover?container.closest?.('[data-dockkit-pane]'):null;
    const selected=pane?.querySelector?.('[role="tab"][aria-selected="true"] [data-sidebar-right-tab]');
-   const selectedHere=!pane||selected?.getAttribute('data-sidebar-right-tab')===options.key;
-   const left=Math.min(innerWidth,Math.max(0,rect.left+(intersectionClip?.left??0)));
+   const selectedHere=!pane||selected?.getAttribute('data-sidebar-right-tab')===(options.tabKey??options.key);
+   let left=Math.min(innerWidth,Math.max(0,rect.left+(intersectionClip?.left??0)));
+   if(liveCover&&panel){
+    // The divider straddles the outer sidebar edge. Keep its entire hit area
+    // in DSH instead of letting the child consume the inner half.
+    for(const grip of document.querySelectorAll('[data-side="rightbar"]')){
+     if(!grip.getClientRects().length||getComputedStyle(grip).visibility!=='visible')continue;
+     const edge=grip.getBoundingClientRect();
+     if(edge.left<=left&&edge.right>left&&edge.top<rect.bottom&&edge.bottom>rect.top)left=Math.min(innerWidth,edge.right);
+    }
+   }
    const top=Math.min(innerHeight,Math.max(0,rect.top+(intersectionClip?.top??0)));
    const right=Math.min(innerWidth,rect.right-(intersectionClip?.right??0));
    const bottom=Math.min(innerHeight,rect.bottom-downloadHeight,rect.bottom-(intersectionClip?.bottom??0));
@@ -368,7 +410,7 @@
   const enqueue=task=>{const result=queued.then(task);queued=result.catch(error=>{if(!disposed&&error?.code!=='CEF_PRESENTATION_LAYOUT_STALE'&&!/CEF_(DIALOG|POPUP)_AUTHORIZATION_CHANGED/.test(String(error)))fail(error)});return result};
   const present=async(address,g)=>{
    const sampledRevision=layoutRevision,generation=mountGeneration;
-   const value=await request('update',{slot,address,...g,layoutRevision:sampledRevision});
+   const value=await request('update',{slot,address,...g,layoutRevision:sampledRevision,...(liveCover?{strips:underlayStrips()}:{})});
    if(generation===mountGeneration&&sampledRevision===layoutRevision&&value.visible){acknowledgedLayout=sampledRevision;acknowledgedMount=generation}
    return value;
   };

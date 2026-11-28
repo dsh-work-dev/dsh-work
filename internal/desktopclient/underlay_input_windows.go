@@ -47,14 +47,16 @@ const (
 // neither waits for the broker on the GUI thread nor holds global capture.
 // The native press that arms it still goes to the original Wails handler.
 type underlayFence struct {
-	ack     map[string]embeddedbrowser.PixelBounds
-	pending []uint64
-	shield  uintptr
-	held    []embeddedbrowser.PixelBounds
-	strips  []embeddedbrowser.PixelBounds
-	slots   []embeddedbrowser.PixelBounds
-	press   uint64
-	armed   bool
+	ack      map[string]embeddedbrowser.PixelBounds
+	proposed map[string]embeddedbrowser.PixelBounds
+	pending  []uint64
+	shield   uintptr
+	held     []embeddedbrowser.PixelBounds
+	strips   []embeddedbrowser.PixelBounds
+	slots    []embeddedbrowser.PixelBounds
+	press    uint64
+	armed    bool
+	covered  bool
 }
 
 func installUnderlayFence(parent uintptr) (*underlayFence, error) {
@@ -85,7 +87,7 @@ func installUnderlayFence(parent uintptr) (*underlayFence, error) {
 		destroy.Call(shield)
 		return nil, errors.New("CEF_INPUT_FENCE_PARENT_SUBCLASS_FAILED")
 	}
-	fence := &underlayFence{shield: shield, ack: map[string]embeddedbrowser.PixelBounds{}}
+	fence := &underlayFence{shield: shield, ack: map[string]embeddedbrowser.PixelBounds{}, proposed: map[string]embeddedbrowser.PixelBounds{}}
 	underlayFences.Store(parent, fence)
 	return fence, nil
 }
@@ -99,9 +101,12 @@ func underlayParentMessage(hwnd, msg, wparam, lparam, id, _ uintptr) uintptr {
 		if entry, ok := underlayFences.Load(hwnd); ok {
 			fence := entry.(*underlayFence)
 			x, y := int(int16(lparam)), int(int16(lparam>>16))
-			if len(fence.slots) != 0 && underlayContains(fence.strips, x, y) {
+			if !fence.covered && (fence.armed || len(fence.slots) != 0 || len(fence.proposed) != 0) && underlayContains(fence.strips, x, y) {
 				if !fence.armed {
 					fence.held = append(fence.held[:0], fence.slots...)
+					for _, b := range fence.proposed {
+						fence.held = append(fence.held, b)
+					}
 				}
 				if !fence.show() {
 					// Do not dispatch a tab activation without a physical barrier.
@@ -235,12 +240,41 @@ func configureUnderlayInput(window application.Window, parent uint64, strips []e
 	})
 }
 
+// Register the possible physical rectangle before the broker can move or show
+// it. Keep it until an acknowledgement or a later hard-hide barrier.
+func prepareUnderlaySlot(parent uint64, slot string, bounds embeddedbrowser.SlotBounds, zoom float64) error {
+	return application.InvokeSyncWithResult(func() error {
+		f, err := installUnderlayFence(uintptr(parent))
+		if err != nil {
+			return err
+		}
+		dpi, _, _ := underlayUser32.NewProc("GetDpiForWindow").Call(uintptr(parent))
+		scale := float64(dpi) / 96 * zoom
+		if math.IsNaN(scale) || scale <= 0 || scale > 40 {
+			return errors.New("CEF_INPUT_FENCE_SCALE_INVALID")
+		}
+		for _, v := range []float64{bounds.X, bounds.Y, bounds.Width, bounds.Height} {
+			if math.IsNaN(v) || v < 0 || v > 1e6 {
+				return errors.New("CEF_INPUT_FENCE_RECT_INVALID")
+			}
+		}
+		if f.armed {
+			return errors.New("CEF_PRESENTATION_LAYOUT_STALE")
+		}
+		left, top := int(math.Floor(bounds.X*scale)), int(math.Floor(bounds.Y*scale))
+		right, bottom := int(math.Ceil((bounds.X+bounds.Width)*scale)), int(math.Ceil((bounds.Y+bounds.Height)*scale))
+		f.proposed[slot] = embeddedbrowser.PixelBounds{X: left, Y: top, Width: right - left, Height: bottom - top}
+		return nil
+	})
+}
+
 func acknowledgeUnderlaySlot(parent uint64, slot string, state embeddedbrowser.ViewState) error {
 	return application.InvokeSyncWithResult(func() error {
 		f, err := installUnderlayFence(uintptr(parent))
 		if err != nil {
 			return err
 		}
+		delete(f.proposed, slot)
 		if state.Visible || state.RetainedPixels {
 			f.ack[slot] = state.Bounds
 		} else {
@@ -262,6 +296,14 @@ func acknowledgeUnderlaySlot(parent uint64, slot string, state embeddedbrowser.V
 	})
 }
 
+func setUnderlayCovered(parent uint64, blocked bool) {
+	application.InvokeSync(func() {
+		if entry, ok := underlayFences.Load(uintptr(parent)); ok {
+			entry.(*underlayFence).covered = blocked
+		}
+	})
+}
+
 func underlayPressActive(parent uint64) bool {
 	return application.InvokeSyncWithResult(func() bool {
 		entry, ok := underlayFences.Load(uintptr(parent))
@@ -280,13 +322,25 @@ func takeUnderlayPress(parent uint64) (uint64, bool) {
 			return 0
 		}
 		first := f.pending[0]
-		f.pending = f.pending[1:]
 		if first != f.press || !f.armed {
+			f.pending = f.pending[1:]
 			return 0
 		}
+		// The current press stays queued until Hide and release both ACK.
 		return first
 	})
 	return press, press != 0
+}
+
+func discardUnderlayPress(parent uint64) {
+	application.InvokeSync(func() {
+		if entry, ok := underlayFences.Load(uintptr(parent)); ok {
+			f := entry.(*underlayFence)
+			if len(f.pending) > 0 && f.pending[0] < f.press {
+				f.pending = f.pending[1:]
+			}
+		}
+	})
 }
 
 func releaseUnderlayPress(parent, press uint64) bool {
@@ -300,7 +354,9 @@ func releaseUnderlayPress(parent, press uint64) bool {
 			return false
 		}
 		clear(f.ack)
+		clear(f.proposed)
 		f.slots = nil
+		f.pending = nil
 		return true
 	})
 }
@@ -314,8 +370,10 @@ func resetUnderlayInput(parent uint64) {
 		f := entry.(*underlayFence)
 		f.release(f.press)
 		clear(f.ack)
+		clear(f.proposed)
 		f.slots = nil
 		f.strips = nil
 		f.pending = nil
+		f.covered = false
 	})
 }

@@ -90,6 +90,11 @@ func (s *EmbeddedBrowserService) Update(ctx context.Context, document, slot, add
 		return state, err
 	}
 	visible = visible && !held
+	if visible {
+		if err := prepareUnderlaySlot(parent, slot, bounds, zoom); err != nil {
+			return state, err
+		}
+	}
 	err = call(ctx, s.Client, "EmbeddedBrowserService", "Update", []any{parent, gate.admission.Lease, slot, address, bounds, zoom, visible, presenterDisplayRevision(parent)}, &state)
 	// Native Present can succeed while the document is still loading. Protect
 	// that guest now: later State polling alone does not issue another Update.
@@ -233,6 +238,7 @@ func (s *EmbeddedBrowserService) SetOcclusion(ctx context.Context, document stri
 	defer gate.Unlock()
 	gate.blocked = blocked
 	if !blocked {
+		setUnderlayCovered(gate.parent, false)
 		return nil, nil
 	}
 	for _, pending := range gate.artifacts {
@@ -247,6 +253,7 @@ func (s *EmbeddedBrowserService) SetOcclusion(ctx context.Context, document stri
 		return nil, err
 	}
 	if runtime.GOOS == "windows" {
+		setUnderlayCovered(gate.parent, true)
 		window, err := trustedWindow(ctx)
 		if err != nil {
 			return nil, err

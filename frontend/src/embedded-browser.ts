@@ -148,6 +148,10 @@ export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
      if(!underlay||!Array.isArray(m.strips)||m.strips.length>16)throw Error("Invalid switch geometry");
      return EmbeddedBrowserService.ConfigureUnderlayInput(token,m.strips.map(clamp));
     }
+    if(m.action==="underlay-discard"){
+     if(!underlay)throw Error("Invalid switch acknowledgement");
+     return EmbeddedBrowserService.DiscardUnderlayInput(token);
+    }
     if(m.action==="underlay-settle"){
      if(!underlay)throw Error("Invalid switch acknowledgement");
      if(!await EmbeddedBrowserService.SettleUnderlayInput(token)||!accepting||documentToken!==token)return false;
@@ -186,6 +190,9 @@ export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
        if(!accepting||documentToken!==token)throw Error("Browser document retired");
       }
       try{
+       // Install the press geometry before Present can map or move the child.
+       if(underlay&&fresh&&visible&&Array.isArray(m.strips)&&m.strips.length<=16)
+        await EmbeddedBrowserService.ConfigureUnderlayInput(token,m.strips.map(clamp));
        const result=await EmbeddedBrowserService.Update(token,slot,m.address,rect,visible);
        if(accepting&&documentToken===token){
         if(result.visible)visibleSlots.set(slot,rect);else visibleSlots.delete(slot);

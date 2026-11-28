@@ -56,6 +56,13 @@ export function Detach(document: string, slot: string): $CancellablePromise<void
 }
 
 /**
+ * DiscardUnderlayInput retires only superseded native presses.
+ */
+export function DiscardUnderlayInput(document: string): $CancellablePromise<void> {
+    return $Call.ByID(252782002, document);
+}
+
+/**
  * ExitUI closes the admitted instance before quitting this real UI process;
  * it does not terminate the daemon or another UI process.
  */
