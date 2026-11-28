@@ -414,6 +414,9 @@ func (r *PresenterRegistry) Hide(ctx context.Context, peer PresenterPeer, surfac
 func (r *PresenterRegistry) hideUnderlaySlots(ctx context.Context, peer PresenterPeer, surface string, parent uintptr, slots []string) error {
 	var failure error
 	for _, slot := range slots {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(failure, err)
+		}
 		p := r.get(surface, slot)
 		if p == nil {
 			continue

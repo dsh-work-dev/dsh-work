@@ -573,27 +573,28 @@ test('underlay switch waits for hard hide and rejects the delayed old tab layout
  const frame={hidden:false,getAttribute:()=> 'http://dsh/',contentWindow:{postMessage:m=>messages.push(m)},getBoundingClientRect:()=>({left:0,top:40,right:500,bottom:340,width:500,height:300}),clientWidth:500,clientHeight:300};
  const bridge=exports.embeddedBrowserBridge(frame);await bridge.retireDocument('doc');bridge.activateDocument('doc');
  const send=(action,fields)=>bridge.handle({data:{version:1,type:'dsh-work/browser',document:'doc',action,...fields}});
- const update=(id,slot,layoutRevision)=>send('update',{id,slot,address:'',visible:true,rect:{x:70,y:60,width:100,height:100},layoutRevision,regions:[]});
+ const update=(id,slot,slotRevision)=>send('update',{id,slot,address:'',visible:true,rect:{x:70,y:60,width:100,height:100},slotRevision,regions:[]});
  update('old-initial','old',0);await tick();
  send('underlay-settle',{id:'settle',press:3});await tick();
  update('old-late','old',0);await tick();
  assert.deepEqual(calls,[['update','old',true],['hide','doc',3]]);
- assert.equal(messages.some(m=>m.layoutRevision===1),false);
- hardHide.resolve(['old']);await tick();
+ assert.equal(messages.some(m=>m.type==='dsh-work/browser-underlay-retired'),false);
+ hardHide.resolve({Pane:'session/pane-a',Slots:['old']});await tick();
  assert.equal(messages.find(m=>m.id==='old-late').errorCode,'CEF_PRESENTATION_LAYOUT_STALE');
- const selection=messages.find(m=>m.type==='dsh-work/browser-blocked'&&m.layoutRevision===1);
- assert.equal(selection.blocked,false);
- update('current','new',1);await tick();
+ const selection=messages.find(m=>m.type==='dsh-work/browser-underlay-retired');
+ assert.equal(selection.pane,'session/pane-a');assert.equal(selection.retired[0].revision,1);
+ update('current','new',0);await tick();
  assert.deepEqual(calls,[['update','old',true],['hide','doc',3],['update','new',true]]);
 });
 
 test('native switch remains pending until DSH commits the expected tab or a new Start tab', async()=>{
  const source=readFileSync(new URL('./embedded_browser.js',import.meta.url),'utf8');
  const listeners=new Map(),requests=[],frames=[],mutations=[];
- let selected='tab-a',serial=0;
- const pane={isConnected:true,querySelector:()=>({getAttribute:()=>selected})};
- const strip={closest:()=>pane};
- const makeControl=target=>{
+ let serial=0;
+ const pane=(id,selected)=>({id,selected,isConnected:true,querySelector(){return {getAttribute:()=>this.selected}},getAttribute:()=>id,getClientRects:()=>[1],closest:selector=>selector.includes('data-sidebar-right-session')?({getAttribute:()=> 'session'}):null});
+ const first=pane('pane1','tab-a'),second=pane('pane2','tab-left');
+ const makeControl=(target,owner)=>{
+  const strip={closest:()=>owner};
   const control={getAttribute:()=>target,closest:()=>strip,contains:el=>el===node};
   const node={closest:selector=>selector.includes('tab-close')?null:control};
   return node;
@@ -601,9 +602,10 @@ test('native switch remains pending until DSH commits the expected tab or a new 
  const parent={postMessage:m=>requests.push(m)};
  const context=vm.createContext({
   console,URL,decodeURIComponent,location:{ancestorOrigins:['wails://localhost'],hash:'#__dsh_work_doc=doc'},parent,window:{},
-  crypto:{randomUUID:()=>String(++serial)},setTimeout:()=>++serial,clearTimeout(){},requestAnimationFrame:fn=>frames.push(fn),
+  crypto:{randomUUID:()=>String(++serial)},setTimeout:()=>++serial,clearTimeout(){},queueMicrotask,requestAnimationFrame:fn=>frames.push(fn),
   MutationObserver:class{constructor(fn){mutations.push(fn)}observe(){}},
-  document:{head:{append(){}},documentElement:{},createElement:()=>({}),querySelectorAll:()=>[]},
+  document:{head:{append(){}},documentElement:{},createElement:()=>({}),querySelectorAll:selector=>selector==='[data-dockkit-pane]'?[first,second]:[]},
+  getComputedStyle:()=>({visibility:'visible'}),
   addEventListener:(kind,fn)=>listeners.set(kind,[...(listeners.get(kind)||[]),fn]),
  });
  vm.runInContext(source,context);
@@ -612,23 +614,27 @@ test('native switch remains pending until DSH commits the expected tab or a new 
  emit('message',{source:parent,origin:'wails://localhost',data:{version:1,type:'dsh-work/browser-blocked',document:'doc',blocked:false,layoutRevision:0,liveCover:true}});
  const frame=()=>{for(const fn of frames.splice(0))fn()};
  let sequence=0;
- const press=async target=>{
-  const node=makeControl(target),event={isTrusted:true,button:0,target:node,clientX:24,clientY:9};
+ const press=async (target,owner=first)=>{
+  const node=makeControl(target,owner),event={isTrusted:true,button:0,target:node,clientX:24,clientY:9};
   emit('mousedown',event);
-  response(requests.findLast(m=>m.action==='underlay-claim'),++sequence);
+  response(requests.findLast(m=>m.action==='underlay-claim'),{Press:++sequence,Pane:'session/'+owner.id});
   emit('mouseup',event);
   frame();
   await tick();
  };
  const settles=()=>requests.filter(m=>m.action==='underlay-settle');
  await press('tab-b');
- assert.equal(settles().length,0,'rAF is not itself DSH selection proof');
- selected='tab-b';mutations[0]();frame();await tick();
- assert.equal(settles().length,1);
+ assert.equal(settles().length,0,'the dispatched press is not itself DSH selection proof');
+ await press('tab-right',second);
+ second.selected='tab-right';mutations[0]();frame();await tick();
+ assert.deepEqual(settles().map(m=>m.press),[2],'right pane can settle while left selection is delayed');
  response(settles()[0],true);await tick();
+ first.selected='tab-b';mutations[0]();frame();await tick();
+ assert.deepEqual(settles().map(m=>m.press),[2,1],'left pane retains and later settles its own claim');
+ response(settles()[1],true);await tick();
  await press(null);
- assert.equal(settles().length,1,'add must not settle while the old page is the selected tab');
- selected='tab-start';mutations[0]();frame();await tick();
- assert.equal(settles().length,2);
- assert.equal(settles().at(-1).press,2,'settlement uses the receipt of the actual add press');
+ assert.equal(settles().length,2,'add must not settle while the old page is the selected tab');
+ first.selected='tab-start';mutations[0]();frame();await tick();
+ assert.equal(settles().length,3);
+ assert.equal(settles().at(-1).press,3,'settlement uses the receipt of the actual add press');
 });

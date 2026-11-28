@@ -28,5 +28,7 @@ export type {
     BuiltinComponentStatus,
     LogEntry,
     ShellPet,
+    UnderlayPressClaim,
+    UnderlayRetirement,
     UnderlaySwitchRegion
 } from "./models.js";

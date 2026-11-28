@@ -13,6 +13,7 @@ export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
  let availability:ReturnType<typeof EmbeddedBrowserService.Availability>|undefined;
  const unavailableCopy:Record<string,string>={missing:"browser.availability.install",corrupt:"browser.availability.install",incompatible:"browser.availability.update","unsupported-runtime":"browser.availability.runtime","unsupported-platform":"browser.availability.platform"};
  const ensureAvailability=async()=>{const result=await (availability??=EmbeddedBrowserService.Availability());if(result.state==="ready")return;const error=Error(t(unavailableCopy[result.state]??"browser.availability.generic")) as Error&{code:string};error.code=result.code;throw error};
+ const slotRevisions=new Map<string,number>();
  const visibleSlots=new Map<string,SlotBounds>();
  const coveredSlots=new Map<string,SlotBounds>();
  type ArtifactLabels = Record<"choose"|"reselect"|"select"|"scope"|"local"|"selected"|"waiting"|"canceled"|"failed"|"recover"|"paused",string>;
@@ -71,7 +72,10 @@ export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
  };
  const underlayRegions=(raw:unknown)=>{
   if(!Array.isArray(raw)||raw.length>128)throw Error("Invalid switch geometry");
-  return raw.map(value=>({Control:clamp(value?.control),Pane:clamp(value?.pane)}));
+  return raw.map(value=>{
+   if(typeof value?.key!=="string"||!value.key||value.key.length>256)throw Error("Invalid switch pane");
+   return {Key:value.key,Control:clamp(value.control),Pane:clamp(value.pane)};
+  });
  };
  let resizeRecheck:ReturnType<typeof setTimeout>|undefined;
  const frameObserver=new ResizeObserver(()=>{
@@ -125,7 +129,7 @@ export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
     resizeRecheck=undefined;
    }
    documentToken=token;accepting=false;announcedDocument="";availability=undefined;
-   visibleSlots.clear();coveredSlots.clear();coveredPreviews=[];previewAvailable=false;++overlayRevision;
+   visibleSlots.clear();coveredSlots.clear();slotRevisions.clear();coveredPreviews=[];previewAvailable=false;++overlayRevision;
    return native(async()=>{try{candidate=await EmbeddedBrowserService.BeginDocument(token);nativeOverlay="clear";layoutRevision=0;return candidate}finally{enabled=false}});
   },
   acceptsDocument(token:unknown){return !candidate||(accepting&&token===documentToken)},
@@ -153,19 +157,22 @@ export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
      return EmbeddedBrowserService.ConfigureUnderlayInput(token,underlayRegions(m.regions));
     }
     if(m.action==="underlay-claim"){
-     if(!underlay||typeof m.x!=="number"||typeof m.y!=="number")throw Error("Invalid switch press");
+     if(!underlay||typeof m.x!=="number"||typeof m.y!=="number"||typeof m.gesture!=="string"||m.gesture.length<16||m.gesture.length>128)throw Error("Invalid switch press");
      const point=clamp({x:m.x,y:m.y,width:0,height:0});
-     return EmbeddedBrowserService.ClaimUnderlayInput(token,point.X,point.Y);
+     return EmbeddedBrowserService.ClaimUnderlayInput(token,point.X,point.Y,m.gesture);
     }
     if(m.action==="underlay-settle"){
      if(!underlay||typeof m.press!=="number"||!Number.isSafeInteger(m.press)||m.press<=0)throw Error("Invalid switch acknowledgement");
-     const slots=await EmbeddedBrowserService.SettleUnderlayInput(token,m.press);
-     if(!Array.isArray(slots)||!accepting||documentToken!==token)return false;
-     for(const slot of slots){visibleSlots.delete(slot);coveredSlots.delete(slot)}
-     // Updates sampled before this press cannot reopen the retired HWND.
-     layoutRevision++;
+     const result=await EmbeddedBrowserService.SettleUnderlayInput(token,m.press);
+     if(!result||!accepting||documentToken!==token)return false;
+     const retired=(result.Slots??[]).map(slot=>{
+      visibleSlots.delete(slot);coveredSlots.delete(slot);
+      const revision=(slotRevisions.get(slot)??0)+1;
+      slotRevisions.set(slot,revision);
+      return {slot,revision};
+     });
      const src=frame.getAttribute("src"),origin=src?bridgeOrigin(src):undefined;
-     if(origin)frame.contentWindow?.postMessage({version:1,type:"dsh-work/browser-blocked",document:token,blocked:occlusions.size>0,layoutRevision,...coverMode},origin);
+     if(origin)frame.contentWindow?.postMessage({version:1,type:"dsh-work/browser-underlay-retired",document:token,pane:result.Pane,retired},origin);
      return true;
     }
     const prepare=async()=>{
@@ -184,7 +191,7 @@ export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
     switch(m.action){
      case "update":{
       if(typeof m.address!=="string"||m.address.length>8192||typeof m.visible!=="boolean")throw Error("Invalid browser request");
-      const fresh=(m.layoutRevision??0)===layoutRevision;
+      const fresh=(m.layoutRevision??0)===layoutRevision&&(m.slotRevision??0)===(slotRevisions.get(slot)??0);
       if(!fresh&&!m.address)throw Object.assign(Error("Browser layout was superseded"),{code:"CEF_PRESENTATION_LAYOUT_STALE"});
       // Navigation remains a valid intent for this document. A late request
       // can navigate, but only with geometry already admitted for this slot.

@@ -55,24 +55,33 @@
  // modal/menu over the strip keeps its own input and its live CEF underlay.
  const switchTargets='[role="tab"][data-dockkit-tab], [data-dockkit-add-tab]';
  const switchStrip='[data-sidebar-right-open] [data-dockkit-strip]';
+ const paneKey=pane=>{
+  const session=pane?.closest('[data-sidebar-right-session]')?.getAttribute('data-sidebar-right-session');
+  const id=pane?.getAttribute('data-dockkit-pane');
+  return session&&id?session+'/'+id:'';
+ };
+ const panesFor=key=>[...document.querySelectorAll('[data-dockkit-pane]')].filter(pane=>paneKey(pane)===key);
+ const paneFor=key=>panesFor(key).find(pane=>!pane.closest('[hidden],[aria-hidden="true"]')&&pane.getClientRects().length&&getComputedStyle(pane).visibility==='visible'&&selectedTab(pane));
+ const slotRevisions=new Map();
  function underlayStrips(){
   const result=[];
   for(const strip of document.querySelectorAll(switchStrip)){
    if(strip.closest('[hidden],[aria-hidden="true"]')||!strip.getClientRects().length||getComputedStyle(strip).visibility!=='visible')continue;
-   const pane=strip.closest('[data-dockkit-pane]');
-   if(!pane)continue;
+   const pane=strip.closest('[data-dockkit-pane]'),key=paneKey(pane);
+   if(!key)continue;
    const {x,y,width,height}=pane.getBoundingClientRect();
    const sr=strip.getBoundingClientRect(),paneBounds={x,y,width,height};
    for(const target of strip.querySelectorAll(switchTargets)){
     const r=target.getBoundingClientRect();
     const left=Math.max(r.left,sr.left),right=Math.min(r.right,sr.right);
     const top=Math.max(r.top,sr.top),bottom=Math.min(r.bottom,sr.bottom);
-    if(right>left&&bottom>top)result.push({control:{x:left,y:top,width:right-left,height:bottom-top},pane:paneBounds});
+    if(right>left&&bottom>top)result.push({key,control:{x:left,y:top,width:right-left,height:bottom-top},pane:paneBounds});
    }
   }
   return result;
  }
- let lastStrips='[]',stripQueued=false,gesture;
+ let lastStrips='[]',stripQueued=false,pressed,pressOrder=0;
+ const gestures=new Map();
  const selectedTab=pane=>pane?.querySelector('[role="tab"][aria-selected="true"][data-dockkit-tab]')?.getAttribute('data-dockkit-tab');
  function refreshStrips(){
   if(!liveCover||stripQueued)return;
@@ -82,58 +91,76 @@
    const regions=underlayStrips(),key=JSON.stringify(regions);
    if(key===lastStrips)return;
    lastStrips=key;
-   void request('underlay-strips',{regions}).catch(()=>{
-    if(lastStrips===key)lastStrips='';
-   });
+   void request('underlay-strips',{regions}).catch(()=>{if(lastStrips===key)lastStrips=''});
   });
+ }
+ async function matchUnderlayPress(g,x,y){
+  const data={x,y,gesture:crypto.randomUUID()};
+  // Reusing the ID lets native retry a lost acknowledgement without
+  // consuming another physical press at those coordinates.
+  try{return await request('underlay-claim',data)}
+  catch{if(pressed!==g&&!g.completed)return;return request('underlay-claim',data)}
  }
  addEventListener('mousedown',event=>{
-  if(!liveCover||!event.isTrusted||event.button!==0)return;
+  if(!liveCover||blocked||!event.isTrusted||event.button!==0)return;
   const control=event.target.closest?.(switchTargets),strip=control?.closest(switchStrip);
-  if(!strip)return;
-  const pane=strip.closest('[data-dockkit-pane]');
-  const before=selectedTab(pane);
+  const pane=strip?.closest('[data-dockkit-pane]'),before=selectedTab(pane);
   const closing=event.target.closest?.('[data-dockkit-tab-close]');
-  const key=control.getAttribute('data-dockkit-tab');
+  const key=control?.getAttribute('data-dockkit-tab');
   const desired=closing?(key===before?undefined:before):key;
-  const receipt=request('underlay-claim',{x:event.clientX,y:event.clientY}).catch(error=>{
-   console.error('Unable to match browser press',String(error));return 0;
-  });
-  gesture={control,pane,before,desired,changing:desired!==before,completed:false,sending:false,receipt};
+  const g={control,pane,before,desired,changing:!!strip&&desired!==before,completed:false,sending:false,order:++pressOrder,attempts:0};
+  pressed=g;
+  // An overlay can cover a tab without covering the CEF viewport. Claim
+  // every DSH down so such a click also retires the matching native fence.
+  void matchUnderlayPress(g,event.clientX,event.clientY).then(claim=>{
+   if(!claim?.Press||!claim.Pane)return;
+   if((gestures.get(claim.Pane)?.order??0)>g.order)return;
+   g.press=claim.Press;
+   if(paneKey(g.pane)!==claim.Pane){g.pane=paneFor(claim.Pane);g.changing=false;g.desired=undefined}
+   gestures.set(claim.Pane,g);
+   if(g.completed)queueMicrotask(confirmSwitches);
+  },error=>console.error('Unable to match browser press',String(error)));
  },true);
- function confirmSwitch(){
-  const g=gesture;
-  if(!g?.completed||g.sending)return;
-  const actual=selectedTab(g.pane);
-  const paneGone=!g.pane?.isConnected;
-  if(!paneGone){
-   if(g.cancelled&&actual!==g.before)return;
-   if(!g.cancelled&&g.desired&&actual!==g.desired)return;
-   if(!g.cancelled&&!g.desired&&g.changing&&actual===g.before)return;
+ function resampleSwitch(g){
+  // The selected marker may repaint after an intermediate Dockkit mutation.
+  // A bounded readback never releases based on elapsed time alone.
+  if(g.readback||((g.samples??0)>=12))return;
+  g.samples=(g.samples??0)+1;
+  g.readback=setTimeout(()=>{g.readback=undefined;confirmSwitches()},100);
+ }
+ function confirmSwitches(){
+  for(const [key,g] of gestures){
+   if(!g.completed||g.sending||g.attempts>=2)continue;
+   // Dockkit can replace a pane while keeping the previous DOM node
+   // connected. Compare the stable pane identity with its current paint.
+   const pane=paneFor(key);
+   const actual=selectedTab(pane);
+   if(!pane&&panesFor(key).some(p=>!p.closest('[hidden],[aria-hidden="true"]')&&p.getClientRects().length)){resampleSwitch(g);continue;}
+   if(pane&&g.changing){
+    const selected=g.desired?actual===g.desired:actual!==g.before;
+    if(!selected&&!(g.cancelled&&actual===g.before)){resampleSwitch(g);continue;}
+   }
+   g.sending=true;
+   g.attempts++;
+   void request('underlay-settle',{press:g.press}).then(()=>{
+    if(gestures.get(key)===g)gestures.delete(key);
+   },error=>{
+    g.sending=false;
+    if(gestures.get(key)===g&&g.attempts<2){setTimeout(confirmSwitches,120);return}
+    console.error('Unable to retire browser input',String(error));
+   });
   }
-  g.sending=true;
-  void g.receipt.then(press=>{
-   if(gesture!==g||!press)return;
-   return request('underlay-settle',{press});
-  }).then(()=>{
-   if(gesture===g)gesture=undefined;
-  },error=>{
-   g.sending=false;
-   console.error('Unable to retire browser input',String(error));
-   // Keep the native press retryable; a fresh input/selection sample can
-   // retry, and retiring this DSH document clears it via the hide barrier.
-  });
  }
  function endSwitch(event){
-  if(!gesture||gesture.completed)return;
-  gesture.completed=true;
-  gesture.cancelled=!event||!gesture.control.contains(event.target);
-  // DSH's selection handlers run before the next layout sample. A delayed
-  // selection keeps the barrier up until its actual tab marker changes.
-  requestAnimationFrame(confirmSwitch);
+  if(!pressed)return;
+  const g=pressed;
+  pressed=undefined;
+  g.completed=true;
+  g.cancelled=!event||!g.control?.contains(event.target);
+  queueMicrotask(confirmSwitches);
  }
  addEventListener('mouseup',event=>{if(event.isTrusted&&event.button===0)endSwitch(event)},true);
- addEventListener('blur',()=>endSwitch());
+ addEventListener('blur',event=>{if(event.target===window)endSwitch()});
  const applyArtifactLabels=value=>{artifactLabels=value;artifactLabelRevision++;for(const page of pages)page.labelsChanged()};
  function request(action,data={}){return new Promise((resolve,reject)=>{const id=crypto.randomUUID();const timer=action==='artifact-open'?undefined:setTimeout(()=>{pending.delete(id);reject(Error('Browser request timed out'))},12000);pending.set(id,{resolve,reject,timer});parent.postMessage({version:1,type:'dsh-work/browser',id,action,document:documentToken,...data},shellOrigin)})}
  addEventListener('message',event=>{
@@ -141,6 +168,15 @@
   const m=event.data;if(m?.version!==1)return;
   if(m.type==='dsh-work/browser-artifact-labels'&&m.document===documentToken){applyArtifactLabels(m.value);return}
   if(m.type==='dsh-work/browser-previews'&&m.document===documentToken){for(const page of pages)page.applyPreview(m.value?.find(p=>p.slot===page.slot));return}
+  if(m.type==='dsh-work/browser-underlay-retired'&&m.document===documentToken&&Array.isArray(m.retired)){
+   const retired=new Set();
+   for(const item of m.retired){
+    if(typeof item?.slot!=='string'||!Number.isSafeInteger(item.revision)||item.revision<=(slotRevisions.get(item.slot)??0))continue;
+    slotRevisions.set(item.slot,item.revision);retired.add(item.slot);
+   }
+   for(const page of pages)if(retired.has(page.slot)||page.underlayPane()===m.pane)page.schedule(true);
+   return;
+  }
   if(m.type==='dsh-work/browser-layout'&&m.document===documentToken){for(const page of pages)page.schedule(m.remeasure===true);return}
   if(m.type==='dsh-work/browser-blocked'&&m.document===documentToken){
    const nextRevision=m.layoutRevision??layoutRevision;
@@ -171,7 +207,7 @@
   for(const e of modals)if(!e.hasAttribute('data-dsh-work-modal-ready')){const mask=maskFor(e);if(mask){mask.setAttribute('data-dsh-work-modal-pending','');pendingMasks.add(mask)}}
   modalQueue=modalQueue.catch(()=>{}).then(async()=>{if(revision!==modalRevision)return;await request('modal-overlay',{blocked:active.length>0});if(revision!==modalRevision)return;for(const e of active)if(e.isConnected){e.setAttribute('data-dsh-work-modal-ready','');readyModals.add(e)}for(const mask of pendingMasks)mask.removeAttribute('data-dsh-work-modal-pending');pendingMasks.clear()}).catch(error=>console.error('Browser modal pause failed',String(error)));
  };
- const modalObserver=new MutationObserver(()=>{scanModals();refreshStrips();confirmSwitch();for(const page of pages)page.schedule()});modalObserver.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['role','aria-modal','data-shortcut-modal','hidden','open','class','style','aria-hidden','aria-selected','data-sidebar-right-open']});
+ const modalObserver=new MutationObserver(()=>{scanModals();refreshStrips();confirmSwitches();for(const page of pages)page.schedule()});modalObserver.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['role','aria-modal','data-shortcut-modal','hidden','open','class','style','aria-hidden','aria-selected','data-sidebar-right-open']});
  // A CSS transition can finish without a resize or a new intersection entry.
  const onLayoutTransition=event=>{
   if(event.propertyName==='visibility')for(const page of pages)page.schedule();
@@ -214,7 +250,7 @@
   return candidates[0].select();
  },createPage(session,options){
   const slot=`${session}/${options.key}`;let container,observer,intersection,intersecting=false,intersectionClip,choosing=false,disposed=false,mounted=false,registered=false,issued=false,mountGeneration=0,state={target:undefined,address:'empty',loading:false,canGoBack:false,canGoForward:false,error:undefined,sandboxEnabled:undefined};
-  let view,queued=Promise.resolve(),pendingURL,revision=0,lastGeometry='',persistedKey='',layoutQueued=false,pollQueued=false,previewLayer,previewIdentity='',acknowledgedLayout=0,acknowledgedMount=0;const listeners=new Set();
+  let view,queued=Promise.resolve(),pendingURL,revision=0,lastGeometry='',persistedKey='',layoutQueued=false,pollQueued=false,previewLayer,previewIdentity='',acknowledgedLayout=0,acknowledgedMount=0,acknowledgedSlot=0;const listeners=new Set();
   const clearPreview=()=>{previewLayer?.remove();previewLayer=undefined;previewIdentity=''};
   const identity=v=>v&&[v.lease,v.document,v.frame,v.url].join('|');
   let dialogCard,popupCard,overlayPreparation;const dispatchedPopups=new Set();
@@ -415,12 +451,12 @@
    const bottom=Math.min(innerHeight,rect.bottom-downloadHeight,rect.bottom-(intersectionClip?.bottom??0));
    return{rect:{x:left,y:top,width:Math.max(0,right-left),height:Math.max(0,bottom-top)},visible:mounted&&!choosing&&!collapsed&&selectedHere&&intersecting&&container.isConnected&&container.getClientRects().length>0&&getComputedStyle(container).visibility!=='hidden'&&right>left&&bottom>top};
   };
-  const canInteract=()=>!blocked&&acknowledgedLayout===layoutRevision&&acknowledgedMount===mountGeneration&&geometry().visible;
+  const canInteract=()=>!blocked&&acknowledgedLayout===layoutRevision&&acknowledgedSlot===(slotRevisions.get(slot)??0)&&acknowledgedMount===mountGeneration&&geometry().visible;
   const enqueue=task=>{const result=queued.then(task);queued=result.catch(error=>{if(!disposed&&error?.code!=='CEF_PRESENTATION_LAYOUT_STALE'&&!/CEF_(DIALOG|POPUP)_AUTHORIZATION_CHANGED/.test(String(error)))fail(error)});return result};
   const present=async(address,g)=>{
-   const sampledRevision=layoutRevision,generation=mountGeneration;
-   const value=await request('update',{slot,address,...g,layoutRevision:sampledRevision,...(liveCover?{regions:underlayStrips()}:{})});
-   if(generation===mountGeneration&&sampledRevision===layoutRevision&&value.visible){acknowledgedLayout=sampledRevision;acknowledgedMount=generation}
+   const sampledRevision=layoutRevision,slotRevision=slotRevisions.get(slot)??0,generation=mountGeneration;
+   const value=await request('update',{slot,address,...g,layoutRevision:sampledRevision,slotRevision,...(liveCover?{regions:underlayStrips()}:{})});
+   if(generation===mountGeneration&&sampledRevision===layoutRevision&&value.visible){acknowledgedLayout=sampledRevision;acknowledgedSlot=slotRevision;acknowledgedMount=generation}
    return value;
   };
   const update=(address='',explicit=false)=>{
@@ -436,13 +472,13 @@
      if(generation===mountGeneration)value=await present('',geometry());
     }
     if(generation!==mountGeneration){
-     if(!mounted&&!disposed)await request('update',{slot,address:'',rect:g.rect,visible:false,layoutRevision});
+     if(!mounted&&!disposed)await request('update',{slot,address:'',rect:g.rect,visible:false,layoutRevision,slotRevision:slotRevisions.get(slot)??0});
      return value;
     }
     return accept(value);
    });
   };
-  const page={key:options.key,slot,underlaySlot(){
+  const page={key:options.key,slot,underlayPane(){return paneKey(container?.closest?.("[data-dockkit-pane]"))},underlaySlot(){
    const {rect,visible}=geometry(),native=view?.aperture;
    if(!visible||!native||(!view.visible&&!view.retainedPixels))return null;
    const left=Math.max(rect.x,native.left),top=Math.max(rect.y,native.top);

@@ -32,11 +32,22 @@ export interface ShellPet {
     "visible": boolean;
 }
 
+export interface UnderlayPressClaim {
+    "Press": number;
+    "Pane": string;
+}
+
+export interface UnderlayRetirement {
+    "Pane": string;
+    "Slots": string[] | null;
+}
+
 /**
  * UnderlaySwitchRegion is presentation intent in workbench CSS coordinates.
  * Control is a tab/plus hit rectangle; Pane bounds limit which guests are held.
  */
 export interface UnderlaySwitchRegion {
+    "Key": string;
     "Control": embeddedbrowser$0.SlotBounds;
     "Pane": embeddedbrowser$0.SlotBounds;
 }

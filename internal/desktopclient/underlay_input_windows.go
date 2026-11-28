@@ -52,21 +52,29 @@ type underlayFence struct {
 	proposed map[string]embeddedbrowser.PixelBounds
 	pending  []underlayReceipt
 	shield   uintptr
-	held     []embeddedbrowser.PixelBounds
 	regions  []underlaySwitchPixels
-	panes    []embeddedbrowser.PixelBounds
-	affected map[string]struct{}
-	claimed  uint64
+	active   map[string]*underlayPaneFence
 	press    uint64
-	armed    bool
 	covered  bool
 }
 
-type underlayReceipt struct {
-	id   uint64
-	x, y int
+type underlayPaneFence struct {
+	pane  embeddedbrowser.PixelBounds
+	held  []embeddedbrowser.PixelBounds
+	slots map[string]struct{}
+	press uint64
+	claim string
 }
-type underlaySwitchPixels struct{ control, pane embeddedbrowser.PixelBounds }
+type underlayReceipt struct {
+	id       uint64
+	x, y     int
+	pane     string
+	clientID string
+}
+type underlaySwitchPixels struct {
+	control, pane embeddedbrowser.PixelBounds
+	key           string
+}
 
 func installUnderlayFence(parent uintptr) (*underlayFence, error) {
 	owner, _, _ := underlayUser32.NewProc("GetWindowThreadProcessId").Call(parent, 0)
@@ -96,7 +104,7 @@ func installUnderlayFence(parent uintptr) (*underlayFence, error) {
 		destroy.Call(shield)
 		return nil, errors.New("CEF_INPUT_FENCE_PARENT_SUBCLASS_FAILED")
 	}
-	fence := &underlayFence{shield: shield, ack: map[string]embeddedbrowser.PixelBounds{}, proposed: map[string]embeddedbrowser.PixelBounds{}, affected: map[string]struct{}{}}
+	fence := &underlayFence{shield: shield, ack: map[string]embeddedbrowser.PixelBounds{}, proposed: map[string]embeddedbrowser.PixelBounds{}, active: map[string]*underlayPaneFence{}}
 	underlayFences.Store(parent, fence)
 	return fence, nil
 }
@@ -115,24 +123,9 @@ func underlayParentMessage(hwnd, msg, wparam, lparam, id, _ uintptr) uintptr {
 					if !underlayContains(r.control, x, y) {
 						continue
 					}
-					fence.panes = append(fence.panes, r.pane)
-					for slot, b := range fence.ack {
-						fence.guardSlot(slot, b)
-					}
-					for slot, b := range fence.proposed {
-						fence.guardSlot(slot, b)
-					}
-					if len(fence.held) == 0 {
-						fence.panes = nil
-						break
-					}
-					if !fence.show() {
-						// Do not dispatch tab activation without a physical barrier.
+					if !fence.arm(r, x, y) {
 						return 0
 					}
-					fence.press++
-					fence.pending = append(fence.pending, underlayReceipt{fence.press, x, y})
-					fence.armed = true
 					break
 				}
 			}
@@ -167,30 +160,96 @@ func underlayContains(b embeddedbrowser.PixelBounds, x, y int) bool {
 	return x >= b.X && y >= b.Y && x-b.X < b.Width && y-b.Y < b.Height
 }
 
-func (f *underlayFence) guardSlot(slot string, b embeddedbrowser.PixelBounds) {
+func underlayOverlaps(a, b embeddedbrowser.PixelBounds) bool {
+	return a.X < b.X+b.Width && b.X < a.X+a.Width && a.Y < b.Y+b.Height && b.Y < a.Y+a.Height
+}
+
+func (p *underlayPaneFence) guardSlot(slot string, b embeddedbrowser.PixelBounds) {
 	if b.Width <= 0 || b.Height <= 0 {
 		return
 	}
-	_, relevant := f.affected[slot]
-	for _, pane := range f.panes {
-		if pane.X < b.X+b.Width && b.X < pane.X+pane.Width && pane.Y < b.Y+b.Height && b.Y < pane.Y+pane.Height {
-			relevant = true
-			break
-		}
-	}
-	if !relevant {
+	_, known := p.slots[slot]
+	if !known && !underlayOverlaps(p.pane, b) {
 		return
 	}
-	f.affected[slot] = struct{}{}
-	for _, existing := range f.held {
+	p.slots[slot] = struct{}{}
+	for _, existing := range p.held {
 		if existing == b {
 			return
 		}
 	}
-	f.held = append(f.held, b)
+	p.held = append(p.held, b)
 }
 
-func (f *underlayFence) show() bool {
+func (f *underlayFence) arm(r underlaySwitchPixels, x, y int) bool {
+	if len(f.pending) >= 128 {
+		return false
+	}
+	previous := f.active[r.key]
+	p := &underlayPaneFence{pane: r.pane, slots: map[string]struct{}{}}
+	if previous != nil {
+		for slot := range previous.slots {
+			p.slots[slot] = struct{}{}
+		}
+		p.held = append(p.held, previous.held...)
+	}
+	for slot, b := range f.ack {
+		p.guardSlot(slot, b)
+	}
+	for slot, b := range f.proposed {
+		p.guardSlot(slot, b)
+	}
+	if len(p.held) == 0 {
+		return true
+	}
+	f.active[r.key] = p
+	if !f.show("") {
+		if previous == nil {
+			delete(f.active, r.key)
+		} else {
+			f.active[r.key] = previous
+		}
+		// Restore the previous native region if an install failed midway.
+		f.show("")
+		return false
+	}
+	f.press++
+	p.press = f.press
+	f.pending = append(f.pending, underlayReceipt{id: p.press, x: x, y: y, pane: r.key})
+	return true
+}
+
+func (f *underlayFence) blocks(slot string) bool {
+	for _, p := range f.active {
+		if _, ok := p.slots[slot]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *underlayFence) guardSlot(slot string, b embeddedbrowser.PixelBounds) bool {
+	changed := false
+	for _, p := range f.active {
+		before := len(p.held)
+		p.guardSlot(slot, b)
+		changed = changed || len(p.held) != before
+	}
+	return changed
+}
+
+func (f *underlayFence) show(exclude string) bool {
+	var held []embeddedbrowser.PixelBounds
+	for key, p := range f.active {
+		if key != exclude {
+			held = append(held, p.held...)
+		}
+	}
+	if len(held) == 0 {
+		// SWP_HIDEWINDOW | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE
+		ok, _, _ := underlayUser32.NewProc("SetWindowPos").Call(f.shield, 0, 0, 0, 0, 0, 0x0097)
+		return ok != 0
+	}
 	create := underlayGDI.NewProc("CreateRectRgn")
 	free := underlayGDI.NewProc("DeleteObject")
 	combine := underlayGDI.NewProc("CombineRgn")
@@ -205,7 +264,7 @@ func (f *underlayFence) show() bool {
 		}
 	}()
 	var width, height int
-	for _, b := range f.held {
+	for _, b := range held {
 		right, bottom := b.X+b.Width, b.Y+b.Height
 		area, _, _ := create.Call(uintptr(b.X), uintptr(b.Y), uintptr(right), uintptr(bottom))
 		if area == 0 {
@@ -228,18 +287,27 @@ func (f *underlayFence) show() bool {
 	return ok != 0
 }
 
-func (f *underlayFence) release(press uint64) bool {
-	if !f.armed || press != f.press {
-		return false
+func (f *underlayFence) release(press uint64) (bool, error) {
+	key, p := f.retirementPane(press)
+	if p == nil {
+		return false, nil
 	}
-	// SWP_HIDEWINDOW | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE
-	if ok, _, _ := underlayUser32.NewProc("SetWindowPos").Call(f.shield, 0, 0, 0, 0, 0, 0x0097); ok == 0 {
-		return false
+	if !f.show(key) {
+		return false, errUnderlayRelease
 	}
-	f.armed = false
-	f.held = nil
-	f.panes = nil
-	return true
+	delete(f.active, key)
+	for slot := range p.slots {
+		delete(f.ack, slot)
+		delete(f.proposed, slot)
+	}
+	next := f.pending[:0]
+	for _, r := range f.pending {
+		if r.pane != key {
+			next = append(next, r)
+		}
+	}
+	f.pending = next
+	return true, nil
 }
 
 func underlayScale(parent uintptr, zoom float64) float64 {
@@ -276,6 +344,9 @@ func configureUnderlayInput(window application.Window, parent uint64, regions []
 		}
 		result := make([]underlaySwitchPixels, 0, len(regions))
 		for _, r := range regions {
+			if r.Key == "" || len(r.Key) > 256 {
+				return errors.New("CEF_INPUT_FENCE_PANE_INVALID")
+			}
 			if r.Control.Width == 0 || r.Control.Height == 0 || r.Pane.Width == 0 || r.Pane.Height == 0 {
 				continue
 			}
@@ -287,7 +358,7 @@ func configureUnderlayInput(window application.Window, parent uint64, regions []
 			if err != nil {
 				return err
 			}
-			result = append(result, underlaySwitchPixels{control: c, pane: p})
+			result = append(result, underlaySwitchPixels{control: c, pane: p, key: r.Key})
 		}
 		f.regions = result
 		return nil
@@ -310,17 +381,13 @@ func prepareUnderlaySlot(parent uint64, slot string, bounds embeddedbrowser.Slot
 		if err != nil {
 			return err
 		}
-		if f.armed {
-			// This call entered before a new press, or belongs to a disjoint
-			// pane. Include any possible overlap before native Present.
-			before := len(f.held)
-			f.guardSlot(slot, b)
-			if len(f.held) != before && !f.show() {
-				return errors.New("CEF_INPUT_FENCE_REGION_FAILED")
-			}
-			if _, blocked := f.affected[slot]; blocked {
-				return errors.New("CEF_PRESENTATION_LAYOUT_STALE")
-			}
+		// Include any possible overlap before native Present. Other panes can
+		// still resize/navigate without inheriting this pane's revoked input.
+		if f.guardSlot(slot, b) && !f.show("") {
+			return errors.New("CEF_INPUT_FENCE_REGION_FAILED")
+		}
+		if f.blocks(slot) {
+			return errors.New("CEF_PRESENTATION_LAYOUT_STALE")
 		}
 		f.proposed[slot] = b
 		return nil
@@ -339,12 +406,8 @@ func acknowledgeUnderlaySlot(parent uint64, slot string, state embeddedbrowser.V
 		} else {
 			delete(f.ack, slot)
 		}
-		if f.armed && (state.Visible || state.RetainedPixels) {
-			before := len(f.held)
-			f.guardSlot(slot, state.Bounds)
-			if len(f.held) != before && !f.show() {
-				return errors.New("CEF_INPUT_FENCE_REGION_FAILED")
-			}
+		if (state.Visible || state.RetainedPixels) && f.guardSlot(slot, state.Bounds) && !f.show("") {
+			return errors.New("CEF_INPUT_FENCE_REGION_FAILED")
 		}
 		return nil
 	})
@@ -361,24 +424,24 @@ func setUnderlayCovered(parent uint64, blocked bool) {
 func underlayPressBlocks(parent uint64, slot string) bool {
 	return application.InvokeSyncWithResult(func() bool {
 		entry, ok := underlayFences.Load(uintptr(parent))
-		if !ok {
-			return false
-		}
-		_, hit := entry.(*underlayFence).affected[slot]
-		return hit
+		return ok && entry.(*underlayFence).blocks(slot)
 	})
 }
 
-func (f *underlayFence) claim(x, y int) uint64 {
+func (f *underlayFence) claim(x, y int, clientID string) uint64 {
+	for _, r := range f.pending {
+		if r.clientID == clientID {
+			return r.id
+		}
+	}
 	for i, r := range f.pending {
-		// Fractional CSS coordinates and native integer coordinates can differ
-		// by a pixel at fractional zoom. Equal positions retain FIFO order.
-		if absUnderlay(r.x-x) > 2 || absUnderlay(r.y-y) > 2 {
+		// Fractional CSS coordinates can differ by a physical pixel.
+		if r.clientID != "" || absUnderlay(r.x-x) > 2 || absUnderlay(r.y-y) > 2 {
 			continue
 		}
-		f.pending = append(f.pending[:i], f.pending[i+1:]...)
-		if r.id == f.press && f.armed {
-			f.claimed = r.id
+		f.pending[i].clientID = clientID
+		if p := f.active[r.pane]; p != nil && p.press == r.id {
+			p.claim = clientID
 		}
 		return r.id
 	}
@@ -392,41 +455,66 @@ func absUnderlay(v int) int {
 	return v
 }
 
-func claimUnderlayPress(window application.Window, parent uint64, x, y float64) uint64 {
-	return application.InvokeSyncWithResult(func() uint64 {
+func claimUnderlayPress(window application.Window, parent uint64, x, y float64, clientID string) UnderlayPressClaim {
+	return application.InvokeSyncWithResult(func() UnderlayPressClaim {
 		entry, ok := underlayFences.Load(uintptr(parent))
 		if !ok || uintptr(window.NativeWindow()) != uintptr(parent) || math.IsNaN(x) || math.IsNaN(y) || x < 0 || y < 0 || x > 1e6 || y > 1e6 {
-			return 0
+			return UnderlayPressClaim{}
 		}
 		scale := underlayScale(uintptr(parent), window.GetZoom())
 		if math.IsNaN(scale) || scale <= 0 || scale > 40 {
-			return 0
+			return UnderlayPressClaim{}
 		}
-		return entry.(*underlayFence).claim(int(math.Round(x*scale)), int(math.Round(y*scale)))
+		f := entry.(*underlayFence)
+		id := f.claim(int(math.Round(x*scale)), int(math.Round(y*scale)), clientID)
+		for _, r := range f.pending {
+			if r.id == id {
+				return UnderlayPressClaim{Press: id, Pane: r.pane}
+			}
+		}
+		return UnderlayPressClaim{}
 	})
 }
 
+func (f *underlayFence) retirementPane(press uint64) (string, *underlayPaneFence) {
+	if press == 0 {
+		return "", nil
+	}
+	for key, p := range f.active {
+		if p.press == press && p.claim != "" {
+			return key, p
+		}
+	}
+	return "", nil
+}
+
 func (f *underlayFence) retirement(press uint64) []string {
-	if !f.armed || press == 0 || press != f.press || press != f.claimed {
+	_, p := f.retirementPane(press)
+	if p == nil {
 		return nil
 	}
-	slots := make([]string, 0, len(f.affected))
-	for slot := range f.affected {
+	slots := make([]string, 0, len(p.slots))
+	for slot := range p.slots {
 		slots = append(slots, slot)
 	}
 	sort.Strings(slots)
 	return slots
 }
 
-func underlayRetirement(parent, press uint64) ([]string, bool) {
-	slots := application.InvokeSyncWithResult(func() []string {
+func underlayRetirement(parent, press uint64) *UnderlayRetirement {
+	return application.InvokeSyncWithResult(func() *UnderlayRetirement {
 		entry, ok := underlayFences.Load(uintptr(parent))
 		if !ok {
 			return nil
 		}
-		return entry.(*underlayFence).retirement(press)
+		f := entry.(*underlayFence)
+		key, _ := f.retirementPane(press)
+		slots := f.retirement(press)
+		if slots == nil {
+			return nil
+		}
+		return &UnderlayRetirement{Pane: key, Slots: slots}
 	})
-	return slots, slots != nil
 }
 
 func releaseUnderlayPress(parent, press uint64) (bool, error) {
@@ -435,21 +523,7 @@ func releaseUnderlayPress(parent, press uint64) (bool, error) {
 		if !ok {
 			return false, nil
 		}
-		f := entry.(*underlayFence)
-		if f.retirement(press) == nil {
-			return false, nil
-		}
-		if !f.release(press) {
-			return false, errUnderlayRelease
-		}
-		for slot := range f.affected {
-			delete(f.ack, slot)
-			delete(f.proposed, slot)
-		}
-		clear(f.affected)
-		f.pending = nil
-		f.claimed = 0
-		return true, nil
+		return entry.(*underlayFence).release(press)
 	})
 }
 
@@ -460,13 +534,12 @@ func resetUnderlayInput(parent uint64) {
 			return
 		}
 		f := entry.(*underlayFence)
-		f.release(f.press)
+		clear(f.active)
+		f.show("")
 		clear(f.ack)
 		clear(f.proposed)
-		clear(f.affected)
 		f.regions = nil
 		f.pending = nil
-		f.claimed = 0
 		f.covered = false
 	})
 }

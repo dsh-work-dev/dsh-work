@@ -51,8 +51,8 @@ export function Capability(): $CancellablePromise<boolean> {
  * ClaimUnderlayInput links a DSH mouse-down to a native receipt on the same
  * window. A claim cannot release a fence or create a native press.
  */
-export function ClaimUnderlayInput(document: string, x: number, y: number): $CancellablePromise<number> {
-    return $Call.ByID(346828852, document, x, y);
+export function ClaimUnderlayInput(document: string, x: number, y: number, clientID: string): $CancellablePromise<$models.UnderlayPressClaim> {
+    return $Call.ByID(346828852, document, x, y, clientID);
 }
 
 /**
@@ -119,7 +119,7 @@ export function SetOcclusion(document: string, blocked: boolean): $CancellablePr
  * SettleUnderlayInput releases only the claimed current press and only after
  * the old views in the affected pane(s) have lost their native hit route.
  */
-export function SettleUnderlayInput(document: string, press: number): $CancellablePromise<string[] | null> {
+export function SettleUnderlayInput(document: string, press: number): $CancellablePromise<$models.UnderlayRetirement | null> {
     return $Call.ByID(4167085069, document, press);
 }
 
