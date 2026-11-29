@@ -76,7 +76,7 @@ func (l *lab) startBroker(root, data, exe, token string) error {
 			application.InvokeSync(func() { l.starting = false })
 		}
 	}()
-	cmd := exec.Command(exe, "--use-native", "--use-alloy-style", "--demo-two-tabs", "--remote-debugging-port=19479", "--cache-path="+filepath.Join(data, "guest-profile"), "--url=http://127.0.0.1:19478/interactions", "--parent-hwnd="+strconv.FormatUint(uint64(parent), 10), "--enable-logging", "--log-file="+filepath.Join(root, "evidence", "cef.log"), "--trace-file="+filepath.Join(root, "evidence", "startup-trace.txt"))
+	cmd := exec.Command(exe, "--use-native", "--use-alloy-style", "--demo-two-tabs", "--remote-debugging-port=19479", "--cache-path="+filepath.Join(data, "guest-profile"), "--url=http://127.0.0.1:19478/interactions", "--parent-hwnd="+strconv.FormatUint(uint64(parent), 10), "--enable-logging", "--log-file="+filepath.Join(root, "evidence", "cef.log"), "--trace-file="+filepath.Join(root, "evidence", "startup-trace.log"))
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	if l.nativeSlots {
 		cmd.Args = append(cmd.Args, "--parent-a="+strconv.FormatUint(uint64(l.initialSlots[0]), 10), "--parent-b="+strconv.FormatUint(uint64(l.initialSlots[1]), 10))
@@ -113,7 +113,9 @@ func (l *lab) startBroker(root, data, exe, token string) error {
 		})
 	}()
 	found := false
-	for i := 0; i < 150; i++ {
+	// Hosted Windows can expose the debugger before both native children exist.
+	discoveryDeadline := time.Now().Add(time.Minute)
+	for time.Now().Before(discoveryDeadline) {
 		running := false
 		application.InvokeSync(func() {
 			running = l.guestRunning

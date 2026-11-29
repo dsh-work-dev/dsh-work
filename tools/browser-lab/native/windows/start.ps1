@@ -36,8 +36,9 @@ function Start-LabProcess($Name,$Exe,$Arguments,$ScriptPath=''){
  $options=@{FilePath=$Exe;WorkingDirectory=$data;WindowStyle='Hidden';PassThru=$true;RedirectStandardOutput="$RunRoot/evidence/$Name.stdout.log";RedirectStandardError="$RunRoot/evidence/$Name.stderr.log"};if($Arguments.Count){$options.ArgumentList=$Arguments};$p=Start-Process @options
  $session.processes[$Name]=@{pid=$p.Id;executable=[IO.Path]::GetFullPath($Exe);script=$ScriptPath;started=$p.StartTime.ToUniversalTime().ToString('o')};Save-Session;return $p
 }
-function Wait-Lab($Url,$Process){
- for($i=0;$i -lt 150;$i++){
+function Wait-Lab($Url,$Process,[int]$Seconds=30){
+ $timeout = [Diagnostics.Stopwatch]::StartNew()
+ while ($timeout.Elapsed.TotalSeconds -lt $Seconds) {
   if($Process.HasExited){throw "Lab process exited $($Process.ExitCode); see evidence logs"}
   try{return Invoke-RestMethod $Url -NoProxy -Headers $headers -TimeoutSec 2}catch{Start-Sleep -Milliseconds 200}
  };throw "Lab readiness timeout: $Url"
@@ -46,10 +47,14 @@ Save-Session
 $fixture=Start-LabProcess 'fixture' $node "`"$suite/fixtures/server.mjs`"" "$suite/fixtures/server.mjs"
 Wait-Lab ($session.endpoints.fixture+'/interactions') $fixture|Out-Null
 $hostProcess=Start-LabProcess 'host' "$data/host.exe" @()
-Wait-Lab ($session.endpoints.cef+'/json/list') $hostProcess|Out-Null
+Wait-Lab ($session.endpoints.cef+'/json/list') $hostProcess 70|Out-Null
 Wait-Lab ($session.endpoints.shell+'/json/list') $hostProcess|Out-Null
-for($i=0;$i -lt 150 -and !(Test-Path "$RunRoot/session.json");$i++){Start-Sleep -Milliseconds 200}
-if(!(Test-Path "$RunRoot/session.json")){throw 'Native child discovery did not complete'}
+$discovery = [Diagnostics.Stopwatch]::StartNew()
+while (!(Test-Path "$RunRoot/session.json") -and $discovery.Elapsed.TotalSeconds -lt 70) {
+ if ($hostProcess.HasExited) { throw "Lab host exited $($hostProcess.ExitCode) before publishing the native session" }
+ Start-Sleep -Milliseconds 200
+}
+if (!(Test-Path "$RunRoot/session.json")) { throw 'Native child discovery did not complete; see startup-trace.log and host.stderr.log' }
 if ($env:BROWSER_LAB_ARCH_PROBE -eq '1') { Write-Host 'Architecture probe: sidecars omitted'; exit 0 }
 $backend=Start-LabProcess 'backend' $node "`"$suite/platforms/windows/backend.mjs`"" "$suite/platforms/windows/backend.mjs"
 Wait-Lab ($session.endpoints.backend+'/health') $backend|Out-Null
