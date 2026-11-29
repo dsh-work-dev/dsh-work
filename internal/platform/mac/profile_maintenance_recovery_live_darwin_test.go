@@ -244,9 +244,7 @@ func testLiveMacProfileHostLoss(t *testing.T, cut profileHostLoss) {
 		defer func() { _ = localipc.SignalTarget(*cli, syscall.SIGCONT) }()
 		close(release)
 		awaitUnregisteredMaintenanceBundle(t, ctx, commands, profile, bundleURL)
-		if cut.forceCLI {
-			awaitPackageRecoveryPhase(t, ctx, recoveryRecord, "published")
-		}
+		awaitPackageRecoveryPhase(t, ctx, recoveryRecord, "published")
 	}
 	if cut.forceCLI {
 		// Stop the driver so it cannot process the CLI exit before Host loss.
@@ -386,23 +384,26 @@ func testLiveMacProfileHostLoss(t *testing.T, cut profileHostLoss) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cut.forceCLI {
-			if !reflect.DeepEqual(checkpoint, current) {
-				t.Fatal("automatic recovery did not restore previous dependencies and bundle selection")
-			}
-			if _, err = os.Lstat(filepath.Join(profile, "node_modules", hostLossFixtureBundle)); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("automatic recovery left the interrupted package linked: %v", err)
-			}
+		// pnpm finished writing, but the suspended DSH CLI never activated
+		// the bundle. Recovery must restore the original selection in both
+		// the ordinary Host-loss path and the explicit CLI-kill path.
+		if !reflect.DeepEqual(checkpoint, current) {
+			t.Fatal("automatic recovery did not restore previous dependencies and bundle selection")
+		}
+		if _, err = os.Lstat(filepath.Join(profile, "node_modules", hostLossFixtureBundle)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("automatic recovery left the interrupted package linked: %v", err)
+		}
+		if cut.forceCLI && !cut.replay {
 			manifest, err := os.ReadFile(filepath.Join(profile, "package.json"))
-			if err != nil || (!cut.replay && !bytes.Contains(manifest, []byte("Keep this unrelated edit"))) {
+			if err != nil || !bytes.Contains(manifest, []byte("Keep this unrelated edit")) {
 				t.Fatalf("automatic recovery dropped the unrelated edit: %v", err)
 			}
-			retry, err := commands.Install("web", bundleURL)
-			run(replacement, retry, err)
-			current, err = commands.CaptureVersions(ctx, profile)
-			if err != nil {
-				t.Fatal(err)
-			}
+		}
+		retry, err := commands.Install("web", bundleURL)
+		run(replacement, retry, err)
+		current, err = commands.CaptureVersions(ctx, profile)
+		if err != nil {
+			t.Fatal(err)
 		}
 		if !slices.Contains(current.Bundles, hostLossFixtureBundle) || !strings.Contains(current.Lock, bundleURL) {
 			t.Fatal("the installed package and the bundle selection did not both commit")
