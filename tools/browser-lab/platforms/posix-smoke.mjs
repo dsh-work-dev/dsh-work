@@ -34,7 +34,14 @@ export async function startPosixSmoke(options){
  async function call(path,body){const r=await api(path,body);if(!r.ok)throw Error(path+': '+JSON.stringify(r.value));return r.value}
  function captureState(s,name,which='main'){
   const id=s[which]?.windowId||s.windowId;if(!/^\d+$/.test(id)||id==='0')throw Error('Invalid owned native window ID');
-  const path=join(options.evidenceRoot,name+'.png');if(process.platform==='linux')execFileSync('import',['-window',id,path]);else execFileSync('/usr/sbin/screencapture',['-x','-o','-l',id,path]);return path;
+  const path=join(options.evidenceRoot,name+'.png');
+  if(process.platform==='linux')execFileSync('import',['-window',id,path]);
+  else {
+   execFileSync('/usr/sbin/screencapture',['-x','-o','-l',id,path]);
+   // The fixture's pixel landmarks are CSS sRGB colors.
+   execFileSync('/usr/bin/sips',['--matchTo','/System/Library/ColorSync/Profiles/sRGB Profile.icc',path]);
+  }
+  return path;
  }
  async function ready(){
   await waitFor(async()=>{try{lastState=await call('/state');writeFileSync(join(options.evidenceRoot,'startup-state.json'),JSON.stringify(lastState,null,2));return lastState.ready&&lastState.tabs.length===2}catch(e){if(child.exitCode!==null||child.signalCode||spawnError)throw e;return false}},'both native CEF tabs',45000);

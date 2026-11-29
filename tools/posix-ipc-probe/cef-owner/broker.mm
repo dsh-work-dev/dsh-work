@@ -168,6 +168,8 @@ int main(int argc,char** argv) {
   @autoreleasepool {
     [OwnerProbeApplication sharedApplication]; [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
     CefSettings settings; settings.no_sandbox=false; settings.windowless_rendering_enabled=true; settings.remote_debugging_port=0;
+    CefString(&settings.keychain_service_name)="DSH Work Browser Diagnostics Safe Storage";
+    CefString(&settings.keychain_account_name)="DSH Work Browser Diagnostics";
     auto profile=owner_probe::Argument(argc,argv,"probe-profile"); if(profile.empty()) profile=directory+"/profile";
     CefString(&settings.root_cache_path)=profile; CefString(&settings.cache_path)=profile;
     owner_probe::Emit("{\"event\":\"profile-configured\",\"path\":"+owner_probe::Quote(profile)+"}");

@@ -452,9 +452,15 @@ LAB_EXPORT int lab_init(const char *cache, const char *helper,
   NSString *framework = [[[[helperString stringByDeletingLastPathComponent]
       stringByDeletingLastPathComponent] stringByDeletingLastPathComponent]
       stringByDeletingLastPathComponent];
-  // .../broker.app/Contents/Frameworks/helper.app/Contents/MacOS/helper
-  broker_path = [[[framework stringByDeletingLastPathComponent]
-      stringByAppendingPathComponent:@"MacOS/cefsimple"] UTF8String];
+  // The helper lives inside the broker. Resolve the executable from its bundle.
+  NSString *brokerBundle = [[framework stringByDeletingLastPathComponent]
+      stringByDeletingLastPathComponent];
+  const char *brokerExecutable = [NSBundle bundleWithPath:brokerBundle].executablePath.fileSystemRepresentation;
+  if (!brokerExecutable) {
+    last_error = "Browser Lab broker executable missing";
+    return 0;
+  }
+  broker_path = brokerExecutable;
   for (int i = 0; i < 2; i++) {
     surface_paths[i] = cache_path + "-surface-" + std::to_string(i);
     if (!surfaces[i].Open(surface_paths[i].c_str(), true)) {

@@ -107,7 +107,7 @@ node tools/browser-lab/native/posix/build.mjs
 node tools/browser-lab/cli.mjs run --profile regression --consent scripted --network
 ```
 
-构建下载固定 CEF standard SDK、编译官方 wrapper、窄原生 bridge 与隔离 Wails host。Linux 使用独立 CEF broker 和自持消息循环，嵌入原生 X11 child；macOS 候选采用独立 `broker.app`，官方 CPU OSR 回调写入私有共享帧，Wails 的 NSView 通过 Core Animation 连续呈现并转发原生输入。host.app 不链接 CEF；状态实际枚举 dyld 镜像和 broker PID，测试要求 broker kill、显式恢复和 profile 重启都保留 Wails 窗口及 PID。NSView 的逻辑 view ID 表示宿主持有的呈现对象，`cefNativeHandle:0` 明确区分 CEF OSR 没有原生 child handle。原生图、帧序号与实际 DOM 变化一起验证 live presentation；Mac 取图先等待源页绘制和 OSR／宿主发布周期。
+构建下载固定 CEF standard SDK、编译官方 wrapper、窄原生 bridge 与隔离 Wails host。Linux 使用独立 CEF broker 和自持消息循环，嵌入原生 X11 child。macOS 将后台 broker 和沙箱 helpers 放在 `DSH Work Browser Lab.app` 内，使用 Lab 专属钥匙串项。官方 CPU OSR 回调写入私有共享帧，Wails 的 NSView 通过 Core Animation 连续呈现并转发原生输入。Wails 宿主不链接 CEF。状态实际枚举 dyld 镜像和 broker PID，测试要求 broker kill、显式恢复和 profile 重启都保留 Wails 窗口及 PID。NSView 的逻辑 view ID 表示宿主持有的呈现对象，`cefNativeHandle:0` 表示 CEF OSR 没有原生 child handle。原生图、帧序号与实际 DOM 变化一起验证 live presentation。Mac 取图先等待源页绘制和 OSR／宿主发布周期。
 
 CEF 官方 OSR、输入、sandbox/helper 和生命周期接口满足这里的边界；当前 Go binding 未证明覆盖固定 CEF156 的这些要求，故复用官方 C++ wrapper。共享像素只承担有界帧传输，读取不阻塞宿主 UI，进程退出后由内核释放 flock。Mac 中文 IME 的原生转发保留人工验收，ASCII CI 不替代组合输入或候选框验证。
 

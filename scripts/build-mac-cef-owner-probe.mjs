@@ -2,7 +2,7 @@
 // cache relocation, lab patch, or product/native source edit.
 import {execFileSync} from 'node:child_process';
 import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
-import {join, relative, resolve} from 'node:path';
+import {basename, join, relative, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 if (process.platform !== 'darwin' || process.arch !== 'arm64') throw Error('Requires native macOS arm64');
@@ -16,23 +16,26 @@ const version = '156.0.15+gcf671c0+chromium-156.0.8078.80';
 const work = options.get('--lab-work'), output = options.get('--output-dir');
 const sdk = join(work, `cef_binary_${version}_macosarm64`);
 const wrapper = join(work, 'build/libcef_dll_wrapper/libcef_dll_wrapper.a');
-const sourceApp = join(work, 'bundle/broker.app');
+const sourceApp = JSON.parse(readFileSync(join(work, 'bundle/build.json'), 'utf8')).broker;
+if (basename(sourceApp ?? '') !== 'DSHWorkLabBrowser.app') throw Error('Expected the branded Mac Browser Lab broker');
 for (const path of [join(sdk, 'include/cef_version.h'), wrapper, join(sourceApp, 'Contents/Info.plist')]) if (!existsSync(path)) throw Error(`Missing already-built lab input: ${path}`);
 if (!readFileSync(join(sdk, 'include/cef_version.h'), 'utf8').includes(version)) throw Error('CEF version differs from the investigated candidate');
 mkdirSync(output, {recursive: true});
-const stage = mkdtempSync(join(output, 'cef-owner-')), build = join(stage, 'build'), app = join(stage, 'broker.app');
+const stage = mkdtempSync(join(output, 'cef-owner-')), build = join(stage, 'build'), app = join(stage, basename(sourceApp));
 const source = fileURLToPath(new URL('../tools/posix-ipc-probe/cef-owner/', import.meta.url));
 const run = (program, args, extra = {}) => execFileSync(program, args, {stdio: 'inherit', ...extra});
 run('cmake', ['-S', source, '-B', build, '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_OSX_ARCHITECTURES=arm64', '-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0', '-DUSE_SANDBOX=ON', `-DCEF_ROOT=${sdk}`, `-DCEF_WRAPPER_LIBRARY=${wrapper}`]);
 run('cmake', ['--build', build, '--parallel', '3']);
 run('ditto', [sourceApp, app]);
-const executable = join(app, 'Contents/MacOS/cefsimple');
+const bundleExecutable = bundle => execFileSync('plutil', ['-extract', 'CFBundleExecutable', 'raw', '-o', '-', join(bundle, 'Contents/Info.plist')], {encoding: 'utf8'}).trim();
+const browser = bundleExecutable(app);
+const executable = join(app, 'Contents/MacOS', browser);
 copyFileSync(join(build, 'out/cef_owner_broker'), executable);
 const helpers = [];
 for (const entry of readdirSync(join(app, 'Contents/Frameworks'), {withFileTypes: true})) {
-  if (!entry.isDirectory() || !/^cefsimple Helper.*\.app$/.test(entry.name)) continue;
+  if (!entry.isDirectory() || !entry.name.startsWith(browser + ' Helper') || !entry.name.endsWith('.app')) continue;
   const helper = join(app, 'Contents/Frameworks', entry.name);
-  const binary = execFileSync('plutil', ['-extract', 'CFBundleExecutable', 'raw', '-o', '-', join(helper, 'Contents/Info.plist')], {encoding: 'utf8'}).trim();
+  const binary = bundleExecutable(helper);
   const target = join(helper, 'Contents/MacOS', binary);
   if (!existsSync(target)) throw Error(`Missing SDK helper executable: ${target}`);
   copyFileSync(join(build, 'out/cef_owner_helper'), target);

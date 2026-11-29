@@ -3,10 +3,11 @@
 import {execFileSync} from 'node:child_process';
 import {
   copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
-  realpathSync, renameSync, rmSync, symlinkSync, writeFileSync,
+  realpathSync, renameSync, rmSync, writeFileSync,
 } from 'node:fs';
 import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {stageMacCEFFramework} from './stage-mac-embedded-cef.mjs';
 
 if (process.platform !== 'darwin' || process.arch !== 'arm64') throw Error('Requires native macOS arm64');
 const options = new Map();
@@ -24,7 +25,7 @@ const repo = fileURLToPath(new URL('../', import.meta.url));
 const version = '156.0.15+gcf671c0+chromium-156.0.8078.80';
 const bundleVersion = version.split('+')[0];
 const minimumOS = '15.0';
-const browserName = 'DSH Work Browser';
+const browserName = 'DSH Work';
 const browserExecutable = 'DSHWorkBrowser';
 const bundleID = 'dev.dsh.embeddedbrowser.broker';
 
@@ -105,14 +106,7 @@ try {
   copyFileSync(join(repo, 'build/darwin/icons.icns'), join(resources, 'icons.icns'));
 
   const frameworks = join(contents, 'Frameworks');
-  const frameworkName = 'Chromium Embedded Framework';
-  const framework = join(frameworks, `${frameworkName}.framework`);
-  mkdirSync(join(framework, 'Versions'), {recursive: true});
-  run('ditto', [join(sdk, 'Release', `${frameworkName}.framework`), join(framework, 'Versions/A')]);
-  symlinkSync('A', join(framework, 'Versions/Current'));
-  for (const name of [frameworkName, 'Libraries', 'Resources']) {
-    symlinkSync(`Versions/A/${name}`, join(framework, name));
-  }
+  stageMacCEFFramework(sdk, frameworks);
 
   const helpers = helperLayout.map(spec => {
     const [suffix, , idSuffix] = spec.split(':');

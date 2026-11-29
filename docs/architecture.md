@@ -772,6 +772,25 @@ only on owned objects. MSIX package-context registration is explicitly
 unsupported by this backend. User procedures and recovery actions live in
 [Set up browser control](browser-setup.md).
 
+### macOS application identity
+
+The distributable is `DSH Work.dmg` and installs `DSH Work.app`. The
+workbench, daemon and browser owner use the signed `dsh-work` executable.
+The broker and Chromium sandbox helpers run as child components inside that
+app bundle. The broker prohibits app activation, and the helpers are agent
+bundles.
+
+| Component | macOS display name | Bundle ID |
+|---|---|---|
+| DSH Work app | DSH Work | `com.local.dsh-work` |
+| Embedded CEF broker | DSH Work | `dev.dsh.embeddedbrowser.broker` |
+| CEF helpers | DSH Work Helper, with role suffixes for Alerts, GPU, Plugin and Renderer | `dev.dsh.embeddedbrowser.broker.helper`, with the corresponding lowercase role suffix |
+| SDK framework | Chromium Embedded Framework | `org.cef.framework` |
+
+Browser Lab is a development and CI test app. Its Mac host publishes as
+`DSH Work Browser Lab.app` with an embedded branded broker and helpers. It has
+its own Keychain item and is outside the DSH Work distribution.
+
 ### macOS embedded browser Keychain
 
 The macOS broker configures every embedded CEF profile to use

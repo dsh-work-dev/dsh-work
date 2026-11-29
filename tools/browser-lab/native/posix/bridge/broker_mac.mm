@@ -304,6 +304,13 @@ int main(int argc, char **argv) {
     CefString(&settings.root_cache_path) = c->GetSwitchValue("cache-path");
     CefString(&settings.browser_subprocess_path) =
         c->GetSwitchValue("helper-path");
+    NSString *bundle = [[[[NSString stringWithUTF8String:argv[0]]
+        stringByDeletingLastPathComponent] stringByDeletingLastPathComponent] stringByDeletingLastPathComponent];
+    CefString(&settings.main_bundle_path) = bundle.fileSystemRepresentation;
+    CefString(&settings.framework_dir_path) = [bundle stringByAppendingPathComponent:
+        @"Contents/Frameworks/Chromium Embedded Framework.framework"].fileSystemRepresentation;
+    CefString(&settings.keychain_service_name) = "DSH Work Browser Lab Safe Storage";
+    CefString(&settings.keychain_account_name) = "DSH Work Browser Lab";
     CefString(&settings.log_file) = c->GetSwitchValue("log-file");
     browser_lab::Rpc::Initialize();
     if (!CefInitialize(args, settings, new App(), nullptr))

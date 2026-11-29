@@ -1,6 +1,17 @@
 import {execFileSync} from 'node:child_process';
-import {mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {basename, isAbsolute, join, relative} from 'node:path';
+
+export function stageMacCEFFramework(sdk, frameworks) {
+  const name = 'Chromium Embedded Framework';
+  const framework = join(frameworks, name + '.framework');
+  mkdirSync(join(framework, 'Versions'), {recursive: true});
+  execFileSync('/usr/bin/ditto', [join(sdk, 'Release', name + '.framework'), join(framework, 'Versions/A')], {stdio: 'inherit'});
+  symlinkSync('A', join(framework, 'Versions/Current'));
+  for (const entry of [name, 'Libraries', 'Resources']) {
+    symlinkSync(`Versions/A/${entry}`, join(framework, entry));
+  }
+}
 
 // Stage the signed CEF publication before the outer app is signed.
 export function stageMacEmbeddedCEF(app, publicationPath, {installedOwner} = {}) {
