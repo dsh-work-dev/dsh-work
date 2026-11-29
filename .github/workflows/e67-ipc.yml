@@ -2,7 +2,9 @@ name: E67 platform IPC
 
 on:
   push:
-    branches: ['codex/e67-embedded-browser-clean']
+    branches:
+      - 'codex/e67-embedded-browser-clean'
+      - 'codex/e67-windows-browser-underlay'
     paths:
       - 'internal/**'
       - 'main.go'
