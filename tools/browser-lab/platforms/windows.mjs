@@ -4,6 +4,7 @@ import {resolve, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {PNG} from 'pngjs';
 import {attach} from '../lib/attach.mjs';
+import {waitFor} from '../lib/context.mjs';
 import {validateSession} from './index.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 export const capabilities = new Set(['browser','gateway','nativeViews','nativeInput','nativeCapture','sandboxProbe','overlay','faultInjection','artifactRoot','hostStorage','profileRestart','popup','download','permissions']);
@@ -30,10 +31,16 @@ export async function startWindows(options) {
  const session=validateSession(JSON.parse(readFileSync(join(options.runRoot,'private-session.json'),'utf8')));
  const headers={'X-Browser-Lab-Token':session.token,'Content-Type':'application/json'};
  shell=await attach(19480);
- const shellPages=shell.contexts().flatMap(c=>c.pages());
- const main=shellPages.find(p=>new URL(p.url()).pathname==='/');
- const float=shellPages.find(p=>new URL(p.url()).pathname==='/float');
- if(!main||!float)throw Error('Missing trusted host surfaces');
+ let shellURLs=[];
+ const {main,float}=await waitFor(()=>{
+  const pages=shell.contexts().flatMap(c=>c.pages());
+  shellURLs=pages.map(p=>p.url());
+  const paths=shellURLs.map(url=>URL.canParse(url)?new URL(url).pathname:'');
+  const main=pages[paths.indexOf('/')],float=pages[paths.indexOf('/float')];
+  return main&&float?{main,float}:false;
+ },'trusted main and floating WebView2 surfaces',45000).catch(error=>{
+  throw new Error(`${error.message}. Last WebView2 URLs: ${JSON.stringify(shellURLs)}`,{cause:error});
+ });
  const adapter={session,main,float,capabilities:new Set([...capabilities,...(options.network?['network']:[])]),
   async api(role,path,body,{authenticate=true,origin}={}) {
    const requestHeaders=authenticate?{...headers}:{'Content-Type':'application/json'};
