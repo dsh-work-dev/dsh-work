@@ -11,7 +11,14 @@ $headers=@{'X-Browser-Lab-Token'=$s.token};$steps=@();$forced=@()
 foreach($entry in @(@('gateway','/shutdown'),@('control','/command?action=quit'),@('backend','/shutdown'))){
  $url=$s.endpoints.($entry[0])+$entry[1]
  try{$r=Invoke-WebRequest $url -Method Post -Body '{}' -ContentType 'application/json' -Headers $headers -NoProxy -TimeoutSec 15;$steps+=@{endpoint=$entry[0];status=[int]$r.StatusCode}}catch{$steps+=@{endpoint=$entry[0];error=$_.Exception.Message}}
- if($entry[0] -eq 'control'){for($i=0;$i -lt 70;$i++){if(!(Get-NetTCPConnection -State Listen -LocalPort 19481 -ErrorAction SilentlyContinue)){break};Start-Sleep -Milliseconds 150}}
+ if ($entry[0] -eq 'control') {
+  # Quit is asynchronous. Allow time for CEF and then both WebView2 windows.
+  $controlWait = [Diagnostics.Stopwatch]::StartNew()
+  while ($controlWait.Elapsed.TotalSeconds -lt 60) {
+   if (!(Get-NetTCPConnection -State Listen -LocalPort 19481 -ErrorAction SilentlyContinue)) { break }
+   Start-Sleep -Milliseconds 150
+  }
+ }
 }
 foreach($property in $s.processes.PSObject.Properties){
  $record=$property.Value;if($property.Name -ne 'fixture'){try{$p=Get-Process -Id $record.pid -ErrorAction Stop;$null=$p.WaitForExit(3000)}catch{}};$proc=Get-CimInstance Win32_Process -Filter "ProcessId=$($record.pid)"

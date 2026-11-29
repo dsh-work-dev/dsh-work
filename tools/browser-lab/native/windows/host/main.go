@@ -347,8 +347,8 @@ func (l *lab) quit() {
 			fail(err)
 			return
 		}
-	case <-time.After(10 * time.Second):
-		fail(fmt.Errorf("CEF timeout"))
+	case <-time.After(30 * time.Second):
+		fail(fmt.Errorf("CEF did not exit after closing its tabs"))
 		return
 	}
 	application.InvokeSync(func() { l.closed = true; l.record("CEF process exited", nil) })

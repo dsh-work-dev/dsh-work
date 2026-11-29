@@ -1,7 +1,7 @@
 // Architectural research, separate from the 34-case product qualification.
 // Only disposable lab processes and synthetic fixture contents are targeted.
 import assert from 'node:assert/strict';
-import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,readlinkSync,readdirSync,cpSync,existsSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,readlinkSync,readdirSync,cpSync,existsSync,openSync,closeSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -244,9 +244,17 @@ for(const kind of ['normal','kill',...(process.platform==='win32'?['destroy-pare
    try{await control('quit')}catch{}
    await waitFor(async()=>{try{await fetch('http://127.0.0.1:19481/state',{signal:AbortSignal.timeout(500)});return false}catch{return true}},'old UI endpoint closed',15000);
    const session=manager.session,data=session.dataRoot;
-   const host=spawn(join(data,'host.exe'),[],{cwd:data,windowsHide:true,stdio:'ignore',env:{...process.env,
-    BROWSER_LAB_ROOT:options.runRoot,BROWSER_LAB_DATA_ROOT:data,BROWSER_LAB_TOKEN:session.token,BROWSER_LAB_NATIVE_PROTOCOL:String(session.build.nativeProtocol||1),
-    BROWSER_LAB_CEF_EXE:join(data,'cef/cefsimple.exe'),BROWSER_LAB_CAPTURE_EXE:join(data,'capture.exe')}});
+   const stdout=openSync(join(options.evidenceRoot,'replacement-host.stdout.log'),'w');
+   let stderr,host;
+   try {
+    stderr=openSync(join(options.evidenceRoot,'replacement-host.stderr.log'),'w');
+    host=spawn(join(data,'host.exe'),[],{cwd:data,windowsHide:true,stdio:['ignore',stdout,stderr],env:{...process.env,
+     BROWSER_LAB_ROOT:options.runRoot,BROWSER_LAB_DATA_ROOT:data,BROWSER_LAB_TOKEN:session.token,BROWSER_LAB_NATIVE_PROTOCOL:String(session.build.nativeProtocol||1),
+     BROWSER_LAB_CEF_EXE:join(data,'cef/cefsimple.exe'),BROWSER_LAB_CAPTURE_EXE:join(data,'capture.exe')}});
+   } finally {
+    closeSync(stdout);
+    if(stderr!==undefined)closeSync(stderr);
+   }
    let error;host.on('error',e=>error=e);
    await waitFor(async()=>{if(error)throw error;try{return (await state()).ready}catch{return false}},'reopened Windows UI',30000);
   }else await manager.restartHost();
