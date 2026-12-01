@@ -27,6 +27,26 @@ type maintenanceTestService struct {
 	quit    bool
 }
 
+func TestQuitPreflightRejectsBeforeDrainOrHostStop(t *testing.T) {
+	service := &maintenanceTestService{}
+	server := &Server{Services: map[string]any{"HostService": service}}
+	server.PrepareQuit = func(context.Context) error {
+		if server.draining.Load() || service.quit {
+			t.Fatal("owner stopped before download decision")
+		}
+		return errors.New("download still live")
+	}
+	result := postCall(t, server, Call{Service: "HostService", Method: "Quit", Surface: "workspace"})
+	if result.Error == "" || server.draining.Load() || service.quit {
+		t.Fatal("preflight veto lost live owner", result)
+	}
+	server.PrepareQuit = func(context.Context) error { return nil }
+	result = postCall(t, server, Call{Service: "HostService", Method: "Quit", Surface: "workspace"})
+	if result.Error != "" || !server.draining.Load() || !service.quit {
+		t.Fatal("retry did not enter original stop", result)
+	}
+}
+
 func TestRequestQuitDoesNotDrainAndIsBlockedDuringMaintenance(t *testing.T) {
 	host := app.NewHost(app.Dependencies{}, app.Config{})
 	service := app.NewHostService(host, nil)
@@ -556,5 +576,16 @@ func TestDSHPageReportSessionOpenedUsesAWorkspaceSurface(t *testing.T) {
 	}
 	if result := postCall(t, server, Call{Service: "DSHPageService", Method: "ReportSessionOpened", Surface: "pet", Args: []json.RawMessage{json.RawMessage(`"7"`), json.RawMessage(`""`)}}); result.Error == "" {
 		t.Fatalf("pet surface report was accepted: %+v", result)
+	}
+}
+
+func TestNativeWindowDisposalRemainsAllowedDuringDrain(t *testing.T) {
+	if !maintenanceCallAllowed(Call{Service: "EmbeddedBrowserService", Method: "Closed"}) {
+		t.Fatal("final native disposal blocked during drain")
+	}
+	for _, method := range []string{"RegisterWindow", "Update", "Recover", "Action"} {
+		if maintenanceCallAllowed(Call{Service: "EmbeddedBrowserService", Method: method}) {
+			t.Fatalf("drain admitted new browser work: %s", method)
+		}
 	}
 }

@@ -51,6 +51,7 @@ type Server struct {
 	Root            string
 	PID             int
 	OpenUI          func(string) error
+	PrepareQuit     func(context.Context) error
 	// UpdateState and UpdateCommand expose the daemon-owned updater to trusted
 	// local clients. The UI renders UpdateState and sends explicit actions;
 	// provider and staging details remain inside the daemon process.
@@ -70,6 +71,9 @@ type Server struct {
 	activeMu      sync.Mutex
 	active        map[uint64]context.CancelFunc
 	activeNext    uint64
+	UIStreamScope func(context.Context, string) (UIStreamAdmission, error)
+	uiStreamsMu   sync.Mutex
+	uiStreams     map[string]*uiStreamOwner
 	streamStartMu sync.Mutex
 	streamWriteMu sync.Mutex
 	streamMu      sync.Mutex
@@ -116,6 +120,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if isQuitCall(call) {
+			if s.PrepareQuit != nil {
+				if err := s.PrepareQuit(r.Context()); err != nil {
+					writeJSON(w, Result{Error: err.Error()})
+					return
+				}
+			}
 			// Quit is the installer's stop handshake. Mark the daemon draining
 			// before invoking it so a concurrent mutable call cannot pass the
 			// maintenance check, and cancel calls that were already in flight.
@@ -240,6 +250,12 @@ func maintenanceCallAllowed(call Call) bool {
 			return true
 		}
 	}
+	// Final native-window disposal remains available during a daemon drain;
+	// it cannot admit a new view or Agent action.
+	if call.Service == "EmbeddedBrowserService" {
+		return call.Method == "Closed"
+	}
+
 	if call.Service == "WindowService" {
 		return call.Method == "SetFocus" || call.Method == "Closed"
 	}
@@ -308,13 +324,12 @@ func (s *Server) invoke(ctx context.Context, call Call) (data json.RawMessage, e
 	if s.draining.Load() && !maintenanceCallAllowed(call) {
 		return nil, maintenanceFailure()
 	}
-	// Accepted manager operations belong to the daemon, not to the lifetime of
-	// the HTTP connection. Keep that property while retaining a daemon-level
-	// cancellation path for the installer stop handshake.
-	base := context.WithoutCancel(ctx)
-	if call.Service == "OverviewService" && call.Method == "GetSnapshot" {
-		// Overview collection is read-only and belongs to its workbench request.
-		base = ctx
+	// Owner-bound picker and read-only overview requests follow their client;
+	// accepted manager operations survive the connection. Shutdown tracks both.
+	base := ctx
+	if !(call.Service == "OverviewService" && call.Method == "GetSnapshot") &&
+		!(call.Service == "EmbeddedBrowserService" && call.Method == "OpenArtifact") {
+		base = context.WithoutCancel(ctx)
 	}
 	base = app.LocalClientContext(base, call.Surface)
 	operationCtx, cancel := context.WithCancel(base)
@@ -673,7 +688,7 @@ func writeJSON(w http.ResponseWriter, value any) {
 
 // HTTPServer retains streaming responses while bounding idle request headers.
 func HTTPServer(handler http.Handler) *http.Server {
-	return &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 64 << 10}
+	return &http.Server{Handler: handler, ConnContext: nativePeerContext, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 64 << 10}
 }
 
 func (s *Server) UIFocused() bool {

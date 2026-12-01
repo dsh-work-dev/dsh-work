@@ -1,6 +1,7 @@
 import {mountOverview} from "./overview-controller";
 import "./ui/overview-shell.css";
 import {Browser, Events, Window} from "@wailsio/runtime";
+import {bridgeOrigin} from "../../internal/desktopbridge/origin-policy";
 import {HostService, ShellService} from "../bindings/github.com/local/dsh-work/internal/desktopclient";
 import {UpdateAction} from "../bindings/github.com/local/dsh-work/internal/daemon/models";
 import {copyReport, latestProblem} from "./diagnostics";
@@ -9,6 +10,7 @@ import {dshDecorTokens, dshThemeTokens, dshTokenProperty, pageFrame, windowFrame
 import {currentLocale,subscribeLocale, t} from "./i18n";
 import {parseAnswerApprovalCommand, parseFrameMessage} from "./shell-frame";
 import {createMenuBar} from "./shell-menu";
+import {embeddedBrowserBridge} from "./embedded-browser";
 import {createToast} from "./shell-toast";
 import {windowKeyAction, type LinkTarget, type MenuAction, type MenuState, type WindowAction} from "./shell-menu-model";
 import {icon, type IconName} from "./ui/icons";
@@ -153,20 +155,24 @@ export function mountShell() {
       case "dsh": closeOverview(); closeSettingsPanel(); sendCommand(action.id); break;
     }
   };
-  const menuBar = createMenuBar(t, run, id => {
-    if (id === "view") { void refreshPet(); void syncWindow(); }
+  const menuBar = createMenuBar(t, run, (id, bounds, refresh) => {
+    if (refresh && id === "view") { void refreshPet(); void syncWindow(); }
+    return embeddedBrowser.menuOverlaps(bounds);
   }, () => {
     if (settingsOpen) document.getElementById("manager-title")?.focus();
     else if (overviewOpen) focusOverview();
     else if (frame.hidden) hostSurface?.focus();
     else frame.contentWindow?.focus();
-  });
+  }, () => { void embeddedBrowser.closeMenu().catch(report("resume browser")); });
   menuBar.render(menuState);
   bar.append(brand, menuBar.element, drag, modalMask, controls);
   document.body.prepend(bar);
   document.body.append(toast.element);
   document.body.append(frame);
 
+  const embeddedBrowser=embeddedBrowserBridge(frame);
+  Events.On("browser-display-changed", () => embeddedBrowser.layoutChanged(true));
+  let settingsRound=0;
   let overviewOpen = false;
   let sidebarWidth = 0;
   // The sidebar client reports pending/running from DSH's own session store; offline comes from the Host lifecycle.
@@ -196,7 +202,8 @@ export function mountShell() {
   const sendFrameMessage = (message: Record<string, unknown>) => {
     const src = frame.getAttribute("src");
     if (!src) return;
-    frame.contentWindow?.postMessage({version: 1, ...message}, new URL(src).origin);
+    const origin=bridgeOrigin(src);if(!origin)return;
+    frame.contentWindow?.postMessage({version: 1, ...message}, origin);
   };
   const syncOverview = () => {
     overviewPanel.hidden = !overviewOpen || settingsOpen;
@@ -210,14 +217,45 @@ export function mountShell() {
     }
     updateModalMask();
   };
-  const closeOverview = () => { overviewOpen=false;syncOverview();sendFrameMessage({type:"dsh-work/overview-closed"}); };
-  const openOverview = () => {closeSettingsPanel();overviewVisit++;externalSessionRequest="";overviewOpen=true;syncOverview();sendFrameMessage({type:"dsh-work/overview-opened"});focusOverview();};
+  let overviewRequest = 0;
+  let overviewOpening = false;
+  const closeOverview = () => {
+    overviewRequest++;
+    overviewOpening = false;
+    overviewOpen = false;
+    syncOverview();
+    sendFrameMessage({type:"dsh-work/overview-closed"});
+    void embeddedBrowser.setOcclusion("overview", false).catch(report("resume browser"));
+  };
+  const openOverview = () => {
+    const request = ++overviewRequest;
+    overviewOpening = true;
+    const covered = embeddedBrowser.setOcclusion("overview", true);
+    // Transfer pending intent only after holding the new occlusion source.
+    // An already visible Settings panel stays until Overview is ready.
+    if (!settingsOpen) closeSettingsPanel();
+    else ++settingsRound;
+    void covered.then(() => {
+      if (request !== overviewRequest) return;
+      overviewOpening = false;
+      closeSettingsPanel();
+      overviewVisit++;
+      externalSessionRequest = "";
+      overviewOpen = true;
+      syncOverview();
+      sendFrameMessage({type:"dsh-work/overview-opened"});
+      focusOverview();
+    }, error => {
+      if (request === overviewRequest) closeOverview();
+      report("pause browser")(error);
+    });
+  };
   const syncOverviewBadge = () => {
     overviewToggle.dataset.attention = overviewActivity.pending ? "pending" : overviewOffline ? "offline" : overviewActivity.running ? "running" : "none";
     overviewToggle.dataset.badge = overviewActivity.pending ? String(Math.min(999, overviewActivity.pending)) : overviewOffline ? "!" : "";
     sendFrameMessage({type:"dsh-work/overview-badge",offline:overviewOffline});
   };
-  overviewToggle.onclick = () => overviewPanel.hidden ? openOverview() : closeOverview();
+  overviewToggle.onclick = () => overviewPanel.hidden && !overviewOpening ? openOverview() : closeOverview();
   // Overview navigation is local to this window; Pet commands acknowledge the daemon.
   const sessionRequests = new Map<string, (error?: string) => void>();
   overview = mountOverview(overviewContent, {
@@ -303,7 +341,7 @@ export function mountShell() {
       modalMask.style.removeProperty("--shell-modal-blur");
     }
   };
-  const openSettingsPanel = () => {
+  const applySettingsPanel = () => {
     if (!settingsOpen) {
       overviewVisit++;
       externalSessionRequest = "";
@@ -327,10 +365,24 @@ export function mountShell() {
     updateModalMask();
     requestAnimationFrame(() => document.getElementById("manager-title")?.focus({focusVisible: false} as FocusOptions));
   };
+  const openSettingsPanel = () => {
+    const round = ++settingsRound;
+    const covered = embeddedBrowser.setOcclusion("settings", true);
+    if (overviewOpening) closeOverview();
+    void covered.then(() => {
+      if (round === settingsRound) applySettingsPanel();
+    }, error => {
+      if (round !== settingsRound) return;
+      void embeddedBrowser.setOcclusion("settings", false).catch(report("resume browser"));
+      report("pause browser")(error);
+    });
+  };
   const closeSettingsPanel = () => {
-    if (!settingsOpen) return;
+    settingsRound++;
+    if (!settingsOpen) {void embeddedBrowser.setOcclusion("settings",false).catch(report("resume browser"));return;}
     settingsOpen = false;
     syncOverview();
+    void embeddedBrowser.setOcclusion("settings",false).catch(report("resume browser"));
     managerSurface?.setAttribute("hidden", "");
     if (hostSurface) {
       hostSurface.inert = overviewOpen;
@@ -345,6 +397,8 @@ export function mountShell() {
   };
   const clearDshModal = () => {
     dshModal = {active: false, background: "", blur: ""};
+    void embeddedBrowser.setOcclusion("dsh-modal",false).catch(report("resume browser"));
+    void embeddedBrowser.setOcclusion("provider-modal",false).catch(report("resume browser"));
     updateModalMask();
   };
   modalMask.addEventListener("click", () => {
@@ -393,49 +447,36 @@ export function mountShell() {
       if (backdrop) void splashContainer().mount(backdrop);
     },
   });
-  const show = (url: string) => {
-    if (!url || frame.getAttribute("src") !== url) {
-      overviewActivity = {pending:0,running:false};
+  let desiredWorkerURL="";
+  const replaceFrame=(url:string,force=false)=>{
+    if(!force&&desiredWorkerURL===url)return;
+    if (!url || desiredWorkerURL !== url) {
+      overviewActivity = {pending: 0, running: false};
       syncOverviewBadge();
     }
-    if (!url) {
-      frameRevision++;
-      clearDshModal();
-      void ShellService.ResetBuiltinComponents().catch(report("reset built-in components"));
-      setMenu({dsh: null, framed: false, sidebarLeftOpen: undefined});
-      document.documentElement.removeAttribute("data-shell-framed");
-      frame.hidden = true;
-      syncOverview();
-      frame.removeAttribute("src");
-      startupReveal.restore();
-      return;
-    }
-    if (frame.getAttribute("src") !== url) {
-      // Begin the status snapshot before the new DSH Clients can report their handshakes.
-      clearDshModal();
-      const revision = ++frameRevision;
-      setMenu({dsh: null, sidebarLeftOpen: undefined});
-      void ShellService.BeginBuiltinComponents().catch(report("begin built-in components")).then(() => {
-        if (revision === frameRevision) frame.src = url;
-      });
-    }
-    setMenu({framed: true});
-    document.documentElement.setAttribute("data-shell-framed", "");
-    frame.hidden = false;
-    syncOverview();
-    startupReveal.reveal();
-  };
-  // Reloads the DSH document only; the Worker keeps running.
-  const reloadFrame = () => {
-    const src = frame.getAttribute("src");
-    if (!src) return;
+    desiredWorkerURL=url;
+    const revision=++frameRevision, token=crypto.randomUUID();
+    // Stop old document messages synchronously. Hide/close ACK precedes either
+    // the fallback host or a new iframe document becoming visible.
     clearDshModal();
-    const revision = ++frameRevision;
-    setMenu({dsh: null, sidebarLeftOpen: undefined});
-    void ShellService.BeginBuiltinComponents().catch(report("begin built-in components")).then(() => {
-      if (revision === frameRevision) frame.setAttribute("src", src);
-    });
+    const retired=embeddedBrowser.retireDocument(token);
+    void retired.then(async candidate=>{
+      if(revision!==frameRevision)return;
+      if(!url){
+        await ShellService.ResetBuiltinComponents();if(revision!==frameRevision)return;
+        setMenu({dsh:null,framed:false,sidebarLeftOpen:undefined});
+        document.documentElement.removeAttribute("data-shell-framed");frame.hidden=true;frame.removeAttribute("src");syncOverview();startupReveal.restore();return;
+      }
+      setMenu({dsh:null,sidebarLeftOpen:undefined});
+      await ShellService.BeginBuiltinComponents();if(revision!==frameRevision)return;
+      const next=new URL(url,location.href);if(candidate)next.hash=(next.hash?next.hash.slice(1)+"&":"")+"__dsh_work_doc="+encodeURIComponent(token);
+      frame.src=next.href;embeddedBrowser.activateDocument(token);
+      setMenu({framed:true});document.documentElement.setAttribute("data-shell-framed","");frame.hidden=false;syncOverview();startupReveal.reveal();
+    }).catch(report("replace DSH page"));
   };
+  const show=(url:string)=>replaceFrame(url);
+  // Reloads the DSH document only; the Worker keeps running.
+  const reloadFrame=()=>{if(desiredWorkerURL)replaceFrame(desiredWorkerURL,true)};
   Events.On("worker-url", event => {
     eventSeen = true;
     show(String(event.data ?? ""));
@@ -445,14 +486,14 @@ export function mountShell() {
     const src = frame.getAttribute("src");
     if (!src || typeof command?.id !== "string" || typeof command.sessionId !== "string" || typeof command.parentSessionId !== "string") return;
     externalSessionRequest = overviewOpen && !settingsOpen ? command.id : "";
-    frame.contentWindow?.postMessage({version: 1, type: "dsh-work/open-session", id: command.id,
-      sessionId: command.sessionId, parentSessionId: command.parentSessionId}, new URL(src).origin);
+    sendFrameMessage({type: "dsh-work/open-session", id: command.id,
+      sessionId: command.sessionId, parentSessionId: command.parentSessionId});
   });
   Events.On("dsh-answer-approval", event => {
     const command = parseAnswerApprovalCommand(event.data);
     const src = frame.getAttribute("src");
     if (!src || !command) return;
-    frame.contentWindow?.postMessage({version: 1, type: "dsh-work/answer-approval", ...command}, new URL(src).origin);
+    sendFrameMessage({type: "dsh-work/answer-approval", ...command});
   });
   void fetch("/__shell/worker").then(response => response.json()).then((value: {url: string}) => {
     if (!eventSeen) show(value.url);
@@ -461,7 +502,9 @@ export function mountShell() {
   // Only the framed DSH document talks to the shell: colours, its command catalog and menu keys.
   window.addEventListener("message", event => {
     const src = frame.getAttribute("src");
-    if (!src || event.source !== frame.contentWindow || event.origin !== new URL(src).origin) return;
+    const origin=src?bridgeOrigin(src):undefined;
+    if (!origin || event.source !== frame.contentWindow || event.origin !== origin) return;
+    if(embeddedBrowser.handle(event))return;
     if (event.data?.version === 1) {
       if (event.data.type === "dsh-work/component-ready" && event.data.id === "overview") {
         syncOverviewBadge();
@@ -498,10 +541,14 @@ export function mountShell() {
     else if (message.type === "interaction-reset") {
       void ShellService.ResetInteractions(message.instance).catch(report("reset pending interactions"));
     }
-    else if (message.type === "sidebar-state") setMenu({sidebarLeftOpen: message.open});
+    else if (message.type === "sidebar-state") {
+      setMenu({sidebarLeftOpen: message.open});
+      embeddedBrowser.layoutChanged();
+    }
     else if (message.type === "modal-mask") {
+      if(!embeddedBrowser.acceptsDocument(event.data?.document))return;
       dshModal = {active: message.active, background: message.background, blur: message.blur};
-      updateModalMask();
+      void embeddedBrowser.setOcclusion("dsh-modal",dshModal.active).then(updateModalMask,report("pause browser"));
       if (dshModal.active && !settingsOpen && !overviewOpen) frame.contentWindow?.focus();
     }
     else if (message.type === "window-key") void runWindow(message.action).catch(report(message.action));
@@ -518,8 +565,7 @@ export function mountShell() {
     else if (message.type === "menu-key") menuBar.focus();
   });
   sendCommand = id => {
-    const src = frame.getAttribute("src");
-    if (src) frame.contentWindow?.postMessage({version: 1, type: "dsh-work/command", id}, new URL(src).origin);
+    sendFrameMessage({type: "dsh-work/command", id});
   };
 
   // Alt pressed alone or F10 focuses the menu bar, as in a native window.
@@ -561,8 +607,10 @@ export function mountShell() {
   // Full screen hides the window buttons; 视图 → 全屏 leaves it.
   const syncWindow = async () => {
     const [fullscreen, zoom] = await Promise.all([Window.IsFullscreen(), Window.GetZoom()]);
+    const layoutChanged = fullscreen !== menuState.window.fullscreen || zoom !== menuState.window.zoom;
     controls.hidden = fullscreen;
     setMenu({window: {fullscreen, zoom}});
+    if (layoutChanged) embeddedBrowser.layoutChanged(true);
   };
   const syncMaximised = async () => {
     void syncWindow().catch(() => {});
@@ -571,6 +619,9 @@ export function mountShell() {
     maximise.dataset.labelKey = maximised ? "shell.window.restore" : "shell.window.maximise";
     maximise.setAttribute("aria-label", t(maximise.dataset.labelKey));
   };
-  window.addEventListener("resize", () => void syncMaximised());
+  window.addEventListener("resize", () => {
+    embeddedBrowser.layoutChanged();
+    void syncMaximised();
+  });
   void syncMaximised();
 }

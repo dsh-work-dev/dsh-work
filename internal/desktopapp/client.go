@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -51,7 +52,13 @@ func webviewPermissions(surface string) map[application.PermissionType]applicati
 }
 
 func runDesktopClient(identity string, resources Resources) error {
-	section, requestedWindow := "", "workspace"
+	primarySurface := "workspace"
+	embeddedInstanceKey := "default"
+	if embeddedDevelopmentRoot() != "" && os.Getenv("DSH_WORK_EMBEDDED_UI_INSTANCE") == "2" {
+		primarySurface = "workspace-2"
+		embeddedInstanceKey = "candidate-2"
+	}
+	section, requestedWindow := "", primarySurface
 	if len(os.Args) > 2 && os.Args[1] == "--ui" {
 		section = os.Args[2]
 		if len(os.Args) > 4 && os.Args[3] == "--window" {
@@ -61,7 +68,11 @@ func runDesktopClient(identity string, resources Resources) error {
 	// This process holds the foreground right from the user's launch or link;
 	// pass it on so the running UI instance can bring its window forward.
 	platform.AllowForegroundActivation()
-	existing := daemon.NewClient(identity + "-ui")
+	uiIdentity := identity + "-ui"
+	if embeddedDevelopmentRoot() != "" && os.Getenv("DSH_WORK_EMBEDDED_UI_INSTANCE") == "2" {
+		uiIdentity += "-embedded-2"
+	}
+	existing := daemon.NewClient(uiIdentity)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	err := existing.JSON(ctx, "/open", uiOpenRequest{Section: section, Window: requestedWindow}, nil)
 	cancel()
@@ -69,7 +80,7 @@ func runDesktopClient(identity string, resources Resources) error {
 	if err == nil {
 		return nil
 	}
-	listener, err := daemon.Listen(identity + "-ui")
+	listener, err := daemon.Listen(uiIdentity)
 	if err != nil {
 		return err
 	}
@@ -88,9 +99,20 @@ func runDesktopClient(identity string, resources Resources) error {
 	if err != nil {
 		return fmt.Errorf("resolve dsh-work cache directory: %w", err)
 	}
+	embeddedUserData := embeddedExpectedUserData()
+	if embeddedUserData == "" {
+		locations, err := storagepaths.Open(paths.ConfigFile, paths.Root, paths.UserDataRoot)
+		if err != nil {
+			return fmt.Errorf("resolve embedded browser data directory: %w", err)
+		}
+		embeddedUserData = locations.Snapshot().Current.UserData
+	}
 	webviewRoot := paths.CacheRoot
 	if root := os.Getenv("DSH_WORK_DESKTOP_ROOT"); root != "" && os.Getenv("DSH_WORK_DESKTOP_REPORT") != "" {
 		webviewRoot = filepath.Join(root, "cache")
+	}
+	if root := embeddedDevelopmentRoot(); root != "" {
+		webviewRoot = filepath.Join(root, "cache", "ui-"+os.Getenv("DSH_WORK_EMBEDDED_UI_INSTANCE"))
 	}
 	webviewDataPath := filepath.Join(webviewRoot, "webview")
 	defer client.Close()
@@ -127,20 +149,26 @@ func runDesktopClient(identity string, resources Resources) error {
 		if snapshot.URL == "" {
 			return nil
 		}
-		return &desktopbridge.Bridge{Client: &http.Client{Transport: uiWorkerTransport{base: client.HTTP.Transport, generation: snapshot.Status.GenerationID}}, Origin: daemon.Origin, Generation: snapshot.Status.GenerationID, OpenExternal: func(value string) error { return desktop.Browser.OpenURL(value) },
+		embeddedVersion := ""
+		if selection := snapshot.Status.LaunchSelection; embeddedRuntimeReady() && selection != nil && selection.RuntimeVersion == desktopbridge.EmbeddedBrowserRuntime && selection.ProfileName == dshmanager.AppProfileName && filepath.Clean(selection.DataDirectoryPath) == filepath.Clean(embeddedUserData) {
+			embeddedVersion = selection.RuntimeVersion
+		}
+		return &desktopbridge.Bridge{EmbeddedBrowserVersion: embeddedVersion, Client: &http.Client{Transport: uiWorkerTransport{base: client.HTTP.Transport, generation: snapshot.Status.GenerationID}}, Origin: daemon.Origin, Generation: snapshot.Status.GenerationID, OpenExternal: func(value string) error { return desktop.Browser.OpenURL(value) },
 			ReportBoot: func(ctx context.Context, generation, detail string) error {
 				ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 				defer cancel()
-				return client.Call(ctx, "HostService", "ReportWebBoot", "workspace", []any{generation, detail}, nil)
+				return client.Call(ctx, "HostService", "ReportWebBoot", primarySurface, []any{generation, detail}, nil)
 			},
 			SaveSessionExport: func(ctx context.Context, filename string, write func(io.Writer) error) (bool, error) {
 				return nativeui.SaveSessionLogArchive(desktop, filename, write)
 			},
+			PickWorkspaceDirectory: desktopclient.WorkspaceDirectoryPicker(workerSurface.Window),
 		}
 	}}
 	if os.Getenv("DSH_WORK_DESKTOP_REPORT") != "" && os.Getenv("DSH_WORK_UI_HOLD") != "1" {
 		workerSurface.Assets = func(b *desktopbridge.Bridge) http.Handler { return desktopprobe.Assets(b) }
 	}
+	configureEmbeddedPreviewAssets(workerSurface)
 	var open func(section, window string) string
 	commands := newCommandDispatcher(func(name string, data any) {
 		if desktop != nil {
@@ -152,7 +180,7 @@ func runDesktopClient(identity string, resources Resources) error {
 	}, func(window, command string) {
 		logging.Module(logging.ModIPC).Warn("pet command queue full; dropped oldest command", "window", window, "command", command)
 	})
-	shellService := &desktopclient.ShellService{Open: func(section string) { open(section, "workspace") }, ReportOpenedSession: func(ctx context.Context, surface, id, reportedError string) error {
+	shellService := &desktopclient.ShellService{Open: func(section string) { open(section, primarySurface) }, ReportOpenedSession: func(ctx context.Context, surface, id, reportedError string) error {
 		return client.Call(ctx, "DSHPageService", "ReportSessionOpened", surface, []any{id, reportedError}, nil)
 	}, ReportPendingInteraction: func(ctx context.Context, surface string, interaction dshinteraction.Report) error {
 		return client.Call(ctx, "DSHPageService", "ReportInteraction", surface, []any{interaction}, nil)
@@ -208,6 +236,11 @@ func runDesktopClient(identity string, resources Resources) error {
 	storageCancel()
 	splashStore := splash.NewStore(splashDir)
 	splashService := &splash.SplashService{Store: splashStore, ChooseFile: func() (string, error) { return nativeui.ChooseSplashMedia(desktop) }}
+	browserExecutable := embeddedExecutable()
+	embeddedClient := &desktopclient.EmbeddedBrowserService{
+		Client: client, Enabled: browserExecutable != "", InstanceKey: embeddedInstanceKey,
+		PresenterExecutable: browserExecutable, QuitUI: func() { desktop.Quit() },
+	}
 	desktop = application.New(application.Options{Name: appName, Icon: resources.AppIcon, Logger: logging.WailsLogger(), ErrorHandler: logging.WailsErrorHandler(),
 		Windows: application.WindowsOptions{WebviewUserDataPath: webviewDataPath, DisableQuitOnLastWindowClosed: true, AdditionalBrowserArgs: webviewDebugArgs()},
 		Mac:     application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: false},
@@ -215,18 +248,18 @@ func runDesktopClient(identity string, resources Resources) error {
 			application.NewService(hostService), application.NewService(&desktopclient.ManagerService{Client: client}),
 			application.NewService(&desktopclient.OverviewService{Client: client}), application.NewService(&desktopclient.AutomationService{Client: client}), application.NewService(&desktopclient.SettingsService{Client: client}), application.NewService(&desktopclient.StorageService{Client: client}), application.NewService(&desktopclient.PetSettingsService{Client: client}),
 			application.NewService(&desktopclient.DiagnosticsService{Client: client}),
-			application.NewService(shellService),
+			application.NewService(shellService), application.NewService(embeddedClient),
 			application.NewService(&desktopclient.LogService{}),
 			application.NewService(splashService),
-		}, Assets: application.AssetOptions{Middleware: func(next http.Handler) http.Handler { return workerSurface.Middleware(splashStore.Handler(next)) }, Handler: shellState(func() string {
+		}, Assets: application.AssetOptions{Middleware: func(next http.Handler) http.Handler { return workerSurface.Middleware(splashStore.Handler(next)) }, Handler: embeddedPreviewShellAssets(shellState(func() string {
 			mu.Lock()
 			defer mu.Unlock()
 			return shellWorkerURL(current.URL)
-		}, uiAssets(client, application.AssetFileServerFS(resources.Assets)))},
+		}, uiAssets(client, application.AssetFileServerFS(resources.Assets))))},
 	})
 	desktop.HandleStream("worker-fetch", workerSurface.Fetch)
 	desktop.HandleStream("worker-websocket", workerSurface.WebSocket)
-	ledger := lifecycle.NewWindowLedger("workspace")
+	ledger := lifecycle.NewWindowLedger(primarySurface)
 	remember := func(window application.Window, options application.WebviewWindowOptions) {
 		store := remoteGeometry{client: client, values: state.Preferences}
 		flush := nativeui.RememberWindowGeometry(window, options, store)
@@ -335,7 +368,7 @@ func runDesktopClient(identity string, resources Resources) error {
 		if workspace != nil {
 			return
 		}
-		workOptions := newOptions("workspace")
+		workOptions := newOptions(primarySurface)
 		workOptions.Frameless = true
 		workOptions.URL = workspaceURL(manager, section)
 		// Composition hosting moves hit-testing to the native window: edge
@@ -343,19 +376,21 @@ func runDesktopClient(identity string, resources Resources) error {
 		// longer depend on which document is under the pointer. Without it,
 		// Wails detects edges in the top document, which the DSH frame covers.
 		workOptions.Windows.WebView2CompositionHosting = true
+		embeddedComposition(&workOptions)
 		workOptions.Zoom = state.Preferences.WorkspaceZoom
 		workspaceWindow := desktop.Window.NewWithOptions(workOptions)
 		workspace = workspaceWindow
-		registerWorkspaceWindow("workspace", workspaceWindow)
+		registerWorkspaceWindow(primarySurface, workspaceWindow)
+		installEmbeddedPreviewConsumer(desktop, workspaceWindow, embeddedClient, ledger.VisibleCount)
 		remember(workspace, workOptions)
 		if report := os.Getenv("DSH_WORK_DESKTOP_REPORT"); report != "" && os.Getenv("DSH_WORK_UI_HOLD") != "1" {
 			desktopprobe.InstallClient(desktop, workspace, report)
 		}
-		workspace.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) { closeWindow("workspace", workspaceWindow, event) })
+		workspace.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) { closeWindow(primarySurface, workspaceWindow, event) })
 	}
-	open = func(section, requestedWindow string) string {
+	showWindow := func(section, requestedWindow string, navigate bool) string {
 		if section == "__boot" {
-			return "workspace"
+			return primarySurface
 		}
 		if applicationShuttingDown.Load() || ledger.IsQuitting() {
 			return ""
@@ -371,9 +406,9 @@ func runDesktopClient(identity string, resources Resources) error {
 		}
 		windowName := requestedWindow
 		if _, exists := windows[windowName]; !exists {
-			windowName = "workspace"
+			windowName = primarySurface
 		}
-		created := windowName == "workspace" && workspace == nil
+		created := windowName == primarySurface && workspace == nil
 		if created {
 			createWorkspace(section)
 		}
@@ -386,7 +421,7 @@ func runDesktopClient(identity string, resources Resources) error {
 		}
 		target.Show().Focus()
 		// A new workbench reads its section from the URL; a live one switches panels.
-		if !created {
+		if navigate && !created {
 			if section == "" {
 				desktop.Event.Emit("settings-close", struct{}{})
 			} else {
@@ -394,6 +429,18 @@ func runDesktopClient(identity string, resources Resources) error {
 			}
 		}
 		return windowName
+	}
+	open = func(section, requestedWindow string) string {
+		return showWindow(section, requestedWindow, true)
+	}
+	if runtime.GOOS == "darwin" {
+		desktop.Event.RegisterApplicationEventHook(events.Mac.ApplicationShouldHandleReopen, func(event *application.ApplicationEvent) {
+			// Wails would show every hidden window outside the workbench ledger.
+			event.Cancel()
+			if !event.Context().HasVisibleWindows() {
+				showWindow("", primarySurface, false)
+			}
+		})
 	}
 	desktop.Event.OnApplicationEvent(events.Common.ApplicationLaunchedWithUrl, func(event *application.ApplicationEvent) {
 		if !isWorkspaceOpenURL(event.Context().URL()) {
@@ -406,7 +453,7 @@ func runDesktopClient(identity string, resources Resources) error {
 		}
 		protocolMu.Unlock()
 		if started {
-			open("", "workspace")
+			open("", primarySurface)
 		}
 	})
 	ipcServer := daemon.HTTPServer(uiHandler(open, func(section string) {
@@ -420,12 +467,42 @@ func runDesktopClient(identity string, resources Resources) error {
 		if window != nil {
 			window.Close()
 		}
-	}, desktop.Quit))
+	}, func() {
+		if embeddedRuntimeReady() {
+			windowMu.Lock()
+			window := workspace
+			windowMu.Unlock()
+			if window != nil {
+				ctx := context.WithValue(context.Background(), application.WindowKey, window)
+				if err := embeddedClient.ExitUI(ctx); err != nil {
+					logging.Module(logging.ModIPC).Error("candidate UI normal stop failed", "error", err)
+				}
+				return
+			}
+		}
+		desktop.Quit()
+	}))
 	defer ipcServer.Close()
 	streamCtx, stopStream := context.WithCancel(context.Background())
 	defer stopStream()
 	desktop.OnShutdown(func() {
 		applicationShuttingDown.Store(true)
+		if embeddedRuntimeReady() {
+			windowMu.Lock()
+			names := make([]string, 0, len(windows))
+			for name := range windows {
+				names = append(names, name)
+			}
+			windowMu.Unlock()
+			for _, name := range names {
+				ctx, stop := context.WithTimeout(context.Background(), 8*time.Second)
+				err := client.Call(ctx, "EmbeddedBrowserService", "Closed", name, nil, nil)
+				stop()
+				if err != nil {
+					logging.Module(logging.ModIPC).Warn("embedded presenter close failed", "error", err)
+				}
+			}
+		}
 		ledger.BeginQuit()
 		stopStream()
 		focusReports.close()
@@ -447,11 +524,23 @@ func runDesktopClient(identity string, resources Resources) error {
 		windowMu.Unlock()
 		open(section, requestedWindow)
 		if openRequestedByProtocol {
-			open("", "workspace")
+			open("", primarySurface)
 		}
 		go func() { _ = ipcServer.Serve(listener) }()
 		go func() {
-			body, err := client.Stream(streamCtx, "/stream")
+			streamPath := "/stream"
+			if embeddedClient.Enabled {
+				ctx, cancel := context.WithTimeout(context.WithValue(streamCtx, application.WindowKey, workspace), 8*time.Second)
+				admission, err := embeddedClient.RegisterWindow(ctx)
+				cancel()
+				if err != nil {
+					logging.Module(logging.ModIPC).Error("native window admission failed", "error", err)
+					desktop.Quit()
+					return
+				}
+				streamPath += "?windowLease=" + url.QueryEscape(admission.Lease)
+			}
+			body, err := client.Stream(streamCtx, streamPath)
 			if err == nil {
 				processor := &streamProcessor{
 					current:   &current,
@@ -479,17 +568,16 @@ func isWorkspaceOpenURL(raw string) bool {
 	return strings.EqualFold(launched.Scheme, "dsh") || strings.EqualFold(launched.Scheme, accountcallback.DesktopReturnScheme)
 }
 
-// shellWorkerHost is the fixed authority of the framed Worker document. Wails
-// intercepts any wails.localhost authority inside the WebView, so the port is
-// an origin label only and nothing listens on it. It stays fixed so DSH's
-// browser storage survives Worker generations.
+// shellWorkerHost is the fixed, separate Worker authority inside the WebView's
+// platform-registered scheme. The port is an origin label, not a listener, and
+// stays stable so DSH storage survives Worker generations.
 const shellWorkerHost = "wails.localhost:48217"
 
 func shellWorkerURL(relative string) string {
 	if relative == "" {
 		return ""
 	}
-	return "http://" + shellWorkerHost + relative
+	return shellWorkerScheme + "://" + shellWorkerHost + relative
 }
 
 // shellState answers the shell's initial frame address; later changes arrive

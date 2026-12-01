@@ -10,13 +10,14 @@ export interface MenuBar {
 }
 
 /** ARIA menu bar drawn in the shell document; its menus overlay the DSH frame. */
-export function createMenuBar(t: (key: string) => string, run: (action: MenuAction) => void, onOpen: (id: MenuId) => void, onLeave: () => void): MenuBar {
+export function createMenuBar(t: (key: string) => string, run: (action: MenuAction) => void, onOpen: (id: MenuId, bounds: DOMRect, refresh: boolean) => void | Promise<void>, onLeave: () => void, onClosed: () => void = () => {}): MenuBar {
   const bar = document.createElement("div");
   bar.className = "shell-menubar";
   bar.setAttribute("role", "menubar");
   let menus: Menu[] = [];
   let openIndex = -1;
   let popup: HTMLElement | null = null;
+  let openRound=0,opening=false;
   const buttons = () => Array.from(bar.querySelectorAll<HTMLButtonElement>(".shell-menu-button"));
   const rows = () => (popup ? Array.from(popup.querySelectorAll<HTMLButtonElement>(".shell-menu-item")) : []);
   const focusRow = (index: number) => rows().find(row => Number(row.dataset.index) === index)?.focus();
@@ -27,11 +28,13 @@ export function createMenuBar(t: (key: string) => string, run: (action: MenuActi
 
   const close = (refocus: boolean) => {
     const index = openIndex;
+    const hadMenu=index>=0||opening;openRound++;opening=false;
     popup?.remove();
     popup = null;
     openIndex = -1;
     buttons().forEach(button => button.setAttribute("aria-expanded", "false"));
     if (refocus && index >= 0) buttons()[index]?.focus();
+    if(hadMenu)onClosed();
   };
   const activate = (item: MenuItem) => {
     if (!item.enabled) return;
@@ -87,8 +90,7 @@ export function createMenuBar(t: (key: string) => string, run: (action: MenuActi
     } else return;
     event.preventDefault();
   };
-  const open = (index: number, focusFirst: boolean) => {
-    const keep = openIndex === index ? focusedRow() : -1;
+  const open = (index: number, focusFirst: boolean, keep: number) => {
     popup?.remove();
     openIndex = index;
     const menu = menus[index];
@@ -107,9 +109,20 @@ export function createMenuBar(t: (key: string) => string, run: (action: MenuActi
     if (keep >= 0) focusRow(keep);
     else if (focusFirst) focusRow(stepItem(menu.items, -1, 1));
   };
-  const show = (index: number, focusFirst: boolean) => {
-    onOpen(menus[index].id);
-    open(index, focusFirst);
+  const show = (index: number, focusFirst: boolean, refresh = true) => {
+    const keep = openIndex === index ? focusedRow() : -1;
+    const round=++openRound;opening=true;
+    // A previous popup must leave the screen before releasing native Hide.
+    popup?.remove();popup=null;
+    // Measure the real menu before exposing it above a native browser view.
+    const probe=document.createElement("div");probe.className="shell-menu";
+    probe.style.visibility="hidden";probe.style.pointerEvents="none";
+    probe.setAttribute("role","menu");
+    menus[index].items.forEach((entry,i)=>probe.append(row(entry,i)));
+    const rect=buttons()[index].getBoundingClientRect();probe.style.left=`${rect.left}px`;probe.style.top=`${rect.bottom}px`;
+    document.body.append(probe);const bounds=probe.getBoundingClientRect();probe.remove();
+    const ready=onOpen(menus[index].id,bounds,refresh);
+    if(ready instanceof Promise){void ready.then(()=>{if(round===openRound){opening=false;open(index,focusFirst,keep)}},()=>{if(round===openRound)close(false)})}else{opening=false;open(index,focusFirst,keep)}
   };
 
   bar.addEventListener("keydown", event => {
@@ -128,7 +141,7 @@ export function createMenuBar(t: (key: string) => string, run: (action: MenuActi
     event.preventDefault();
   });
   document.addEventListener("pointerdown", event => {
-    if (openIndex >= 0 && !bar.contains(event.target as Node) && !popup?.contains(event.target as Node)) close(false);
+    if ((openIndex >= 0 || opening) && !bar.contains(event.target as Node) && !popup?.contains(event.target as Node)) close(false);
   }, true);
   // Focus moving into the DSH frame blurs the shell window.
   window.addEventListener("blur", () => close(false));
@@ -154,7 +167,7 @@ export function createMenuBar(t: (key: string) => string, run: (action: MenuActi
       button.textContent = menus[index].label;
       button.classList.toggle("shell-menu-badge", menus[index].badge);
     });
-    if (openIndex >= 0) open(openIndex, false);
+    if (openIndex >= 0 && !opening) show(openIndex, false, false);
   };
 
   return {element: bar, render, close: () => close(false), focus: () => buttons()[0]?.focus()};

@@ -33,6 +33,13 @@ type Resources struct {
 }
 
 func Run(resources Resources) {
+	if len(os.Args) > 1 && os.Args[1] == "cef-package-verify" {
+		if err := platform.VerifyCEFPackage(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "computer-uia-probe" {
 		if err := computeruia.RunHelper(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -62,6 +69,9 @@ func Run(resources Resources) {
 		logging.Fatal(logging.Module(logging.ModApp), "installer maintenance in progress")
 	}
 	identity := filepath.Dir(app.DefaultConfig(currentDiscoveryRoot()).SettingsPath)
+	if root := embeddedDevelopmentRoot(); root != "" {
+		identity = root
+	}
 	if root := os.Getenv("DSH_WORK_DESKTOP_ROOT"); root != "" && os.Getenv("DSH_WORK_DESKTOP_REPORT") != "" {
 		identity = root
 	}
@@ -80,6 +90,9 @@ func Run(resources Resources) {
 
 func browserDaemonIdentity() string {
 	identity := filepath.Dir(app.DefaultConfig(currentDiscoveryRoot()).SettingsPath)
+	if root := embeddedDevelopmentRoot(); root != "" {
+		identity = root
+	}
 	if root := os.Getenv("DSH_WORK_DESKTOP_ROOT"); root != "" && os.Getenv("DSH_WORK_DESKTOP_REPORT") != "" {
 		identity = root
 	}
@@ -127,6 +140,9 @@ func runBrowserHostCommand() error {
 }
 
 func logRoot() string {
+	if root := embeddedDevelopmentRoot(); root != "" {
+		return filepath.Join(root, "logs")
+	}
 	if root := os.Getenv("DSH_WORK_DESKTOP_ROOT"); root != "" && os.Getenv("DSH_WORK_DESKTOP_REPORT") != "" {
 		return filepath.Join(root, "logs")
 	}

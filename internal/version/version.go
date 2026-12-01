@@ -4,7 +4,7 @@ package version
 
 import "strings"
 
-// Value is replaced by the Windows release task through -ldflags. Development
+// Value is replaced by the platform packaging tasks through -ldflags. Development
 // builds keep the explicit fallback so the CLI remains useful without a
 // packaging step.
 var Value = "development"
@@ -26,6 +26,9 @@ var BuildChannel = ""
 var (
 	DistributionFeed      = ""
 	DistributionPublisher = ""
+	// CEFPublicationSHA256 binds the exact signed CEF publication manifest to
+	// this build. The Windows packager also verifies the staged copy before commit.
+	CEFPublicationSHA256 = ""
 )
 
 // ReleaseVersion reports the semantic version this executable was built as, or
