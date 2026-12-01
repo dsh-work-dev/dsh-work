@@ -443,8 +443,18 @@ func (w *systemdWorker) ExitResult() supervisor.ExitResult {
 	return w.exit
 }
 
+func readCgroupFile(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, unix.ENODEV) {
+		// kernfs can deactivate an open file during cgroup removal. Reopen
+		// the path to distinguish confirmed removal from a failed measurement.
+		return os.ReadFile(path)
+	}
+	return data, err
+}
+
 func (w *systemdWorker) population() (uint32, error) {
-	data, err := os.ReadFile(filepath.Join(w.group, "cgroup.events"))
+	data, err := readCgroupFile(filepath.Join(w.group, "cgroup.events"))
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
 	}
@@ -470,7 +480,7 @@ func (w *systemdWorker) onlyAnchor() (bool, error) {
 		if d.IsDir() || d.Name() != "cgroup.procs" {
 			return nil
 		}
-		data, e := os.ReadFile(path)
+		data, e := readCgroupFile(path)
 		if errors.Is(e, os.ErrNotExist) {
 			return nil
 		}
