@@ -21,7 +21,18 @@ if(WIN32)
 add_library(${CEF_TARGET} SHARED broker.cc)
 SET_LIBRARY_TARGET_PROPERTIES(${CEF_TARGET})
 target_link_libraries(${CEF_TARGET} libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} bcrypt ole32 shell32 uuid)
-COPY_SINGLE_FILE(${CEF_TARGET} ${CEF_BINARY_DIR}/bootstrap.exe ${CEF_TARGET_OUT_DIR}/${CEF_TARGET}.exe)
+# Keep the SDK's sandbox bootstrap; replace only its version resource on the
+# build copy, before the publication is signed and its manifest is generated.
+add_executable(dsh_cef_brander EXCLUDE_FROM_ALL windows_bootstrap_brand.cc windows_bootstrap_version.rc)
+target_include_directories(dsh_cef_brander PRIVATE "${CEF_ROOT}")
+add_custom_target(dsh_cef_windows_bootstrap
+  COMMAND "${CMAKE_COMMAND}" -E make_directory "${CEF_TARGET_OUT_DIR}"
+  COMMAND "${CMAKE_COMMAND}" -E copy "${CEF_BINARY_DIR}/bootstrap.exe" "${CEF_TARGET_OUT_DIR}/${CEF_TARGET}.staged.exe"
+  COMMAND "$<TARGET_FILE:dsh_cef_brander>" "${CEF_TARGET_OUT_DIR}/${CEF_TARGET}.staged.exe"
+  COMMAND "${CMAKE_COMMAND}" -E rename "${CEF_TARGET_OUT_DIR}/${CEF_TARGET}.staged.exe" "${CEF_TARGET_OUT_DIR}/${CEF_TARGET}.exe"
+  BYPRODUCTS "${CEF_TARGET_OUT_DIR}/${CEF_TARGET}.exe"
+  VERBATIM)
+add_dependencies(${CEF_TARGET} dsh_cef_windows_bootstrap)
 else()
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb xcb-res)

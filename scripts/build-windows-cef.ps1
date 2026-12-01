@@ -52,4 +52,9 @@ foreach ($name in @($lock.requiredFiles | Where-Object { $_ -notlike 'locales/*'
     if (-not (Test-Path -LiteralPath (Join-Path $output $name) -PathType Leaf)) { throw "Native CEF output missing $name" }
 }
 if (-not (Test-Path -LiteralPath (Join-Path $output 'locales/en-US.pak') -PathType Leaf)) { throw 'Native CEF output missing en-US locale' }
+$brand = (Get-Item -LiteralPath (Join-Path $output 'dsh_cef_broker.exe')).VersionInfo
+if ($brand.ProductName -cne 'DSH Work' -or $brand.FileDescription -cne 'DSH Work Browser' -or
+    $brand.FileVersion -cne [string]$lock.cefVersion) {
+    throw 'Native CEF broker has missing or unexpected Windows version metadata'
+}
 Write-Host "Native CEF publication inputs: $output and $SdkRoot"
