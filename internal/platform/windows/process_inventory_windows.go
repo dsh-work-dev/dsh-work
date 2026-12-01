@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/local/dsh-work/internal/supervisor"
@@ -15,6 +16,8 @@ import (
 )
 
 var isProcessInJob = win.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")
+
+var errOwnedProcessExited = errors.New("owned process exited before image could be read")
 
 // OwnedProcesses obtains leases from this Job, never a system-wide census.
 func (w *jobWorker) OwnedProcesses(ctx context.Context) ([]supervisor.ProcessLease, error) {
@@ -62,7 +65,10 @@ func (w *jobWorker) OwnedProcesses(ctx context.Context) ([]supervisor.ProcessLea
 		if err := ctx.Err(); err != nil {
 			return leases, errors.Join(result, err)
 		}
-		lease, err := w.openOwnedProcess(pid)
+		lease, err := w.openOwnedProcess(ctx, pid)
+		if errors.Is(err, errOwnedProcessExited) {
+			continue
+		}
 		if err != nil {
 			result = errors.Join(result, err)
 			continue
@@ -72,7 +78,7 @@ func (w *jobWorker) OwnedProcesses(ctx context.Context) ([]supervisor.ProcessLea
 	return leases, result
 }
 
-func (w *jobWorker) openOwnedProcess(pid uint32) (*jobProcessLease, error) {
+func (w *jobWorker) openOwnedProcess(ctx context.Context, pid uint32) (*jobProcessLease, error) {
 	handle, err := win.OpenProcess(win.PROCESS_QUERY_LIMITED_INFORMATION|win.SYNCHRONIZE, false, pid)
 	if err != nil {
 		return nil, fmt.Errorf("owned process handle: %w", err)
@@ -93,7 +99,7 @@ func (w *jobWorker) openOwnedProcess(pid uint32) (*jobProcessLease, error) {
 	}
 	var created, exited, kernel, user win.Filetime
 	if err = win.GetProcessTimes(handle, &created, &exited, &kernel, &user); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("owned process times: %w", err)
 	}
 	birth := uint64(created.HighDateTime)<<32 | uint64(created.LowDateTime)
 	if birth == 0 {
@@ -102,7 +108,14 @@ func (w *jobWorker) openOwnedProcess(pid uint32) (*jobProcessLease, error) {
 	image := make([]uint16, 32768)
 	n := uint32(len(image))
 	if err = win.QueryFullProcessImageName(handle, 0, &image[0], &n); err != nil {
-		return nil, err
+		// Windows can reject a renderer's image query while it exits, before
+		// the process object is signaled. Ignore only a confirmed exit of
+		// this already Job-verified instance, never an unreadable live PID.
+		// Existing leases independently retain the identity of exited renderers.
+		if errors.Is(err, win.ERROR_ACCESS_DENIED) && ownedProcessExitConfirmed(ctx, handle) {
+			return nil, errOwnedProcessExited
+		}
+		return nil, fmt.Errorf("owned process image: %w", err)
 	}
 	lease := &jobProcessLease{handle: handle, identity: supervisor.ProcessInstance{PID: pid, Started: birth, Image: win.UTF16ToString(image[:n])}}
 	// A signaled instance still belongs to the census and the held handle.
@@ -113,6 +126,19 @@ func (w *jobWorker) openOwnedProcess(pid uint32) (*jobProcessLease, error) {
 	}
 	keep = true
 	return lease, nil
+}
+
+func ownedProcessExitConfirmed(ctx context.Context, handle win.Handle) bool {
+	const exitGrace = 50 * time.Millisecond
+	if ctx.Err() != nil {
+		return false
+	}
+	delay := exitGrace
+	if deadline, ok := ctx.Deadline(); ok {
+		delay = max(0, min(delay, time.Until(deadline)))
+	}
+	status, err := win.WaitForSingleObject(handle, uint32(delay/time.Millisecond))
+	return err == nil && status == win.WAIT_OBJECT_0
 }
 
 type jobProcessLease struct {

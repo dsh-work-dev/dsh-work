@@ -83,6 +83,11 @@ func TestJobProcessInventoryRetainsActualOwnedInstance(t *testing.T) {
 	if held == nil {
 		t.Fatal("actual root missing from its Job inventory")
 	}
+	probe, stopProbe := context.WithTimeout(ctx, 10*time.Millisecond)
+	if ownedProcessExitConfirmed(probe, held.(*jobProcessLease).handle) {
+		t.Fatal("a live owned process was treated as exited")
+	}
+	stopProbe()
 	actual := held.Instance()
 	if actual.PID != d.PID || actual.Started == 0 || actual.Started != d.ProcessStarted {
 		t.Fatal("process instance does not match actual launch", actual, d.PID, d.ProcessStarted)
@@ -98,7 +103,7 @@ func TestJobProcessInventoryRetainsActualOwnedInstance(t *testing.T) {
 	}
 	// This parent is ours, but it does not belong to the child's Job. Reject
 	// before querying its image/arguments; no unrelated user process is read.
-	foreign, e := worker.(*jobWorker).openOwnedProcess(uint32(os.Getpid()))
+	foreign, e := worker.(*jobWorker).openOwnedProcess(ctx, uint32(os.Getpid()))
 	if foreign != nil {
 		foreign.Close()
 		t.Fatal("non-Job process was leased")
@@ -119,6 +124,9 @@ func TestJobProcessInventoryRetainsActualOwnedInstance(t *testing.T) {
 	}
 	if live, e := held.Alive(); e != nil || live {
 		t.Fatal("held instance did not preserve actual exited state", live, e)
+	}
+	if !ownedProcessExitConfirmed(ctx, held.(*jobProcessLease).handle) {
+		t.Fatal("the same owned handle did not confirm exit")
 	}
 	if _, e := held.Arguments(ctx); e == nil {
 		t.Fatal("exited instance supplied new arguments")

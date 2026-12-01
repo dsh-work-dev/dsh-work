@@ -27,11 +27,11 @@ import (
 	"github.com/local/dsh-work/internal/supervisor"
 )
 
-// Only this trusted fixture selects a supported shared-process pressure mode.
-// Production LaunchPlans, sandbox and Site Isolation settings are unchanged.
-type sharedRendererFixture struct {
+// Only this fixture can select shared-process pressure or inject a census failure.
+type rendererInventoryFixture struct {
 	supervisor.Adapter
 	failure *atomic.Bool
+	shared  bool
 }
 type graphInventoryWorker struct {
 	supervisor.Worker
@@ -46,8 +46,10 @@ func (w *graphInventoryWorker) OwnedProcesses(ctx context.Context) ([]supervisor
 	return w.inventory.OwnedProcesses(ctx)
 }
 
-func (a sharedRendererFixture) Start(ctx context.Context, plan supervisor.LaunchPlan, handler supervisor.RawOutputHandler) (supervisor.Worker, error) {
-	plan.Args = append(plan.Args, "--process-per-site")
+func (a rendererInventoryFixture) Start(ctx context.Context, plan supervisor.LaunchPlan, handler supervisor.RawOutputHandler) (supervisor.Worker, error) {
+	if a.shared {
+		plan.Args = append(plan.Args, "--process-per-site")
+	}
 	worker, err := a.Adapter.Start(ctx, plan, handler)
 	if err != nil || a.failure == nil {
 		return worker, err
@@ -98,8 +100,11 @@ func runRendererGraphFixture(t *testing.T, fault, uncertainty bool) {
 	osJoinUnknown := strings.Contains(t.Name(), "OSJoin")
 	adapter := win.NewJobObjectAdapter()
 	mode := "default"
-	if os.Getenv("DSH_WORK_CEF_SHARED_STRESS") == "1" {
-		adapter = sharedRendererFixture{Adapter: adapter, failure: failure}
+	shared := os.Getenv("DSH_WORK_CEF_SHARED_STRESS") == "1"
+	if shared || osJoinUnknown {
+		adapter = rendererInventoryFixture{Adapter: adapter, failure: failure, shared: shared}
+	}
+	if shared {
 		mode = "fixture-process-per-site"
 	}
 	b, err := Start(ctx, Config{Executable: executable, Profile: filepath.Join(t.TempDir(), "profile"), Supervisor: adapter})
@@ -234,8 +239,11 @@ func runRendererGraphFixture(t *testing.T, fault, uncertainty bool) {
 		}
 	}
 	t.Logf("actual logical renderers A=%d B=%d C=%d sharedAB=%t distinctC=%t", children["A"], children["B"], children["C"], result.SharedAB, result.DistinctC)
-	if !result.SharedAB || !result.DistinctC {
-		t.Fatal("default pinned CEF allocation does not supply the required shared and independent groups; no fault injected")
+	// The renderer-exit test needs a shared and an independent group to
+	// measure crash influence. A census failure fences the entire broker
+	// regardless of its renderer allocation.
+	if (shared || !uncertainty) && (!result.SharedAB || !result.DistinctC) {
+		t.Fatal("pinned CEF allocation does not supply the required shared and independent groups; no fault injected")
 	}
 	if !fault && !uncertainty {
 		return
