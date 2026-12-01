@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/local/dsh-work/internal/supervisor"
+	win "golang.org/x/sys/windows"
 )
 
 func TestProcessInventoryOwnedHelper(t *testing.T) {
@@ -83,11 +84,12 @@ func TestJobProcessInventoryRetainsActualOwnedInstance(t *testing.T) {
 	if held == nil {
 		t.Fatal("actual root missing from its Job inventory")
 	}
-	probe, stopProbe := context.WithTimeout(ctx, 10*time.Millisecond)
-	if ownedProcessExitConfirmed(probe, held.(*jobProcessLease).handle) {
-		t.Fatal("a live owned process was treated as exited")
+	handle := held.(*jobProcessLease).handle
+	for _, imageErr := range []error{win.ERROR_ACCESS_DENIED, win.ERROR_GEN_FAILURE} {
+		if imageQueryInterruptedByExit(ctx, handle, imageErr) {
+			t.Fatalf("a live owned process was treated as exited after %v", imageErr)
+		}
 	}
-	stopProbe()
 	actual := held.Instance()
 	if actual.PID != d.PID || actual.Started == 0 || actual.Started != d.ProcessStarted {
 		t.Fatal("process instance does not match actual launch", actual, d.PID, d.ProcessStarted)
@@ -125,8 +127,10 @@ func TestJobProcessInventoryRetainsActualOwnedInstance(t *testing.T) {
 	if live, e := held.Alive(); e != nil || live {
 		t.Fatal("held instance did not preserve actual exited state", live, e)
 	}
-	if !ownedProcessExitConfirmed(ctx, held.(*jobProcessLease).handle) {
-		t.Fatal("the same owned handle did not confirm exit")
+	for _, imageErr := range []error{win.ERROR_ACCESS_DENIED, win.ERROR_GEN_FAILURE} {
+		if !imageQueryInterruptedByExit(ctx, handle, imageErr) {
+			t.Fatalf("the same owned handle did not confirm exit after %v", imageErr)
+		}
 	}
 	if _, e := held.Arguments(ctx); e == nil {
 		t.Fatal("exited instance supplied new arguments")

@@ -19,6 +19,15 @@ var isProcessInJob = win.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJo
 
 var errOwnedProcessExited = errors.New("owned process exited before image could be read")
 
+type jobInventoryError struct {
+	stage string
+	cause error
+}
+
+func (e jobInventoryError) Error() string                  { return e.stage + ": " + e.cause.Error() }
+func (e jobInventoryError) Unwrap() error                  { return e.cause }
+func (e jobInventoryError) RendererInventoryStage() string { return e.stage }
+
 // OwnedProcesses obtains leases from this Job, never a system-wide census.
 func (w *jobWorker) OwnedProcesses(ctx context.Context) ([]supervisor.ProcessLease, error) {
 	w.closeMu.Lock()
@@ -39,7 +48,7 @@ func (w *jobWorker) OwnedProcesses(ctx context.Context) ([]supervisor.ProcessLea
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("owned process list: %w", err)
+			return nil, jobInventoryError{"windows-job-list", err}
 		}
 		count := binary.LittleEndian.Uint32(data[4:8])
 		if count > uint32(capacity) {
@@ -81,7 +90,7 @@ func (w *jobWorker) OwnedProcesses(ctx context.Context) ([]supervisor.ProcessLea
 func (w *jobWorker) openOwnedProcess(ctx context.Context, pid uint32) (*jobProcessLease, error) {
 	handle, err := win.OpenProcess(win.PROCESS_QUERY_LIMITED_INFORMATION|win.SYNCHRONIZE, false, pid)
 	if err != nil {
-		return nil, fmt.Errorf("owned process handle: %w", err)
+		return nil, jobInventoryError{"windows-process-open", err}
 	}
 	keep := false
 	defer func() {
@@ -92,14 +101,14 @@ func (w *jobWorker) openOwnedProcess(ctx context.Context, pid uint32) (*jobProce
 	var owned int32
 	ok, _, callErr := isProcessInJob.Call(uintptr(handle), uintptr(w.job), uintptr(unsafe.Pointer(&owned)))
 	if ok == 0 {
-		return nil, fmt.Errorf("owned process membership query: %w", callErr)
+		return nil, jobInventoryError{"windows-job-membership", callErr}
 	}
 	if owned == 0 {
 		return nil, errors.New("process is not in this Job")
 	}
 	var created, exited, kernel, user win.Filetime
 	if err = win.GetProcessTimes(handle, &created, &exited, &kernel, &user); err != nil {
-		return nil, fmt.Errorf("owned process times: %w", err)
+		return nil, jobInventoryError{"windows-process-times", err}
 	}
 	birth := uint64(created.HighDateTime)<<32 | uint64(created.LowDateTime)
 	if birth == 0 {
@@ -112,23 +121,26 @@ func (w *jobWorker) openOwnedProcess(ctx context.Context, pid uint32) (*jobProce
 		// the process object is signaled. Ignore only a confirmed exit of
 		// this already Job-verified instance, never an unreadable live PID.
 		// Existing leases independently retain the identity of exited renderers.
-		if errors.Is(err, win.ERROR_ACCESS_DENIED) && ownedProcessExitConfirmed(ctx, handle) {
+		if imageQueryInterruptedByExit(ctx, handle, err) {
 			return nil, errOwnedProcessExited
 		}
-		return nil, fmt.Errorf("owned process image: %w", err)
+		return nil, jobInventoryError{"windows-process-image", err}
 	}
 	lease := &jobProcessLease{handle: handle, identity: supervisor.ProcessInstance{PID: pid, Started: birth, Image: win.UTF16ToString(image[:n])}}
 	// A signaled instance still belongs to the census and the held handle.
 	// Returning it lets the caller distinguish an observed exit from lost OS
 	// identity; subsequent Alive reports false without discarding the instance.
 	if _, err := lease.Alive(); err != nil {
-		return nil, err
+		return nil, jobInventoryError{"windows-process-liveness", err}
 	}
 	keep = true
 	return lease, nil
 }
 
-func ownedProcessExitConfirmed(ctx context.Context, handle win.Handle) bool {
+func imageQueryInterruptedByExit(ctx context.Context, handle win.Handle, imageErr error) bool {
+	if !errors.Is(imageErr, win.ERROR_ACCESS_DENIED) && !errors.Is(imageErr, win.ERROR_GEN_FAILURE) {
+		return false
+	}
 	const exitGrace = 50 * time.Millisecond
 	if ctx.Err() != nil {
 		return false
