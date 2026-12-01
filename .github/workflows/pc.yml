@@ -205,6 +205,10 @@ jobs:
           node scripts/sync-version.mjs
           ./scripts/build-windows.ps1 -Arch amd64
 
+      - name: Test the bundled Windows CEF broker
+        timeout-minutes: 12
+        run: ./scripts/test-windows-embedded-cef.ps1
+
       - name: Build per-user Windows installer
         run: ./scripts/package-windows.ps1 -Arch amd64
 
