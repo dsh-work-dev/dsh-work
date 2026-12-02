@@ -130,6 +130,8 @@ func TestLiveMacWailsPreviewSlot(t *testing.T) {
 		PopupClickActive           bool
 		UploadClicks               int
 		UploadTargetAtPoint        string
+		ViewportWidth              int
+		ViewportHeight             int
 		PromptStarts               int
 		PromptDown, PromptUp       int
 		PromptTargetAtPoint        string
@@ -324,7 +326,7 @@ for(const type of ['compositionstart','compositionupdate','compositionend']) inp
 button.onclick=()=>{output.textContent=++clicks+' clicks'};
 const agentTarget=document.querySelector('#agent-target');
 for(const type of ['mousedown','mouseup','click']) agentTarget?.addEventListener(type,()=>indicatorEvents.push(type+':'+!!document.querySelector('div[aria-hidden=true]')));
-setInterval(()=>fetch('/report',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({nonce,input:input.value,clicks,composition,scrollY,prompt:promptResult,promptDown,promptUp,promptTargetAtPoint:document.elementFromPoint(260,70)?.id||'',popupClicks,popupClickTrusted,popupClickActive,popupTargetAtPoint:document.elementFromPoint(260,130)?.id||'',uploadClicks,uploadTargetAtPoint:document.elementFromPoint(260,190)?.id||'',chooserCancels,fixtureFileRead,indicatorEvents,focused:document.hasFocus(),tick:++tick})}),250)
+setInterval(()=>fetch('/report',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({nonce,input:input.value,clicks,composition,scrollY,prompt:promptResult,promptDown,promptUp,promptTargetAtPoint:document.elementFromPoint(260,70)?.id||'',popupClicks,popupClickTrusted,popupClickActive,popupTargetAtPoint:document.elementFromPoint(260,130)?.id||'',uploadClicks,uploadTargetAtPoint:document.elementFromPoint(260,190)?.id||'',viewportWidth:innerWidth,viewportHeight:innerHeight,chooserCancels,fixtureFileRead,indicatorEvents,focused:document.hasFocus(),tick:++tick})}),250)
 </script>`, indicatorMarkup, nonce)
 	}))
 	defer page.Close()

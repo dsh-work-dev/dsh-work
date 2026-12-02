@@ -17,12 +17,18 @@ func (p *macPreviewConsumer) verifyUpload() error {
 	ctx, cfg, window := p.ctx, p.cfg, p.window
 	service, requested, before := p.service, p.requested, p.before
 	result := p.result
-	uploadPage, err := p.readPage()
+	var uploadPage macPreviewPageState
+	var pageErr error
+	// A fresh native frame can arrive before Chromium updates the page's hit test.
+	targetCtx, stopTarget := context.WithTimeout(ctx, 12*time.Second)
+	err := waitMacPreview(targetCtx, func() bool {
+		uploadPage, pageErr = p.readPage()
+		return pageErr == nil && uploadPage.Nonce == cfg.Nonce && uploadPage.UploadTargetAtPoint == "upload"
+	})
+	stopTarget()
 	if err != nil {
-		return macPreviewFailure("upload-picker-hit-target", err)
-	}
-	if uploadPage.UploadTargetAtPoint != "upload" {
-		return macPreviewFailure("upload-picker-hit-target", fmt.Errorf("point target=%q, want upload", uploadPage.UploadTargetAtPoint))
+		return macPreviewFailure("upload-picker-hit-target", fmt.Errorf("%w: point target=%q tick=%d viewport=%dx%d readback=%v",
+			err, uploadPage.UploadTargetAtPoint, uploadPage.Tick, uploadPage.ViewportWidth, uploadPage.ViewportHeight, pageErr))
 	}
 	if err = desktopclient.MacPreviewClick(window, before.Lease, 260, 190); err != nil {
 		return macPreviewFailure("upload-picker-click", err)

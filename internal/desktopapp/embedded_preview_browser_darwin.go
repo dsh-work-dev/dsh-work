@@ -193,6 +193,8 @@ type macPreviewPageState struct {
 	PopupClickActive           bool
 	UploadClicks               int
 	UploadTargetAtPoint        string
+	ViewportWidth              int
+	ViewportHeight             int
 	PromptStarts               int
 	PromptDown, PromptUp       int
 	PromptTargetAtPoint        string
