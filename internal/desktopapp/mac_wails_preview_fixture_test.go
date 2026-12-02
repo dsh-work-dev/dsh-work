@@ -128,6 +128,8 @@ func TestLiveMacWailsPreviewSlot(t *testing.T) {
 		PopupTargetAtPoint         string
 		PopupClickTrusted          bool
 		PopupClickActive           bool
+		UploadClicks               int
+		UploadTargetAtPoint        string
 		PromptStarts               int
 		PromptDown, PromptUp       int
 		PromptTargetAtPoint        string
@@ -306,7 +308,8 @@ func TestLiveMacWailsPreviewSlot(t *testing.T) {
 		fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>Formal Mac Wails CEF</title><style>body{margin:0;min-height:220vh;background:#e6f4ec;color:#143322;font:20px system-ui}h1{font:22px system-ui;position:absolute;left:20px;top:0}input{position:absolute;left:20px;top:50px;width:200px;height:40px;font:20px system-ui;box-sizing:border-box}button{position:absolute;left:20px;top:120px;width:180px;height:40px;font:18px system-ui}#prompt,#popup{position:fixed;left:230px;top:50px}#popup{top:110px}#upload{position:fixed;left:230px;top:170px}#complete,#cancel{position:fixed;left:230px;top:240px}#cancel{top:300px}output{position:absolute;left:20px;top:180px}</style><h1>Formal Mac same-window page</h1><input aria-label="Fixture input" value=""><button>Click actual page</button><button id="prompt">Prompt</button><button id="popup">Popup</button><input id="upload" type="file" accept=".txt,image/*"><output>0 clicks</output><a id="complete" href="/complete.txt">Download</a><a id="cancel" href="/cancel.txt">Cancel fixture</a>%s<script>
 const nonce=%q,input=document.querySelector('input'),button=document.querySelector('button'),output=document.querySelector('output');
 const composition=[],indicatorEvents=[];let clicks=0,tick=0,promptResult='',promptDown=0,promptUp=0,popupClicks=0,popupClickTrusted=false,popupClickActive=false,chooserCancels=0,fixtureFileRead=false;
-const upload=document.querySelector('#upload');
+const upload=document.querySelector('#upload');let uploadClicks=0;
+upload.addEventListener('click',()=>uploadClicks++);
 upload.addEventListener('cancel',()=>chooserCancels++);
 upload.addEventListener('change',async()=>{const file=upload.files[0];fixtureFileRead=file?.name==='dsh-parity-upload.txt'&&file.size===nonce.length&&await file.text()===nonce});
 const promptButton=document.querySelector('#prompt');
@@ -321,7 +324,7 @@ for(const type of ['compositionstart','compositionupdate','compositionend']) inp
 button.onclick=()=>{output.textContent=++clicks+' clicks'};
 const agentTarget=document.querySelector('#agent-target');
 for(const type of ['mousedown','mouseup','click']) agentTarget?.addEventListener(type,()=>indicatorEvents.push(type+':'+!!document.querySelector('div[aria-hidden=true]')));
-setInterval(()=>fetch('/report',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({nonce,input:input.value,clicks,composition,scrollY,prompt:promptResult,promptDown,promptUp,promptTargetAtPoint:document.elementFromPoint(260,70)?.id||'',popupClicks,popupClickTrusted,popupClickActive,popupTargetAtPoint:document.elementFromPoint(260,130)?.id||'',chooserCancels,fixtureFileRead,indicatorEvents,focused:document.hasFocus(),tick:++tick})}),250)
+setInterval(()=>fetch('/report',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({nonce,input:input.value,clicks,composition,scrollY,prompt:promptResult,promptDown,promptUp,promptTargetAtPoint:document.elementFromPoint(260,70)?.id||'',popupClicks,popupClickTrusted,popupClickActive,popupTargetAtPoint:document.elementFromPoint(260,130)?.id||'',uploadClicks,uploadTargetAtPoint:document.elementFromPoint(260,190)?.id||'',chooserCancels,fixtureFileRead,indicatorEvents,focused:document.hasFocus(),tick:++tick})}),250)
 </script>`, indicatorMarkup, nonce)
 	}))
 	defer page.Close()

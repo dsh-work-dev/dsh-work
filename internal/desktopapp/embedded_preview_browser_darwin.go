@@ -191,6 +191,8 @@ type macPreviewPageState struct {
 	PopupTargetAtPoint         string
 	PopupClickTrusted          bool
 	PopupClickActive           bool
+	UploadClicks               int
+	UploadTargetAtPoint        string
 	PromptStarts               int
 	PromptDown, PromptUp       int
 	PromptTargetAtPoint        string

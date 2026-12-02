@@ -17,12 +17,26 @@ func (p *macPreviewConsumer) verifyUpload() error {
 	ctx, cfg, window := p.ctx, p.cfg, p.window
 	service, requested, before := p.service, p.requested, p.before
 	result := p.result
-	var err error
+	uploadPage, err := p.readPage()
+	if err != nil {
+		return macPreviewFailure("upload-picker-hit-target", err)
+	}
+	if uploadPage.UploadTargetAtPoint != "upload" {
+		return macPreviewFailure("upload-picker-hit-target", fmt.Errorf("point target=%q, want upload", uploadPage.UploadTargetAtPoint))
+	}
 	if err = desktopclient.MacPreviewClick(window, before.Lease, 260, 190); err != nil {
 		return macPreviewFailure("upload-picker-click", err)
 	}
-	if err = p.wait(func() bool { return desktopclient.MacPreviewFilePickerVisible(window) }); err != nil {
-		return macPreviewFailure("upload-picker-owned-sheet", err)
+	pickerCtx, stopPicker := context.WithTimeout(ctx, 12*time.Second)
+	err = waitMacPreview(pickerCtx, func() bool { return desktopclient.MacPreviewFilePickerVisible(window) })
+	stopPicker()
+	if err != nil {
+		page, readErr := p.readPage()
+		if native, observeErr := desktopclient.MacPreviewObserve(window, before.Lease); observeErr == nil {
+			result["uploadNativeAtTimeout"] = native
+		}
+		return macPreviewFailure("upload-picker-owned-sheet", fmt.Errorf("%w: clicks=%d→%d cancels=%d target=%q readback=%v",
+			err, uploadPage.UploadClicks, page.UploadClicks, page.ChooserCancels, page.UploadTargetAtPoint, readErr))
 	}
 	if err = desktopclient.MacPreviewCheckFilePickerFilter(window); err != nil {
 		return macPreviewFailure("upload-picker-file-type-filter", err)
@@ -73,7 +87,7 @@ func (p *macPreviewConsumer) verifyUpload() error {
 		state, stateErr := service.State(ctx, requested.Document, requested.Slot)
 		frame, frameErr := desktopclient.MacPreviewObserve(window, before.Lease)
 		reopenedFrames, _ = frame["displayedFrames"].(float64)
-		return e == nil && value.ChooserCancels == 1 && value.PromptTargetAtPoint == "prompt" &&
+		return e == nil && value.UploadClicks == uploadPage.UploadClicks+1 && value.ChooserCancels == 1 && value.PromptTargetAtPoint == "prompt" &&
 			stateErr == nil && state.Visible && state.Lease == before.Lease && state.Document == before.Document &&
 			frameErr == nil && frame["visible"] == true && reopenedFrames > coveredFrames
 	})

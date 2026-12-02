@@ -286,9 +286,14 @@ func (p *macPreviewConsumer) verifySidebar() error {
 	if _, err = p.await("guide-tab-selected"); err != nil {
 		return macPreviewFailure("select-guide-tab", err)
 	}
+	var inactiveFrames float64
 	if err = p.wait(func() bool {
 		native, observeErr := desktopclient.MacPreviewObserve(window, before.Lease)
-		return observeErr == nil && native["visible"] == false
+		if observeErr == nil && native["visible"] == false {
+			inactiveFrames, _ = native["displayedFrames"].(float64)
+			return true
+		}
+		return false
 	}); err != nil {
 		return macPreviewFailure("inactive-browser-tab-hidden", err)
 	}
@@ -296,14 +301,27 @@ func (p *macPreviewConsumer) verifySidebar() error {
 	if _, err = p.await("browser-tab-selected"); err != nil {
 		return macPreviewFailure("select-browser-tab", err)
 	}
-	if err = p.wait(func() bool {
-		state, stateErr := service.State(ctx, requested.Document, requested.Slot)
-		native, observeErr := desktopclient.MacPreviewObserve(window, before.Lease)
+	if !window.IsFocused() {
+		window.Focus()
+	}
+	// A visible view can still hold the frame from before the tab switch.
+	// Wait for the current layout to receive a frame before injecting input.
+	restoreCtx, stopRestore := context.WithTimeout(ctx, 12*time.Second)
+	defer stopRestore()
+	err = waitMacPreview(restoreCtx, func() bool {
+		var stateErr, observeErr error
+		state, stateErr = service.State(restoreCtx, requested.Document, requested.Slot)
+		native, observeErr = desktopclient.MacPreviewObserve(window, before.Lease)
+		frames, _ := native["displayedFrames"].(float64)
 		return stateErr == nil && state.Visible && state.State == "ready" &&
 			state.Lease == before.Lease && state.Target == before.Target && state.Document == before.Document &&
-			observeErr == nil && native["visible"] == true && native["nativeHitTestIsCEF"] == true
-	}); err != nil {
-		return macPreviewFailure("active-browser-tab-restored", err)
+			observeErr == nil && native["visible"] == true && native["nativeHitTestIsCEF"] == true &&
+			native["keyWindow"] == true && native["attachedSheet"] == false &&
+			native["layoutEpoch"] == state.Epoch && frames > inactiveFrames
+	})
+	if err != nil {
+		return macPreviewFailure("active-browser-tab-restored", fmt.Errorf("%w: broker epoch=%q native epoch=%v key=%v frames=%v→%v",
+			err, state.Epoch, native["layoutEpoch"], native["keyWindow"], inactiveFrames, native["displayedFrames"]))
 	}
 	result["browserTabSwitchPassed"] = true
 	return nil
