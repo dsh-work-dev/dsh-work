@@ -27,6 +27,9 @@ html[data-shell][data-shell-framed] #host-surface:not([hidden]) { position: fixe
 .shell-controls button:hover { background: var(--bar-hover); }
 .shell-controls .shell-close:hover { background: #c42b1c; color: #fff; }
 .shell-frame { flex: 1; min-height: 0; width: 100%; border: 0; display: block; }
+html[data-shell-framed][data-browser-underlay],
+html[data-shell-framed][data-browser-underlay] body,
+html[data-shell-framed][data-browser-underlay] .shell-frame { background: transparent !important; }
 /* The bar is the window frame dsh-work chooses (--shell-frame-*); DSH's sidebar takes the same fill. */
 .shell-bar {
   --bar-fill: var(--shell-frame-bg, var(--nav-bg));

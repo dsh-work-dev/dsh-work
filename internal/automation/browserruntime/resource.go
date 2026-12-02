@@ -21,7 +21,7 @@ import (
 	"github.com/local/dsh-work/internal/workeripc"
 )
 
-//go:embed adapter.mjs cdp-adapter.mjs refs.mjs inspect.mjs schemas.json
+//go:embed adapter.mjs cdp-adapter.mjs owned-cef.mjs refs.mjs inspect.mjs schemas.json
 var sources embed.FS
 
 type Runtime struct {
@@ -29,12 +29,25 @@ type Runtime struct {
 	Environment        map[string]string
 }
 type Config struct {
-	Service    *automation.Service
-	Supervisor supervisor.Adapter
-	Resolve    func(context.Context) (Runtime, error)
-	Root       string
-	OutputRoot string
-	Observe    func(automation.Request, Observation)
+	Service      *automation.Service
+	Supervisor   supervisor.Adapter
+	Resolve      func(context.Context) (Runtime, error)
+	Root         string
+	OutputRoot   string
+	Observe      func(automation.Request, Observation)
+	ObserveStage func(string)
+	// Routes is an in-process provider dependency. Nil preserves the external
+	// browser selection contract; no route identity comes from tool arguments.
+	Routes RouteProvider
+}
+
+type RouteProvider interface {
+	Select(context.Context, automation.Request) (RouteSelection, error)
+}
+
+type RouteSelection struct {
+	Protocol string
+	Open     func(context.Context, string) (automation.BrowserRoute, error)
 }
 type Observation struct {
 	Tool                       string
@@ -71,32 +84,37 @@ type envelope struct {
 	Fatal      bool            `json:"fatal,omitempty"`
 }
 type resource struct {
-	ctx          context.Context
-	cancel       context.CancelFunc
-	route        automation.BrowserRoute
-	ipc          *workeripc.Transport
-	worker       supervisor.Worker
-	conn         net.Conn
-	dir          string
-	writeMu      sync.Mutex
-	mu           sync.Mutex
-	sequence     uint64
-	pending      map[uint64]chan envelope
-	ready        chan envelope
-	adapterReady chan struct{}
-	done         chan struct{}
-	closing      sync.Once
-	initMu       sync.Mutex
-	signaled     sync.Once
-	closeErr     error
-	failed       error
-	owner        automation.Request
-	observe      func(automation.Request, Observation)
+	ctx              context.Context
+	cancel           context.CancelFunc
+	route            automation.BrowserRoute
+	ipc              *workeripc.Transport
+	worker           supervisor.Worker
+	conn             net.Conn
+	dir              string
+	writeMu          sync.Mutex
+	mu               sync.Mutex
+	sequence         uint64
+	pending          map[uint64]chan envelope
+	ready            chan envelope
+	adapterReady     chan struct{}
+	done             chan struct{}
+	closing          sync.Once
+	initMu           sync.Mutex
+	signaled         sync.Once
+	closeErr         error
+	workerNeedsClose bool
+	failed           error
+	owner            automation.Request
+	observe          func(automation.Request, Observation)
+	observeFailure   func(string)
+	ownedTarget      automation.OwnedBrowserTarget
+	ownedIdentity    automation.OwnedBrowserIdentity
 }
 
-func NewFactory(c Config) automation.Factory {
+func NewFactory(c Config) automation.Factory { return newFactory(c, true) }
+func newFactory(c Config, wrap bool) automation.Factory {
 	return func(parent context.Context, request automation.Request) (result automation.Resource, err error) {
-		if c.Service == nil || c.Supervisor == nil || c.Resolve == nil {
+		if (c.Service == nil && c.Routes == nil) || c.Supervisor == nil || c.Resolve == nil {
 			return nil, automation.ErrUnavailable
 		}
 		if request.WorkingDirectory != "" {
@@ -111,18 +129,49 @@ func NewFactory(c Config) automation.Factory {
 		r.observe = c.Observe
 		defer func() {
 			if err != nil {
-				r.Close()
+				closeErr := r.Close()
+				if r.ownedTarget != nil {
+					err = errors.Join(err, closeErr)
+				}
 			}
 		}()
 		r.initMu.Lock()
 		defer r.initMu.Unlock()
-		lease, err := c.Service.SelectedBrowserConnection()
+		selection := RouteSelection{Protocol: "extension-v2"}
+		var owned bool
+		if c.Service != nil {
+			r.ownedTarget, owned, err = c.Service.OwnedBrowserTarget(request)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if owned {
+			r.ownedIdentity, err = r.ownedTarget.OwnedIdentity(ctx)
+			if err != nil {
+				return nil, err
+			}
+			selection = RouteSelection{Protocol: "owned-cef-v1", Open: r.ownedTarget.OpenOwnedRoute}
+		} else if c.Routes != nil {
+			selection, err = c.Routes.Select(ctx, request)
+		} else {
+			var lease automation.BrowserLease
+			lease, err = c.Service.SelectedBrowserConnection()
+			selection.Open = func(ctx context.Context, title string) (automation.BrowserRoute, error) {
+				return c.Service.OpenBrowserRoute(ctx, lease, title)
+			}
+		}
 		if err != nil {
 			return nil, err
+		}
+		if selection.Open == nil || (selection.Protocol != "extension-v2" && selection.Protocol != "owned-cef-v1") {
+			return nil, errors.New("BROWSER_ROUTE_PROTOCOL_REJECTED")
 		}
 		runtime, err := c.Resolve(ctx)
 		if err != nil {
 			return nil, err
+		}
+		if runtime.Environment["DSH_WORK_BROWSER_DIAGNOSTICS"] == "1" {
+			r.observeFailure = c.ObserveStage
 		}
 		if !filepath.IsAbs(runtime.Node) || !filepath.IsAbs(runtime.Dependencies) {
 			return nil, errors.New("BROWSER_RUNTIME_PATH_INVALID")
@@ -139,7 +188,7 @@ func NewFactory(c Config) automation.Factory {
 			outputRoot = filepath.Join(c.Root, "artifacts")
 		}
 		output := filepath.Join(outputRoot, filepath.Base(r.dir))
-		for _, name := range []string{"adapter.mjs", "cdp-adapter.mjs", "refs.mjs", "inspect.mjs"} {
+		for _, name := range []string{"adapter.mjs", "cdp-adapter.mjs", "owned-cef.mjs", "refs.mjs", "inspect.mjs"} {
 			data, _ := sources.ReadFile(name)
 			if err = os.WriteFile(filepath.Join(r.dir, name), data, 0600); err != nil {
 				return nil, err
@@ -147,6 +196,9 @@ func NewFactory(c Config) automation.Factory {
 		}
 		r.ipc, err = workeripc.New()
 		if err != nil {
+			return nil, err
+		}
+		if err = r.ipc.PrepareNativeClient(r.dir); err != nil {
 			return nil, err
 		}
 		env := map[string]string{}
@@ -163,7 +215,7 @@ func NewFactory(c Config) automation.Factory {
 		for k, v := range r.ipc.ChildEnvironment() {
 			env[k] = v
 		}
-		r.worker, err = c.Supervisor.Start(ctx, supervisor.LaunchPlan{GenerationID: "browser-" + filepath.Base(r.dir), Executable: runtime.Node, Args: []string{filepath.Join(r.dir, "adapter.mjs")}, Env: env, WorkingDirectory: r.dir, ExpectedOrigin: workeripc.Origin}, nil)
+		r.worker, err = c.Supervisor.Start(ctx, supervisor.LaunchPlan{GenerationID: "browser-" + filepath.Base(r.dir), Executable: runtime.Node, Args: []string{filepath.Join(r.dir, "adapter.mjs")}, Env: env, WorkingDirectory: r.dir, ExpectedOrigin: workeripc.Origin}, adapterDiagnosticOutput(runtime.Environment["DSH_WORK_BROWSER_DIAGNOSTICS"] == "1", c.ObserveStage))
 		if err != nil {
 			return nil, err
 		}
@@ -173,12 +225,12 @@ func NewFactory(c Config) automation.Factory {
 		}()
 		bounded, stop := context.WithTimeout(ctx, 25*time.Second)
 		defer stop()
-		r.conn, err = r.ipc.Connect(bounded)
+		r.conn, err = connectRuntimeProcess(bounded, r.ipc, r.worker)
 		if err != nil {
 			return nil, err
 		}
 		go r.receive()
-		if err = r.write(map[string]any{"kind": "init", "dependencies": runtime.Dependencies, "output": output, "workspace": request.WorkingDirectory, "refScope": rand.Text()}); err != nil {
+		if err = r.write(map[string]any{"kind": "init", "dependencies": runtime.Dependencies, "output": output, "workspace": request.WorkingDirectory, "refScope": rand.Text(), "routeProtocol": selection.Protocol}); err != nil {
 			return nil, err
 		}
 		select {
@@ -186,10 +238,10 @@ func NewFactory(c Config) automation.Factory {
 		case <-r.done:
 			return nil, r.failure()
 		case <-bounded.Done():
-			return nil, bounded.Err()
+			return nil, r.initializationFailure(bounded.Err())
 		}
 		var route automation.BrowserRoute
-		route, err = c.Service.OpenBrowserRoute(ctx, lease, request.Title)
+		route, err = selection.Open(ctx, request.Title)
 		if err != nil {
 			return nil, err
 		}
@@ -216,17 +268,21 @@ func NewFactory(c Config) automation.Factory {
 		case <-r.done:
 			return nil, r.failure()
 		case <-bounded.Done():
-			return nil, bounded.Err()
+			return nil, r.initializationFailure(bounded.Err())
 		}
 		go func() {
 			select {
 			case <-ctx.Done():
 				r.Close()
 			case <-r.worker.Exited():
-				r.fail(errors.New("BROWSER_MCP_EXITED"))
+				r.failAt("failure-worker-exited", errors.New("BROWSER_MCP_EXITED"))
 			case <-r.done:
 			}
 		}()
+		if owned && wrap {
+			wctx, wcancel := context.WithCancel(parent)
+			return &ownedResource{ctx: wctx, cancel: wcancel, current: r, reopen: newFactory(c, false), target: r.ownedTarget, identity: r.ownedIdentity, executorIdentity: r.ownedIdentity}, nil
+		}
 		return r, nil
 	}
 }
@@ -244,7 +300,7 @@ func (r *resource) receive() {
 	for {
 		var m envelope
 		if err := browsernative.ReadWireMessage(r.conn, &m); err != nil {
-			r.fail(err)
+			r.failAt("failure-adapter-read", err)
 			return
 		}
 		switch m.Kind {
@@ -262,7 +318,7 @@ func (r *resource) receive() {
 				return
 			}
 		case "fatal":
-			r.fail(errors.New(m.Error))
+			r.failAt("failure-adapter-fatal", errors.New(m.Error))
 			return
 		case "wire":
 			r.mu.Lock()
@@ -273,7 +329,7 @@ func (r *resource) receive() {
 				return
 			}
 			if err := route.Send(r.ctx, m.Payload); err != nil {
-				r.fail(err)
+				r.failAt("failure-route-send", err)
 				return
 			}
 		case "result":
@@ -297,20 +353,37 @@ func (r *resource) forward(route automation.BrowserRoute) {
 		select {
 		case m := <-route.Messages():
 			if err := r.write(map[string]any{"kind": "wire", "payload": m}); err != nil {
-				r.fail(err)
+				r.failAt("failure-adapter-write", err)
 				return
 			}
 		case <-route.Done():
-			r.fail(route.Err())
+			r.failAt("failure-route-done", route.Err())
 			return
 		case <-r.done:
 			return
 		}
 	}
 }
-func (r *resource) Execute(ctx context.Context, tool string, args map[string]any) (any, error) {
+func (r *resource) Execute(ctx context.Context, tool string, args map[string]any) (value any, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if r.ownedTarget != nil {
+		call, ok := automation.OwnedBrowserCallFromContext(ctx)
+		if !ok {
+			return nil, errors.New("BROWSER_AUTHORIZATION_REQUIRED")
+		}
+		end, guardErr := r.ownedTarget.BeginOwnedCall(ctx, call)
+		if guardErr != nil {
+			return nil, guardErr
+		}
+		defer func() {
+			if endErr := end(); endErr != nil {
+				r.fail(endErr)
+				value = nil
+				err = errors.Join(err, endErr)
+			}
+		}()
 	}
 	select {
 	case <-r.done:
@@ -331,6 +404,11 @@ func (r *resource) Execute(ctx context.Context, tool string, args map[string]any
 	r.pending[id] = ch
 	r.mu.Unlock()
 	defer func() { r.mu.Lock(); delete(r.pending, id); r.mu.Unlock() }()
+	if r.ownedTarget != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
 	if err := r.write(map[string]any{"kind": "call", "id": id, "tool": tool, "arguments": args}); err != nil {
 		r.fail(err)
 		return nil, err
@@ -339,36 +417,44 @@ func (r *resource) Execute(ctx context.Context, tool string, args map[string]any
 	// cancellation closes the Job and route independently, interrupting this wait.
 	timer := time.NewTimer(40 * time.Second)
 	defer timer.Stop()
-	for {
+	var m envelope
+	select {
+	case m = <-ch:
+	case <-r.done:
+		// A terminal adapter reply and EOF can arrive in the same turn.
+		// Preserve the framed action error when the reader already queued it.
 		select {
-		case m := <-ch:
-			if r.observe != nil && len(m.RawResult) > 0 {
-				owner := r.owner
-				owner.Tool = tool
-				owner.Arguments = args
-				r.observe(owner, Observation{Tool: tool, RawResult: append(json.RawMessage(nil), m.RawResult...), ProjectedResult: append(json.RawMessage(nil), m.Result...)})
+		case m = <-ch:
+			if m.Error == "" {
+				return nil, r.failure()
 			}
-			if m.Fatal {
-				r.fail(errors.New(m.Error))
-			}
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			if m.Error != "" {
-				return nil, errors.New(m.Error)
-			}
-			var result any
-			if err := json.Unmarshal(m.Result, &result); err != nil {
-				return nil, err
-			}
-			return result, nil
-		case <-r.done:
-			return nil, r.failure()
-		case <-timer.C:
-			r.fail(errors.New("BROWSER_ACTION_DRAIN_TIMEOUT"))
+		default:
 			return nil, r.failure()
 		}
+	case <-timer.C:
+		r.fail(errors.New("BROWSER_ACTION_DRAIN_TIMEOUT"))
+		return nil, r.failure()
 	}
+	if r.observe != nil && len(m.RawResult) > 0 {
+		owner := r.owner
+		owner.Tool = tool
+		owner.Arguments = args
+		r.observe(owner, Observation{Tool: tool, RawResult: append(json.RawMessage(nil), m.RawResult...), ProjectedResult: append(json.RawMessage(nil), m.Result...)})
+	}
+	if m.Fatal {
+		r.fail(errors.New(m.Error))
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if m.Error != "" {
+		return nil, errors.New(m.Error)
+	}
+	var result any
+	if err := json.Unmarshal(m.Result, &result); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 func (r *resource) failure() error {
 	r.mu.Lock()
@@ -378,12 +464,27 @@ func (r *resource) failure() error {
 	}
 	return errors.New("BROWSER_RESOURCE_CLOSED")
 }
-func (r *resource) fail(err error) {
+func (r *resource) initializationFailure(cancellation error) error {
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.failed != nil {
+		return errors.Join(r.failed, cancellation)
+	}
+	return cancellation
+}
+func (r *resource) fail(err error) {
+	r.failAt("", err)
+}
+func (r *resource) failAt(source string, err error) {
+	r.mu.Lock()
+	first := r.failed == nil
 	if r.failed == nil {
 		r.failed = err
 	}
 	r.mu.Unlock()
+	if first && r.observeFailure != nil && runtimeFailureStage(source) {
+		r.observeFailure(source)
+	}
 	r.cancel()
 	r.signaled.Do(func() { close(r.done) })
 	go r.Close()
@@ -398,10 +499,20 @@ func (r *resource) Close() error {
 	r.signaled.Do(func() { close(r.done) })
 	r.initMu.Lock()
 	defer r.initMu.Unlock()
+	first := false
 	r.closing.Do(func() {
+		first = true
+		if r.ownedTarget != nil {
+			ctx, stop := context.WithTimeout(context.Background(), 3*time.Second)
+			r.closeErr = errors.Join(r.closeErr, r.ownedTarget.RevokeOwned(ctx))
+			stop()
+		}
 		// Detach the native route even if process teardown fails, and conversely.
 		if r.route != nil {
-			_ = r.route.Close()
+			routeErr := r.route.Close()
+			if r.ownedTarget != nil {
+				r.closeErr = errors.Join(r.closeErr, routeErr)
+			}
 		}
 		if r.conn != nil {
 			_ = r.conn.Close()
@@ -412,7 +523,9 @@ func (r *resource) Close() error {
 		if r.worker != nil {
 			ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
 			defer stop()
-			r.closeErr = errors.Join(r.worker.ForceStop(ctx), r.worker.WaitEmpty(ctx), r.worker.Close())
+			forceErr, emptyErr, closeErr := r.worker.ForceStop(ctx), r.worker.WaitEmpty(ctx), r.worker.Close()
+			r.workerNeedsClose = closeErr != nil
+			r.closeErr = errors.Join(r.closeErr, forceErr, emptyErr, closeErr)
 		}
 		// Artifacts live outside this generated-code directory. Never remove a
 		// tree while an owned process may still be using it.
@@ -420,8 +533,21 @@ func (r *resource) Close() error {
 			r.closeErr = os.RemoveAll(r.dir)
 		}
 	})
+	if !first && r.workerNeedsClose {
+		if err := r.worker.Close(); err != nil {
+			r.closeErr = errors.Join(r.closeErr, err)
+		} else {
+			r.workerNeedsClose = false
+		}
+	}
 	return r.closeErr
 }
+func (r *resource) CleanupPending() bool {
+	r.initMu.Lock()
+	defer r.initMu.Unlock()
+	return r.workerNeedsClose
+}
+func (r *resource) OwnedBrowserBinding() automation.OwnedBrowserIdentity { return r.ownedIdentity }
 
 // AutomationTerminal distinguishes a closed process/route from a recoverable MCP
 // tool error. The Service can end that owned lifetime without stranding retries.
@@ -432,4 +558,17 @@ func (r *resource) AutomationTerminal() bool {
 	default:
 		return false
 	}
+}
+
+// New component supervisors can bind their actual kernel process instance.
+// Older supervisors retain the original authenticated carrier contract.
+func connectRuntimeProcess(ctx context.Context, ipc *workeripc.Transport, worker supervisor.Worker) (net.Conn, error) {
+	if instance, ok := worker.(interface{ PrivateConnectionProcess() (uint32, uint64) }); ok {
+		pid, started := instance.PrivateConnectionProcess()
+		if pid == 0 || started == 0 {
+			return nil, errors.New("BROWSER_RUNTIME_PROCESS_INSTANCE_REQUIRED")
+		}
+		return ipc.ConnectProcessInstance(ctx, pid, started)
+	}
+	return ipc.Connect(ctx)
 }

@@ -24,6 +24,9 @@ import (
 )
 
 func main() {
+	if platform.RunBootstrap() {
+		return
+	}
 	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -31,6 +34,9 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer) (runErr error) {
+	if len(args) > 0 && args[0] == "cef-package-verify" {
+		return platform.VerifyCEFPackage()
+	}
 	if len(args) > 0 && (args[0] == "version" || args[0] == "--version") {
 		printVersion(stdout)
 		return nil

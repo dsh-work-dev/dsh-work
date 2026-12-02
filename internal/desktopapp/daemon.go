@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -24,6 +25,7 @@ import (
 	"github.com/local/dsh-work/internal/automation/computeruia"
 	"github.com/local/dsh-work/internal/browserhost"
 	"github.com/local/dsh-work/internal/daemon"
+	"github.com/local/dsh-work/internal/desktopbridge"
 	"github.com/local/dsh-work/internal/desktopclient"
 	"github.com/local/dsh-work/internal/desktopprobe"
 	"github.com/local/dsh-work/internal/diagnostics"
@@ -31,6 +33,8 @@ import (
 	"github.com/local/dsh-work/internal/dshadapter"
 	"github.com/local/dsh-work/internal/dshinteraction"
 	"github.com/local/dsh-work/internal/dshmanager"
+	"github.com/local/dsh-work/internal/embeddedbrowser"
+	"github.com/local/dsh-work/internal/embeddedbrowser/distribution"
 	"github.com/local/dsh-work/internal/hostevents"
 	"github.com/local/dsh-work/internal/hostplugins"
 	"github.com/local/dsh-work/internal/lifecycle"
@@ -63,6 +67,12 @@ func runDaemon(identity string, resources Resources) {
 	defaultRoot := paths.Root
 	defaultUserData := paths.UserDataRoot
 	if root := os.Getenv("DSH_WORK_DESKTOP_ROOT"); root != "" && os.Getenv("DSH_WORK_DESKTOP_REPORT") != "" {
+		defaultRoot = filepath.Join(root, "app")
+		defaultUserData = filepath.Join(root, "data")
+		config.CacheDirectory = filepath.Join(root, "cache")
+		paths.ConfigFile = filepath.Join(root, "config.toml")
+	}
+	if root := embeddedDevelopmentRoot(); root != "" {
 		defaultRoot = filepath.Join(root, "app")
 		defaultUserData = filepath.Join(root, "data")
 		config.CacheDirectory = filepath.Join(root, "cache")
@@ -162,15 +172,11 @@ func runDaemon(identity string, resources Resources) {
 		}
 	}
 	dsh.SetCoreOverlayPatch(coreOverlay)
-	var managerRunner dshmanager.CommandRunner
-	if dependencies.CommandExecutor != nil {
-		managerRunner = managerCommandRunner{executor: dependencies.CommandExecutor}
-	}
 	managerConfig := dshmanager.Config{
 		StatePath:          statePath,
 		AutomationVersions: automation.CurrentVersionInputs,
 		MinimumDSHVersion:  dshadapter.MinimumVersion,
-		CommandRunner:      managerRunner,
+		CommandRunner:      dependencies.CommandExecutor,
 		PluginCommands:     dshadapter.NewPluginCommands(),
 		RuntimeInstaller:   platform.NewRuntimeInstaller(runtimeStore),
 		DSHCatalog:         platform.NewDSHReleaseCatalog(runtimeStore),
@@ -184,7 +190,13 @@ func runDaemon(identity string, resources Resources) {
 			ID: "dsh-work", Name: "DSH Work", Path: config.DSHDataDirectory, Ownership: dshmanager.DataDirectoryOwnershipDSHWork,
 		}},
 	}
+	if runtime.GOOS == "darwin" {
+		managerConfig.BootstrapDSHVersion = desktopbridge.EmbeddedBrowserRuntime
+	}
 	desktopprobe.Configure(&managerConfig, dsh, storage.Root)
+	if err := embeddedConfigureManager(&managerConfig, dsh); err != nil {
+		logging.Fatal(logging.Module(logging.ModRuntime), "embedded runtime unavailable", "error", err)
+	}
 	manager, managerErr := dshmanager.New(managerConfig)
 	if managerErr != nil {
 		logging.Module(logging.ModRuntime).Error("manager state unavailable", logging.ErrAttrs(managerErr, lifecycle.ErrorManagerStateInvalid)...)
@@ -258,6 +270,7 @@ func runDaemon(identity string, resources Resources) {
 		}
 	}
 	var petCatalog dshworkpet.PetCatalog
+	petOverlayCapabilities := dshworkpet.CurrentOverlayCapabilities()
 	petCatalogRoot := filepath.Join(config.CacheDirectory, "pets")
 	petCatalogConfig := dshworkpet.CatalogConfig{CacheRoot: petCatalogRoot, CommunityHome: dshworkpet.CommunityHome()}
 	if os.Getenv("DSH_WORK_DESKTOP_REPORT") != "" {
@@ -265,6 +278,7 @@ func runDaemon(identity string, resources Resources) {
 		petCatalogConfig.Env = func(string) string { return "" }
 		petCatalogConfig.CommunityHome = ""
 	}
+	previewPetPointer := configureEmbeddedPreviewPet(&petCatalogConfig, &petOverlayCapabilities, storage.Root)
 	if catalog, err := dshworkpet.NewPetCatalog(petCatalogConfig); err != nil {
 		logging.Module(logging.ModPet).Warn("pet catalog unavailable", logging.ErrAttrs(err, "")...)
 	} else {
@@ -296,6 +310,7 @@ func runDaemon(identity string, resources Resources) {
 	var petWindowCloseAllowed atomic.Bool
 	var petWindowRepositioning atomic.Bool
 	var petWindowPositionRestored atomic.Bool
+	var petWindowPositionMu sync.Mutex
 	nativeNotification := wailsnotifications.New()
 	nativeNotificationHost := nativeui.NewNotificationService(nativeNotification)
 	backgroundFocused := func() bool { return false }
@@ -377,8 +392,9 @@ func runDaemon(identity string, resources Resources) {
 		ActivityPath:    filepath.Join(filepath.Dir(config.SettingsPath), "automation", "activity.jsonl"), Replacer: dependencies.FileReplacer,
 	})
 	automationState.BrowserDiscovery(browserhost.Discover())
+	agentDiagnostic := newEmbeddedAgentDiagnostic()
 	automationState.ConfigureBrowserBackend(browserruntime.NewFactory(browserruntime.Config{
-		Service: automationState, Supervisor: dependencies.Supervisor, Root: filepath.Join(config.CacheDirectory, "automation", "browser-sessions"),
+		ObserveStage: agentDiagnostic.stage, Service: automationState, Supervisor: embeddedBrowserSupervisor(dependencies.Supervisor, config.CacheDirectory), Root: filepath.Join(config.CacheDirectory, "automation", "browser-sessions"),
 		Resolve: func(ctx context.Context) (browserruntime.Runtime, error) {
 			if manager == nil {
 				return browserruntime.Runtime{}, automation.ErrUnavailable
@@ -399,14 +415,14 @@ func runDaemon(identity string, resources Resources) {
 			if err != nil {
 				return browserruntime.Runtime{}, err
 			}
-			return browserruntime.Runtime{Node: resolved.Node.NodePath, Environment: resolved.Node.ChildEnvironment, Dependencies: directory}, nil
+			return browserruntime.Runtime{Node: resolved.Node.NodePath, Environment: agentDiagnostic.environment(resolved.Node.ChildEnvironment), Dependencies: directory}, nil
 		},
 	}), browserruntime.ToolSchemas())
-	computerHelperExecutable, _ := os.Executable()
-	automationState.ConfigureComputerGateway(automation.ComputerGatewayConfig{Inspect: automation.InspectComputerTarget, Acquire: automation.AcquireComputerDesktopLease, Probe: computeruia.NewProbe(dependencies.Supervisor, computerHelperExecutable), Factory: computerruntime.NewFactory(computerruntime.Config{
-		Supervisor: dependencies.Supervisor, Root: filepath.Join(config.CacheDirectory, "automation", "computer-sessions"),
+	computerSupervisor := computerRuntimeSupervisor(dependencies.Supervisor, config.CacheDirectory)
+	computerFactory := computerruntime.NewFactory(computerruntime.Config{
+		Supervisor: computerSupervisor, Root: computerRuntimeRoot(config.CacheDirectory),
 		Resolve: func(ctx context.Context, engine string) (computerruntime.Runtime, error) {
-			if manager == nil || engine != "cua-driver" && engine != "auv" {
+			if manager == nil || !computerEngineSupported(engine) {
 				return computerruntime.Runtime{}, automation.ErrUnavailable
 			}
 			capability := automation.Computer
@@ -437,11 +453,23 @@ func runDaemon(identity string, resources Resources) {
 			}
 			driver := filepath.Join(config.CacheDirectory, "automation", "cua-driver", automation.DriverVersion, "windows-amd64", "cua-driver.exe")
 			if engine == "auv" {
-				driver = filepath.Join(directory, "node_modules", "@auv-js", "cli-win32-x64-msvc", "bin", "auv.exe")
+				driver, err = automation.AUVExecutable(directory)
+				if err != nil {
+					return computerruntime.Runtime{}, err
+				}
 			}
 			return computerruntime.Runtime{Node: resolved.Node.NodePath, Environment: resolved.Node.ChildEnvironment, Dependencies: directory, Driver: driver}, nil
 		},
-	})})
+	})
+	var computerProbe automation.ComputerElementProbe
+	if runtime.GOOS == "windows" {
+		computerHelperExecutable, _ := os.Executable()
+		computerProbe = computeruia.NewProbe(dependencies.Supervisor, computerHelperExecutable)
+	}
+	automationState.ConfigureComputerGateway(automation.ComputerGatewayConfig{
+		Inspect: automation.InspectComputerTarget, Acquire: automation.AcquireComputerDesktopLease,
+		Probe: computerProbe, Factory: computerFactory, SupportsEngine: computerEngineSupported,
+	})
 	automationBridge.Attach(automationState)
 	automationService := dshworkapp.NewAutomationService(automationState)
 	dshworkapp.SetBrowserPermissionLocale(automationService, func() dshworksettings.Locale { return loadNativeLocale(&activeLocale) })
@@ -467,6 +495,29 @@ func runDaemon(identity string, resources Resources) {
 			return desktop.Env.OpenFileManager(browserhost.DevelopmentDirectory(nativeConfig), false)
 		})
 	}
+	hub := hostevents.New()
+	reportNotificationFailure := func() {
+		if applicationShuttingDown.Load() || !notificationRouter.Preferences().Enabled {
+			return
+		}
+		desktop.Event.Emit("notification-failure", true)
+		hub.SendCommand("", "notification-failure", 10*time.Second, true)
+	}
+	var approvalCategoryMu sync.Mutex
+	registerDSHApprovalCategory := func() {
+		approvalCategoryMu.Lock()
+		defer approvalCategoryMu.Unlock()
+		if applicationShuttingDown.Load() {
+			return
+		}
+		if err := nativeNotification.RegisterNotificationCategory(dshApprovalNotificationCategory(loadNativeLocale(&activeLocale))); err != nil {
+			logging.Module(logging.ModNotify).Warn("approval notification category registration failed", logging.ErrAttrs(err, "")...)
+		}
+	}
+	requestNotificationAuthorization := func(enabled bool) {
+		// macOS can discard categories registered before its first permission grant.
+		nativeui.RequestNotificationAuthorization(nativeNotificationHost, enabled, registerDSHApprovalCategory, reportNotificationFailure)
+	}
 	settingsService := dshworkapp.NewSettingsService(
 		settingsManager,
 		func(locale dshworksettings.Locale) {
@@ -474,16 +525,19 @@ func runDaemon(identity string, resources Resources) {
 				publishLocale(locale)
 			}
 		},
-		notificationRouter.SetPreferences,
+		func(preferences dshworknotifications.Preferences) {
+			notificationRouter.SetPreferences(preferences)
+			requestNotificationAuthorization(preferences.Enabled)
+		},
 		automaticRuntimeRollback.Store,
 	)
 	dshworkapp.SetVerboseLoggingChanged(settingsService, logging.SetVerbose)
 	petSettingsService := dshworkapp.NewPetSettingsService(settingsManager, petCatalog)
+	petPointerHit := func(x, y float64) bool { return dshworkapp.PetPointerHit(petSettingsService, x, y) }
 	dshworkapp.SetPetHostMaintenance(petSettingsService, maintenance.InstallerInProgress)
 	dshworkapp.SetPetRendererFactory(petSettingsService, func() dshworkpet.PetRenderer {
 		return dshworkpet.NewRasterRenderer()
 	})
-	petOverlayCapabilities := dshworkpet.CurrentOverlayCapabilities()
 	dshworkapp.SetPetOverlayCapabilities(petSettingsService, petOverlayCapabilities)
 	storageService := dshworkapp.NewStorageService(locations,
 		func(path string) error { return desktop.Env.OpenFileManager(path, false) },
@@ -532,7 +586,6 @@ func runDaemon(identity string, resources Resources) {
 	diagnosticsService := dshworkapp.NewDiagnosticsService(diag,
 		func(path string) error { return desktop.Env.OpenFileManager(path, false) },
 		func(name string) (string, error) { return nativeui.SaveDiagnosticsBundle(desktop, name) })
-	hub := hostevents.New()
 	var updateBrowserTray atomic.Value
 	var browserAttention atomic.Bool
 	var browserTrayBase atomic.Value
@@ -557,12 +610,90 @@ func runDaemon(identity string, resources Resources) {
 		return overviewpc.Ownership{Generation: g, PIDs: p}, e
 	}})
 	defer overview.PC.Close()
+	embeddedAvailable := embeddedPlatformAvailable()
+	embeddedService := &embeddedBrowserService{Automation: automationState, Compatible: func(context.Context) bool {
+		status := host.Status()
+		selection := status.LaunchSelection
+		return embeddedAvailable && embeddedRuntimeReady() && selection != nil && selection.RuntimeVersion == desktopbridge.EmbeddedBrowserRuntime && selection.ProfileName == dshmanager.AppProfileName && filepath.Clean(selection.DataDirectoryPath) == filepath.Clean(config.DSHDataDirectory)
+	}}
+	if embeddedRuntimeReady() {
+		acquire := func(directory string) (io.Closer, error) {
+			return dshworkapp.AcquireManagerProcessLock(filepath.Join(directory, "instance.json"))
+		}
+		store, err := embeddedbrowser.OpenInstanceStore(filepath.Join(storage.Root, "embedded-browser", "instances"), acquire)
+		if err != nil {
+			logging.Fatal(logging.Module(logging.ModRuntime), "embedded instance store unavailable", "error", err)
+		}
+		defer store.Close()
+		registry, err := embeddedbrowser.NewInstancePresenterRegistry(embeddedbrowser.InstanceRegistryConfig{
+			Store: store, AcquireProfile: acquire, LiveUnderlay: runtime.GOOS == "windows",
+			ArtifactLocale: func() dshworksettings.Locale { return loadNativeLocale(&activeLocale) },
+			DownloadDecision: func(ctx context.Context) (bool, error) {
+				return askDownloadShutdown(ctx, desktop, loadNativeLocale(&activeLocale))
+			},
+			StartBroker: func(ctx context.Context, instance embeddedbrowser.InstanceConfig) (*embeddedbrowser.Broker, error) {
+				if embeddedDevelopmentRoot() == "" {
+					if err := distribution.AdmitProfile(instance.Profile); err != nil {
+						return nil, err
+					}
+				}
+				return startEmbeddedBroker(ctx, embeddedbrowser.Config{Executable: embeddedExecutable(), Profile: instance.Profile, Supervisor: dependencies.Supervisor, ObserveCommand: agentDiagnostic.commands(), DownloadLocale: func() dshworksettings.Locale { return loadNativeLocale(&activeLocale) }})
+			},
+			OnFailure: func(instance string, err error) {
+				logging.Module(logging.ModRuntime).Warn("embedded instance cleanup failed", "instance", instance, "error", err)
+			},
+		})
+		if err != nil {
+			logging.Fatal(logging.Module(logging.ModRuntime), "embedded instance registry unavailable", "error", err)
+		}
+		embeddedService.Registry = registry
+		defer func() {
+			if err := registry.Close(); err != nil {
+				label := "embedded instance final cleanup incomplete"
+				if registry.CleanupComplete() {
+					label = "embedded cleanup completed-abnormally"
+				}
+				logging.Module(logging.ModRuntime).Error(label, "error", err)
+			}
+		}()
+	}
+	downloadShutdown := &downloadShutdownLease{}
+	if embeddedService.Registry != nil {
+		downloadShutdown.begin = embeddedService.Registry.PrepareDownloadShutdown
+		downloadShutdown.cancelQuitAdmission = embeddedService.Registry.CancelQuitAdmission
+	}
 	daemonHostService := &daemon.HostService{HostService: hostService}
 	server := &daemon.Server{Host: host, Channel: channel, Settings: settingsManager, Root: storage.Root, PID: os.Getpid(), Hub: hub, Presence: tracker, Interactions: interactions, Services: map[string]any{
 		"OverviewService": overview, "HostService": daemonHostService, "WindowService": &daemon.WindowService{Settings: settingsManager, Presence: tracker, Interactions: interactions},
-		"DSHPageService":    &daemon.DSHPageService{Activity: petActivity, Interactions: interactions},
-		"AutomationService": automationService, "ManagerService": managerService, "SettingsService": settingsService, "StorageService": storageService, "PetSettingsService": petSettingsService, "DiagnosticsService": diagnosticsService,
+		"EmbeddedBrowserService": embeddedService,
+		"DSHPageService":         &daemon.DSHPageService{Activity: petActivity, Interactions: interactions},
+		"AutomationService":      automationService, "ManagerService": managerService, "SettingsService": settingsService, "StorageService": storageService, "PetSettingsService": petSettingsService, "DiagnosticsService": diagnosticsService,
 	}, Maintenance: maintenance.InstallerInProgress}
+	server.PrepareQuit = downloadShutdown.prepare
+	if registry := embeddedService.Registry; registry != nil {
+		clearWindow := func(surface string) { tracker.Clear(surface); interactions.ClearWindow(surface) }
+		registry.WindowRetired = func(_ embeddedbrowser.PresenterPeer, surface string) { clearWindow(surface) }
+		server.UIStreamScope = func(ctx context.Context, lease string) (daemon.UIStreamAdmission, error) {
+			native, ok := daemon.ProcessPeerFrom(ctx)
+			if !ok {
+				return daemon.UIStreamAdmission{}, errors.New("CEF_STREAM_NATIVE_PEER_REQUIRED")
+			}
+			peer := embeddedbrowser.PresenterPeer{PID: native.PID, Started: native.Started}
+			surface, done, err := registry.WindowStreamScope(peer, lease)
+			if err != nil {
+				return daemon.UIStreamAdmission{}, err
+			}
+			return daemon.UIStreamAdmission{Key: lease, Windows: []string{surface}, Done: done, Retire: func() {
+				if registry.WithWindowLease(peer, surface, lease, func() { clearWindow(surface) }) {
+					ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+					defer cancel()
+					if err := registry.Hide(ctx, peer, surface); err != nil {
+						logging.Module(logging.ModIPC).Warn("embedded stream hide failed", "error", err)
+					}
+				}
+			}}, nil
+		}
+	}
 	server.BrowserNative = &browsernative.Handler{Service: automationState, Context: nativeContext}
 	accountCallback, callbackErr := accountcallback.NewAccountCallbackServer(func(w http.ResponseWriter, r *http.Request, generation string) {
 		server.ServeAccountCallback(w, r, generation)
@@ -606,11 +737,6 @@ func runDaemon(identity string, resources Resources) {
 	}
 	interactions.OnAdded(interactionNotifications.added)
 	interactions.OnRemoved(interactionNotifications.removed)
-	registerDSHApprovalCategory := func(locale dshworksettings.Locale) {
-		if err := nativeNotification.RegisterNotificationCategory(dshApprovalNotificationCategory(locale)); err != nil {
-			logging.Module(logging.ModNotify).Warn("approval notification category registration failed", logging.ErrAttrs(err, "")...)
-		}
-	}
 	dshworkapp.SetPetActivity(petSettingsService, petActivity, tracker.LastFocused)
 	server.Media = dshworkapp.PetMediaHandler(petSettingsService, http.NotFoundHandler())
 	listener, err := daemon.Listen(identity)
@@ -641,11 +767,14 @@ func runDaemon(identity string, resources Resources) {
 		},
 		Assets: application.AssetOptions{Handler: dshworkapp.PetMediaHandler(petSettingsService, application.AssetFileServerFS(resources.Assets))},
 		Mac: application.MacOptions{
+			ActivationPolicy: application.ActivationPolicyAccessory,
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
 	})
 	computerUI.Store(newComputerControlWindow(desktop, resources.Assets, applicationShuttingDown.Load))
-	permissionUI.Store(&browserPermissionWindow{app: desktop, service: automationState, quitting: applicationShuttingDown.Load})
+	permissionPresenter := &browserPermissionWindow{app: desktop, service: automationState, quitting: applicationShuttingDown.Load}
+	permissionUI.Store(permissionPresenter)
+	dshworkapp.SetBrowserPermissionRendered(automationService, permissionPresenter.rendered)
 	updateChannel := dshworksettings.DefaultUpdateChannel
 	if settingsManager != nil {
 		if values, err := settingsManager.Snapshot(context.Background()); err == nil {
@@ -779,7 +908,7 @@ func runDaemon(identity string, resources Resources) {
 			windowWidth,
 			windowHeight,
 			scale,
-			dshworkpet.WorkArea{X: screen.WorkArea.X, Y: screen.WorkArea.Y, Width: screen.WorkArea.Width, Height: screen.WorkArea.Height},
+			nativeui.PetScreenWorkArea(screen),
 			12,
 		)
 		petWindowRepositioning.Store(true)
@@ -791,6 +920,8 @@ func runDaemon(identity string, resources Resources) {
 		petWindowPositionRestored.Store(true)
 	}
 	persistPetWindowPosition = func() {
+		petWindowPositionMu.Lock()
+		defer petWindowPositionMu.Unlock()
 		if !petWindowPositionRestored.Load() || petWindowRepositioning.Load() {
 			return
 		}
@@ -800,14 +931,23 @@ func runDaemon(identity string, resources Resources) {
 		if window == nil || settingsManager == nil || applicationShuttingDown.Load() {
 			return
 		}
-		screen, err := window.GetScreen()
-		if err != nil || screen == nil {
+		// Read monitor and bounds from the same native turn. On Mac the
+		// window can cross a screen boundary between separate AppKit calls.
+		screen, bounds := application.InvokeSyncWithResultAndOther(func() (*application.Screen, application.Rect) {
+			if petWindowRepositioning.Load() || !window.IsVisible() {
+				return nil, application.Rect{}
+			}
+			screen, err := window.GetScreen()
+			if err != nil || screen == nil || screen.ID == "" {
+				return nil, application.Rect{}
+			}
+			return screen, window.Bounds()
+		})
+		if screen == nil || bounds.Width <= 0 || bounds.Height <= 0 {
 			return
 		}
-		x, y := window.Position()
-		width, height := window.Size()
-		area := dshworkpet.WorkArea{X: screen.WorkArea.X, Y: screen.WorkArea.Y, Width: screen.WorkArea.Width, Height: screen.WorkArea.Height}
-		anchorX, anchorY := dshworkpet.AnchorForPosition(x, y, width, height, area, 12)
+		area := nativeui.PetScreenWorkArea(screen)
+		anchorX, anchorY := dshworkpet.AnchorForPosition(bounds.X, bounds.Y, bounds.Width, bounds.Height, area, 12)
 		scale := float64(screen.ScaleFactor)
 		if scale <= 0 {
 			scale = 1
@@ -816,15 +956,7 @@ func runDaemon(identity string, resources Resources) {
 			MonitorID: screen.ID,
 			AnchorX:   anchorX,
 			AnchorY:   anchorY,
-			Width:     width,
-			Height:    height,
 			Scale:     scale,
-		}
-		// Persist the user's sprite size; activity chrome has a fixed readable area.
-		if values, err := settingsManager.Snapshot(context.Background()); err == nil {
-			position.Width, position.Height = values.Pet.Position.Width, values.Pet.Position.Height
-		} else {
-			return
 		}
 		if err := dshworkapp.PersistPetPosition(context.Background(), petSettingsService, position); err != nil {
 			logging.Module(logging.ModPet).Warn("pet position save failed", logging.ErrAttrs(err, "")...)
@@ -899,28 +1031,45 @@ func runDaemon(identity string, resources Resources) {
 			})
 		}
 	}
+	publishPetDisplayChange := func() {
+		_ = dshworkapp.PublishPetEvent(petSettingsService, dshworkpet.PetInputEvent{Type: "display.changed", Source: "host"})
+	}
 	handlePetDisplayChange := func(*application.WindowEvent) {
 		repositionPetWindow()
-		_ = dshworkapp.PublishPetEvent(petSettingsService, dshworkpet.PetInputEvent{Type: "display.changed", Source: "host"})
+		publishPetDisplayChange()
 	}
 	if petWindow != nil {
 		for _, eventType := range []events.WindowEventType{events.Common.WindowDPIChanged, events.Common.WindowFullscreen, events.Common.WindowUnFullscreen} {
 			petWindow.OnWindowEvent(eventType, handlePetDisplayChange)
 		}
+		if runtime.GOOS == "darwin" {
+			observePetDisplay := func() {
+				// A drag may still be crossing the seam. Save AppKit's current
+				// screen and scale without restoring the previous screen.
+				persistPetWindowPosition()
+				publishPetDisplayChange()
+			}
+			for _, eventType := range []events.WindowEventType{events.Mac.WindowDidChangeScreen, events.Mac.WindowDidChangeBackingProperties} {
+				petWindow.OnWindowEvent(eventType, func(*application.WindowEvent) { observePetDisplay() })
+			}
+			desktop.Event.OnApplicationEvent(events.Mac.ApplicationDidChangeScreenParameters, func(*application.ApplicationEvent) { observePetDisplay() })
+		}
 	}
 	notificationRouter.SetDeliveryFailureHandler(func(dshworknotifications.Event) {
-		desktop.Event.Emit("notification-failure", true)
-		hub.SendCommand("", "notification-failure", 10*time.Second, true)
+		reportNotificationFailure()
 	})
 
 	hideBackgroundSurfaces := func() {
 		petWindowMu.Lock()
 		defer petWindowMu.Unlock()
-		if petWindow != nil {
+		if petWindow != nil && !petWindowCloseAllowed.Load() {
 			petWindow.Hide()
 		}
 	}
 	showWorkspace = func() {
+		if applicationShuttingDown.Load() || quitFlow.InProgress() || windowLedger.IsQuitting() {
+			return
+		}
 		if maintenance.InstallerInProgress() {
 			maintenance.ShowInstallerBusy()
 			return
@@ -929,7 +1078,15 @@ func runDaemon(identity string, resources Resources) {
 			logging.Module(logging.ModApp).Error("open window failed", logging.ErrAttrs(err, "")...)
 		}
 	}
+	if runtime.GOOS == "darwin" {
+		desktop.Event.RegisterApplicationEventHook(events.Mac.ApplicationShouldHandleReopen, func(event *application.ApplicationEvent) {
+			// Only the UI process can restore a workbench window.
+			event.Cancel()
+			showWorkspace()
+		})
+	}
 	nativeNotification.OnNotificationResponse(func(result wailsnotifications.NotificationResult) {
+		recordMacPreviewNotificationResponse(result)
 		if interactionNotifications.respond(result) {
 			return
 		}
@@ -958,7 +1115,10 @@ func runDaemon(identity string, resources Resources) {
 		}
 	})
 
-	tray := desktop.SystemTray.New()
+	tray := &application.SystemTray{}
+	if !previewPetPointer {
+		tray = desktop.SystemTray.New()
+	}
 	if runtime.GOOS == "darwin" {
 		tray.SetTemplateIcon(resources.TrayTemplateIcon)
 	} else {
@@ -984,19 +1144,46 @@ func runDaemon(identity string, resources Resources) {
 			refreshLifecycleMenu()
 		}
 	}
+	var downloadQuitBusy atomic.Bool
+	reportDownloadQuitFailure := func(err error) {
+		logging.Module(logging.ModLifecycle).Warn("download shutdown deferred", "error", err)
+		if errors.Is(err, embeddedbrowser.ErrDownloadShutdownDeclined) {
+			return
+		}
+		message := "Could not finish exiting. Try again."
+		switch loadNativeLocale(&activeLocale) {
+		case dshworksettings.LocaleChinese:
+			message = "暂时无法退出，请重试。"
+		case dshworksettings.LocaleJapanese:
+			message = "終了できませんでした。もう一度お試しください。"
+		}
+		go desktop.Dialog.Error().SetTitle("DSH Work").SetMessage(message).Show()
+	}
 	quitDSHWork := func() {
 		if applicationShuttingDown.Load() || quitFlow.InProgress() || windowLedger.IsQuitting() {
 			return
 		}
-		if updates.InstallOnExit(func() { host.Quit() }) {
+		if !downloadQuitBusy.CompareAndSwap(false, true) {
 			return
 		}
-		server.BeginDrain()
-		host.Quit()
-		if refreshLifecycleMenu != nil {
-			refreshLifecycleMenu()
-		}
+		go func() {
+			defer downloadQuitBusy.Store(false)
+			if err := downloadShutdown.prepare(context.Background()); err != nil {
+				downloadShutdown.withdraw()
+				reportDownloadQuitFailure(err)
+				return
+			}
+			if updates.InstallOnExit(func() { host.Quit() }) {
+				return
+			}
+			server.BeginDrain()
+			host.Quit()
+			if refreshLifecycleMenu != nil {
+				refreshLifecycleMenu()
+			}
+		}()
 	}
+	embeddedService.Quit = quitDSHWork
 	quitConfirmation := &quitConfirmation{
 		inspect: func(ctx context.Context) (dshactivity.QuitInspection, error) {
 			return inspectQuitForHost(ctx, host.Status, petActivity.InspectQuit)
@@ -1057,6 +1244,7 @@ func runDaemon(identity string, resources Resources) {
 	tray.SetMenu(trayMenu).OnClick(func() {
 		showWorkspace()
 	})
+	configureEmbeddedPreviewServices(server, embeddedService, desktop, initialNative, petPointerHit)
 
 	menu := desktop.NewMenu()
 	actionsMenu := menu.AddSubmenu(initialNative.Actions)
@@ -1213,7 +1401,7 @@ func runDaemon(identity string, resources Resources) {
 	}
 	publishLocale = func(locale dshworksettings.Locale) {
 		updateNativeLocale(locale)
-		registerDSHApprovalCategory(locale)
+		registerDSHApprovalCategory()
 	}
 
 	openSettings = func(section string) {
@@ -1316,16 +1504,72 @@ func runDaemon(identity string, resources Resources) {
 			logging.Module(logging.ModNotify).Warn("notification delivery failed", logging.ErrAttrs(err, "")...)
 		}
 	})
+	closeEmbeddedInstances := func() error {
+		if embeddedService.Registry != nil {
+			// Executors must revoke/detach while their native brokers still
+			// accept lifecycle cleanup. Keep the broker/GUI owner on failure.
+			if err := automationState.StopBrowserUse("", ""); err != nil {
+				return err
+			}
+			if err := embeddedService.Registry.Close(); err != nil {
+				if !embeddedService.Registry.CleanupComplete() {
+					return err
+				}
+				logging.Module(logging.ModRuntime).Error("embedded cleanup completed-abnormally", "error", err)
+			}
+		}
+		return nil
+	}
+	updates.beforeInstall = func(ctx context.Context) error {
+		if err := downloadShutdown.prepare(ctx); err != nil {
+			return err
+		}
+		if err := closeEmbeddedInstances(); err != nil {
+			downloadShutdown.withdraw()
+			return err
+		}
+		return nil
+	}
+	updates.installFailed = func() error {
+		if embeddedService.Registry != nil {
+			if err := embeddedService.Registry.ReopenAfterMaintenance(); err != nil {
+				return err
+			}
+		}
+		downloadShutdown.reset()
+		server.ResetDrain()
+		message := "Update failed. Reopen the workbench from the tray to try again."
+		switch loadNativeLocale(&activeLocale) {
+		case dshworksettings.LocaleChinese:
+			message = "更新失败。请从托盘重新打开工作台后重试。"
+		case dshworksettings.LocaleJapanese:
+			message = "更新に失敗しました。トレイからワークベンチを開き直して再試行してください。"
+		}
+		go desktop.Dialog.Error().SetTitle("DSH Work").SetMessage(message).Show()
+		return nil
+	}
 	host.SetQuitHandler(func() {
+		// Direct/internal host exits also retain the UI owner while downloads
+		// finish. Interactive exits acquired this same lease before host.Quit.
+		if err := downloadShutdown.prepare(context.Background()); err != nil {
+			reportDownloadQuitFailure(err)
+			return
+		}
 		windowLedger.BeginQuit()
 		quitFlow.Begin(
 			hideBackgroundSurfaces,
 			func() error {
-				petWindowCloseAllowed.Store(true)
-				if err := dshworkapp.ShutdownPetService(context.Background(), petSettingsService); err != nil {
+				// Keep every UI's stream and native message pump alive until all CEF
+				// documents and supervised process trees have joined. QuitFlow retains
+				// the normal retry/recovery route if this barrier fails.
+				if err := closeEmbeddedInstances(); err != nil {
 					return err
 				}
-				return host.ShutdownForApp()
+				if err := host.ShutdownForApp(); err != nil {
+					return err
+				}
+				petWindowCloseAllowed.Store(true)
+				return dshworkapp.ShutdownPetService(context.Background(), petSettingsService)
 			},
 			func() {
 				if !applicationShuttingDown.Load() {
@@ -1339,6 +1583,7 @@ func runDaemon(identity string, resources Resources) {
 				}
 				server.ResetDrain()
 				windowLedger.CancelQuit()
+				downloadShutdown.withdraw()
 				if openSettings != nil {
 					openSettings("overview")
 				}
@@ -1348,18 +1593,33 @@ func runDaemon(identity string, resources Resources) {
 	petInputContext, stopPetInput := context.WithCancel(context.Background())
 	desktop.OnShutdown(func() {
 		server.BeginDrain()
+		clearMacPreviewNotification()
+		embeddedCloseErr := closeEmbeddedInstances()
+		if embeddedCloseErr != nil {
+			label := "embedded instance shutdown incomplete"
+			if embeddedService.Registry != nil && embeddedService.Registry.CleanupComplete() {
+				label = "embedded cleanup completed-abnormally"
+			}
+			logging.Module(logging.ModRuntime).Error(label, "error", embeddedCloseErr)
+		}
 		stopPetInput()
 		applicationShuttingDown.Store(true)
 		updates.Stop()
 		updates.closeStatePublisher()
 		acquisitionStreamPublisher.close()
-		hub.SendCommand("", "background-stopping", 10*time.Second, true)
+		if embeddedCloseErr == nil || (embeddedService.Registry != nil && embeddedService.Registry.CleanupComplete()) {
+			hub.SendCommand("", "background-stopping", 10*time.Second, true)
+		}
 		_ = launcher.Stop()
 		if stopPetMenuRefresh != nil {
 			stopPetMenuRefresh()
 		}
 		windowLedger.BeginQuit()
-		hideBackgroundSurfaces()
+		if runtime.GOOS != "darwin" {
+			hideBackgroundSurfaces()
+		}
+		// Wails closes AppKit windows after the shutdown hooks. The normal
+		// quit flow already hides the Pet before entering AppKit termination.
 		petWindowCloseAllowed.Store(true)
 		if err := dshworkapp.ShutdownPetService(context.Background(), petSettingsService); err != nil {
 			logging.Module(logging.ModPet).Warn("pet shutdown failed", logging.ErrAttrs(err, "")...)
@@ -1372,18 +1632,16 @@ func runDaemon(identity string, resources Resources) {
 		if popup := permissionUI.Load(); popup != nil {
 			popup.update(automationState.Snapshot())
 		}
-		registerDSHApprovalCategory(loadNativeLocale(&activeLocale))
+		registerDSHApprovalCategory()
 		if nativeNotificationHost.Unavailable() {
-			desktop.Event.Emit("notification-failure", true)
-			hub.SendCommand("", "notification-failure", 10*time.Second, true)
+			reportNotificationFailure()
 		}
-		if petWindow != nil {
-			nativeui.StartPetPointer(petInputContext, petWindow, func(x, y float64) bool {
-				return dshworkapp.PetPointerHit(petSettingsService, x, y)
-			})
+		requestNotificationAuthorization(notificationRouter.Preferences().Enabled)
+		if petWindow != nil && !previewPetPointer {
+			nativeui.StartPetPointer(petInputContext, petWindow, petPointerHit)
 		}
 		dshworkapp.StartupPetService(petSettingsService)
-		if !maintenance.InstallerInProgress() {
+		if !previewPetPointer && !maintenance.InstallerInProgress() {
 			host.Start()
 			updates.Start()
 		}
@@ -1401,6 +1659,10 @@ func runDaemon(identity string, resources Resources) {
 	if stopPetMenuRefresh != nil {
 		stopPetMenuRefresh()
 	}
+}
+
+func computerRuntimeRoot(cache string) string {
+	return filepath.Join(cache, "automation", "computer-sessions")
 }
 
 func executableExists(path string) bool {
@@ -1455,15 +1717,6 @@ func loadNativeLocale(value *atomic.Value) dshworksettings.Locale {
 		return dshworksettings.DefaultLocale
 	}
 	return locale
-}
-
-type managerCommandRunner struct {
-	executor dshadapter.CommandExecutor
-}
-
-func (r managerCommandRunner) Run(ctx context.Context, executable string, args []string, env map[string]string, dir string) (dshmanager.CommandResult, error) {
-	result, err := r.executor.Run(ctx, executable, args, env, dir)
-	return dshmanager.CommandResult{Stdout: result.Stdout, Stderr: result.Stderr}, err
 }
 
 func workspaceURL(manager managerSnapshotReader, section string) string {
