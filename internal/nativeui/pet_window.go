@@ -40,7 +40,7 @@ func PetWindowOptions() application.WebviewWindowOptions {
 		DisableResize:    true,
 		BackgroundType:   application.BackgroundTypeTransparent,
 		BackgroundColour: application.NewRGBA(0, 0, 0, 0),
-		URL:              "/?surface=pet",
+		URL:              "/pet.html",
 		InitialPosition:  application.WindowXY,
 		X:                0,
 		Y:                0,

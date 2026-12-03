@@ -37,6 +37,7 @@
   --nav-active-bar: 0;
 
   --group-bg: #12202e;
+  --tab-active-bg: var(--group-bg);
   --group-border: 1px solid #d4af37;
   --group-foot-bg: rgb(212 175 55 / 6%);
   --row-divider: 1px solid rgb(212 175 55 / 22%);

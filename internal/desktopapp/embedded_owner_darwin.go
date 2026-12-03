@@ -19,22 +19,52 @@ import (
 )
 
 var macPublication = struct {
-	sync.Once
-	value macowner.Publication
-	err   error
+	mu     sync.Mutex
+	loaded bool
+	value  macowner.Publication
+	err    error
 }{}
 
+func invalidateMacPublication() {
+	macPublication.mu.Lock()
+	macPublication.loaded = false
+	macPublication.value = macowner.Publication{}
+	macPublication.err = nil
+	macPublication.mu.Unlock()
+}
+
 func ownedMacPublication() (macowner.Publication, error) {
-	macPublication.Do(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		var previewManifest string
-		if embeddedDevelopmentRoot() != "" {
-			previewManifest = os.Getenv("DSH_WORK_CEF_MAC_PUBLICATION")
+	macPublication.mu.Lock()
+	if macPublication.loaded {
+		val, err := macPublication.value, macPublication.err
+		macPublication.mu.Unlock()
+		return val, err
+	}
+	macPublication.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	var previewManifest string
+	if embeddedDevelopmentRoot() != "" {
+		previewManifest = os.Getenv("DSH_WORK_CEF_MAC_PUBLICATION")
+	}
+	val, err := macowner.OpenHostPublication(ctx, previewManifest)
+	if errors.Is(err, os.ErrNotExist) {
+		if cacheRoot := embeddedCacheRoot(); cacheRoot != "" {
+			val, err = macowner.OpenManagedPublication(ctx, cacheRoot)
 		}
-		macPublication.value, macPublication.err = macowner.OpenHostPublication(ctx, previewManifest)
-	})
-	return macPublication.value, macPublication.err
+	}
+
+	macPublication.mu.Lock()
+	if !macPublication.loaded {
+		macPublication.value = val
+		macPublication.err = err
+		macPublication.loaded = true
+	} else {
+		val, err = macPublication.value, macPublication.err
+	}
+	macPublication.mu.Unlock()
+	return val, err
 }
 func inspectDarwinPublication() distribution.Result {
 	publication, err := ownedMacPublication()
@@ -95,7 +125,10 @@ type macComputerSupervisor struct {
 	publication func() (macowner.Publication, error)
 }
 
-func computerRuntimeSupervisor(_ supervisor.Adapter, cache string) supervisor.Adapter {
+func computerRuntimeSupervisor(base supervisor.Adapter, cache string) supervisor.Adapter {
+	if embeddedDevelopmentRoot() == "" && !embeddedRuntimeReady() {
+		return base
+	}
 	return &macComputerSupervisor{cache: cache, publication: ownedMacPublication}
 }
 

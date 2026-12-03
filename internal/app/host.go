@@ -2381,11 +2381,12 @@ func (r *generationRun) launchPlan() supervisor.LaunchPlan {
 
 // HostService is the intentionally narrow Wails binding surface.
 type HostService struct {
-	ConfirmQuit        func(proceed func())
-	host               *Host
-	localeProvider     func() settings.Locale
-	appearanceProvider func() settings.Appearance
-	openSettings       func(string)
+	ConfirmQuit          func(proceed func())
+	host                 *Host
+	localeProvider       func() settings.Locale
+	appearanceProvider   func() settings.Appearance
+	capabilitiesProvider func(context.Context) lifecycle.Capabilities
+	openSettings         func(string)
 }
 
 // StartupOutput is the redacted DSH process output retained by the supervisor
@@ -2427,6 +2428,23 @@ func SetHostAppearanceProvider(service *HostService, provider func() settings.Ap
 	if service != nil {
 		service.appearanceProvider = provider
 	}
+}
+
+// SetHostCapabilitiesProvider supplies the runtime-detected host capability
+// matrix to trusted startup and workspace surfaces.
+func SetHostCapabilitiesProvider(service *HostService, provider func(context.Context) lifecycle.Capabilities) {
+	if service != nil {
+		service.capabilitiesProvider = provider
+	}
+}
+
+// GetCapabilities reports the runtime-detected desktop capabilities of the
+// running host to trusted startup and workspace windows.
+func (s *HostService) GetCapabilities(ctx context.Context) lifecycle.Capabilities {
+	if s == nil || s.capabilitiesProvider == nil || !(s.authorized(ctx) || isTrustedWindow(ctx, "workspace") || isTrustedWindow(ctx, "startup")) {
+		return lifecycle.Capabilities{}
+	}
+	return s.capabilitiesProvider(ctx)
 }
 
 // GetAppearance returns dsh-work's own theme and light/dark mode for the

@@ -14,9 +14,19 @@ import (
 )
 
 const (
-	Directory = "embedded-cef"
-	Manifest  = "publication.json"
+	Directory            = "embedded-cef"
+	Manifest             = "publication.json"
+	ManagedComponentsDir = "components"
+	ManagedPointerFile   = "current.json"
 )
+
+// ManagedPointer records the active managed CEF component revision under
+// <CacheRoot>/components/embedded-cef/current.json.
+type ManagedPointer struct {
+	Revision       string `json:"revision"`
+	Directory      string `json:"directory"`
+	ManifestSHA256 string `json:"manifestSha256"`
+}
 
 //go:embed cef-lock.json
 var cefLockJSON []byte
@@ -78,7 +88,103 @@ type Result struct {
 // running executable. An environment override is never a release locator.
 func Inspect(applicationExe, applicationVersion, architecture, expectedManifestSHA256 string) Result {
 	root := filepath.Join(filepath.Dir(applicationExe), Directory)
-	data, err := os.ReadFile(filepath.Join(root, Manifest))
+	return inspectDirectory(root, applicationVersion, architecture, expectedManifestSHA256)
+}
+
+// ResolveManagedPointer validates <CacheRoot>/components/embedded-cef/current.json
+// and returns the canonical target directory and pointer metadata. Path traversal
+// and symlinks are rejected.
+func ResolveManagedPointer(cacheRoot string) (string, ManagedPointer, error) {
+	var pointer ManagedPointer
+	if strings.TrimSpace(cacheRoot) == "" {
+		return "", pointer, os.ErrNotExist
+	}
+	base := filepath.Join(cacheRoot, ManagedComponentsDir, Directory)
+	pointerPath := filepath.Join(base, ManagedPointerFile)
+	info, err := os.Lstat(pointerPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", pointer, os.ErrNotExist
+	}
+	if err != nil {
+		return "", pointer, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return "", pointer, errors.New("CEF_MANAGED_POINTER_LINK_REJECTED")
+	}
+	if info.Size() > 65536 {
+		return "", pointer, errors.New("CEF_MANAGED_POINTER_TOO_LARGE")
+	}
+	data, err := os.ReadFile(pointerPath)
+	if err != nil {
+		return "", pointer, err
+	}
+	if err := json.Unmarshal(data, &pointer); err != nil {
+		return "", pointer, err
+	}
+	if strings.TrimSpace(pointer.Revision) == "" || len(pointer.ManifestSHA256) != 64 {
+		return "", pointer, errors.New("CEF_MANAGED_POINTER_INVALID")
+	}
+	dir := filepath.FromSlash(pointer.Directory)
+	if pointer.Directory == "" || strings.Contains(pointer.Directory, "\\") || strings.Contains(pointer.Directory, ":") ||
+		filepath.IsAbs(dir) || filepath.VolumeName(dir) != "" || !filepath.IsLocal(dir) ||
+		filepath.Clean(dir) != dir || dir == "." || dir == ".." || strings.HasPrefix(dir, ".."+string(filepath.Separator)) {
+		return "", pointer, fmt.Errorf("CEF_MANAGED_POINTER_INVALID_DIRECTORY: %q", pointer.Directory)
+	}
+	if baseInfo, err := os.Lstat(base); err != nil || baseInfo.Mode()&os.ModeSymlink != 0 || !baseInfo.IsDir() {
+		return "", pointer, errors.New("CEF_MANAGED_BASE_REJECTED")
+	}
+	current := base
+	for _, part := range strings.Split(pointer.Directory, "/") {
+		current = filepath.Join(current, part)
+		segInfo, err := os.Lstat(current)
+		if err != nil {
+			return "", pointer, err
+		}
+		if segInfo.Mode()&os.ModeSymlink != 0 || !segInfo.IsDir() {
+			return "", pointer, errors.New("CEF_MANAGED_DIRECTORY_LINK_REJECTED")
+		}
+	}
+	canonicalBase, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		return "", pointer, err
+	}
+	canonicalTarget, err := filepath.EvalSymlinks(current)
+	if err != nil {
+		return "", pointer, err
+	}
+	rel, err := filepath.Rel(canonicalBase, canonicalTarget)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", pointer, errors.New("CEF_MANAGED_DIRECTORY_ESCAPED")
+	}
+	return canonicalTarget, pointer, nil
+}
+
+// InspectManaged verifies a managed CEF component installed under
+// <CacheRoot>/components/embedded-cef/current.json.
+func InspectManaged(cacheRoot, applicationVersion, architecture string) Result {
+	dir, pointer, err := ResolveManagedPointer(cacheRoot)
+	if errors.Is(err, os.ErrNotExist) {
+		return Result{State: Missing, Reason: err}
+	}
+	if err != nil {
+		return Result{State: Corrupt, Reason: err}
+	}
+	return inspectDirectory(dir, applicationVersion, architecture, pointer.ManifestSHA256)
+}
+
+func inspectDirectory(root, applicationVersion, architecture, expectedManifestSHA256 string) Result {
+	manifestPath := filepath.Join(root, Manifest)
+	manifestInfo, statErr := os.Lstat(manifestPath)
+	if errors.Is(statErr, os.ErrNotExist) {
+		return Result{State: Missing, Reason: statErr}
+	}
+	if statErr != nil || manifestInfo.Mode()&os.ModeSymlink != 0 || !manifestInfo.Mode().IsRegular() {
+		if statErr == nil {
+			statErr = errors.New("CEF_PUBLICATION_LINK_REJECTED")
+		}
+		return Result{State: Corrupt, Reason: statErr}
+	}
+	data, err := os.ReadFile(manifestPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return Result{State: Missing, Reason: err}
 	}

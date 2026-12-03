@@ -6,6 +6,30 @@
 import * as workspacecontext$0 from "../workspacecontext/models.js";
 
 /**
+ * Capabilities describes the runtime-detected desktop feature matrix of the
+ * running host. UI surfaces consume this to gate unavailable actions and guide
+ * users without hardcoding platform checks.
+ */
+export interface Capabilities {
+    "runtimeInstall": CapabilityStatus;
+    "embeddedBrowser": CapabilityStatus;
+    "externalBrowser": CapabilityStatus;
+    "computerControl": CapabilityStatus;
+    "notifications": CapabilityStatus;
+    "pet": CapabilityStatus;
+}
+
+/**
+ * CapabilityStatus reports whether a host capability is available and, when
+ * unavailable, provides an internal reason code plus plain-language remediation.
+ */
+export interface CapabilityStatus {
+    "available": boolean;
+    "reason"?: string;
+    "remediation"?: string;
+}
+
+/**
  * ErrorCode is the stable dsh-work error vocabulary. Dependency-specific detail
  * stays at the Adapter boundary and is never used as a UI control protocol.
  */

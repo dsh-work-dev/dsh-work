@@ -83,7 +83,7 @@ func (p *browserPermissionWindow) update(state automation.Snapshot) {
 			return
 		}
 		if p.window == nil {
-			p.window = p.app.Window.NewWithOptions(application.WebviewWindowOptions{Name: "browser-permission", Title: "DSH Work", URL: "/?surface=browser-permission", Width: 540, Height: 410, DisableResize: true, AlwaysOnTop: true, Hidden: true})
+			p.window = p.app.Window.NewWithOptions(application.WebviewWindowOptions{Name: "browser-permission", Title: "DSH Work", URL: "/permission.html", Width: 540, Height: 410, DisableResize: true, AlwaysOnTop: true, Hidden: true})
 			p.window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 				p.renderedID = ""
 				p.shown = false

@@ -4,29 +4,25 @@ import type {EnvironmentAction} from "./overview-controller";
 import {runtimePreparationText, acquisitionPreparation, formatRuntimeBytes} from "./acquisition-view";
 import {Events} from "@wailsio/runtime";
 
-import {HostService, ManagerService, SettingsService, ShellService, StorageService} from "../bindings/github.com/local/dsh-work/internal/desktopclient";
+import {HostService, ManagerService, ShellService, StorageService} from "../bindings/github.com/local/dsh-work/internal/desktopclient";
 import {buildBuiltinComponentViews} from "./builtin-components";
-import {copyReport, latestProblem} from "./diagnostics";
 import type {OperationStatus} from "../bindings/github.com/local/dsh-work/internal/acquisition/models";
 import {NodeSelectionKind, type AppProfileMigrationAnalysis, type AppProfileMigrationSource, type DataDirectoryInfo, type LoaderEntry, type LoaderLayer, type PluginInfo, type PluginResult, type ProfileInfo, type ProfileRef, type RunContext, type RuntimeInfo, type Snapshot} from "../bindings/github.com/local/dsh-work/internal/dshmanager";
 import {createSettingSwitch} from "./ui/setting-switch";
-import {beginControlUpdate} from "./ui/pending-control";
 import {mountOperationLog} from "./operation-log";
 import {mountStorage} from "./storage";
 import {mountRecovery} from "./recovery";
-import {mountNotifications, mountSettings} from "./settings";
 import type {Snapshot as AutomationSnapshot} from "../bindings/github.com/local/dsh-work/internal/automation";
 import {mountAutomation} from "./automation";
 import {mountPets} from "./pets";
-import {mountDiagnostics} from "./diagnostics-panel";
 import {mountSplashSettings} from "./splash/settings";
+import {mountSettings2} from "./features/settings/mountSettings2";
+import type {SettingsSectionId} from "./features/settings/registry";
 import {buildOverviewModel, sameRunContext, type OverviewLane} from "./overview";
 import {subscribeLocale, t} from "./i18n";
 import {icon} from "./ui/icons";
 import type {RuntimePreparation} from "./lifecycle";
 import type {Status as HostLifecycleStatus} from "../bindings/github.com/local/dsh-work/internal/lifecycle/models";
-import {UpdateAction, UpdateInstallMode, UpdatePhase, type UpdateSnapshot} from "../bindings/github.com/local/dsh-work/internal/daemon/models";
-import {UpdateChannel} from "../bindings/github.com/local/dsh-work/internal/settings";
 
 export type ManagerProfileRef = ProfileRef;
 export type ManagerRunContext = RunContext;
@@ -136,14 +132,12 @@ export function runtimePreparationProgressPercent(preparation: Pick<RuntimePrepa
   return preparation.state === "installed" ? 100 : undefined;
 }
 
-type ManagerSection = "environment" | "profiles" | "plugins" | "runtimes" | "data-directories" | "diagnostics" | "settings" | "notifications" | "browser" | "computer" | "pets" | "splash" | "about";
-
-type DesktopUpdateState = UpdateSnapshot;
+type ManagerSection = "environment" | SettingsSectionId;
 
 function sectionName(value: string | null): ManagerSection {
   if (value === "backups") return "profiles";
   if (value === "overview") return "settings";
-  if (value === "environment" || value === "profiles" || value === "plugins" || value === "runtimes" || value === "data-directories" || value === "diagnostics" || value === "settings" || value === "notifications" || value === "browser" || value === "computer" || value === "pets" || value === "splash" || value === "about") {
+  if (value === "environment" || value === "profiles" || value === "plugins" || value === "runtimes" || value === "data-directories" || value === "diagnostics" || value === "settings" || value === "notifications" || value === "themes" || value === "permissions" || value === "privacy" || value === "browser" || value === "computer" || value === "pets" || value === "splash" || value === "about") {
     return value;
   }
   return "settings";
@@ -189,6 +183,21 @@ function stateTag(label: string): HTMLSpanElement {
 }
 
 export function mountManager() {
+  const initialSectionQuery = sectionName(new URLSearchParams(window.location.search).get("section"));
+  const settings2 = mountSettings2({
+    initialSection: initialSectionQuery === "environment" ? "settings" : initialSectionQuery,
+    onSelect: (section) => {
+      if (section === "profiles" && profileView === "detail") {
+        profileView = "list";
+        renderProfiles();
+      }
+      showSection(section);
+    },
+    onClose: () => {
+      /* #manager-close click listener in shell.ts closes the settings panel */
+    },
+    onRestartHost: () => HostService.Restart(),
+  });
   const runtime = document.getElementById("manager-runtime") as HTMLSelectElement;
   const node = document.getElementById("manager-node") as HTMLSelectElement;
   const dataDirectory = document.getElementById("manager-data-directory") as HTMLSelectElement;
@@ -215,15 +224,6 @@ export function mountManager() {
     document.getElementById("manager-node-cancel") as HTMLButtonElement
   ];
   const managerTitle = document.getElementById("manager-title") as HTMLHeadingElement;
-  const aboutUpdateBadge = document.getElementById("about-update-badge") as HTMLElement;
-  const aboutUpdateStatus = document.getElementById("about-update-status") as HTMLParagraphElement;
-  const aboutUpdateTarget = document.getElementById("about-update-target") as HTMLElement;
-  const aboutUpdateProgress = document.getElementById("about-update-progress") as HTMLProgressElement;
-  const aboutUpdateProgressMeta = document.getElementById("about-update-progress-meta") as HTMLParagraphElement;
-  const aboutUpdateAction = document.getElementById("about-update-action") as HTMLButtonElement;
-  const aboutUpdateLastChecked = document.getElementById("about-update-last-checked") as HTMLSpanElement;
-  const aboutUpdateChannel = document.getElementById("about-update-channel") as HTMLSelectElement;
-  const aboutUpdateChannelDetail = document.getElementById("about-update-channel-detail") as HTMLParagraphElement;
   const currentRuntime = document.getElementById("manager-current-runtime") as HTMLElement;
   const currentDataDirectory = document.getElementById("manager-current-data-directory") as HTMLElement;
   const currentProfile = document.getElementById("manager-current-profile") as HTMLElement;
@@ -314,9 +314,7 @@ export function mountManager() {
   const switchFailureDetail = document.getElementById("manager-switch-failure-detail") as HTMLParagraphElement;
   const switchRetry = document.getElementById("manager-switch-retry") as HTMLButtonElement;
   const switchRestore = document.getElementById("manager-switch-restore") as HTMLButtonElement;
-  const sectionPicker = document.getElementById("manager-section-select") as HTMLSelectElement;
-  sectionPicker.addEventListener("change", () => showSection(sectionName(sectionPicker.value)));
-  const navItems = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-manager-section]"));
+  const sectionPicker = document.getElementById("manager-section-select") as HTMLSelectElement | null;
   const panels = Array.from(document.querySelectorAll<HTMLElement>("[data-manager-panel]"));
   const query = new URLSearchParams(window.location.search);
   const initialDataDirectory = query.get("data-directory")?.trim();
@@ -325,12 +323,6 @@ export function mountManager() {
   let currentSection = sectionName(query.get("section"));
   let snapshot: ManagerSnapshot | undefined;
   let hostStatus: HostLifecycleStatus | undefined;
-  let updateState: DesktopUpdateState = {phase: UpdatePhase.UpdateUnconfigured, currentVersion: __APP_VERSION__, installMode: UpdateInstallMode.UpdateInstallNone};
-  // The channel the running updater follows, kept for the render before the first
-  // update snapshot and for putting the selector back when a switch is refused.
-  let selectedUpdateChannel: string = UpdateChannel.UpdateChannelStable;
-  let updateChannelSwitchInFlight = false;
-  let updateChannelFailed = false;
   let pluginObservation: {profile: string; plugins?: PluginInfo[]; layers?: LoaderLayer[]} | undefined;
   let pluginObservationGeneration = 0;
   let pluginObservationInFlight: string | undefined;
@@ -357,14 +349,17 @@ export function mountManager() {
   const sectionCopy: Record<ManagerSection, {title: string}> = {
     environment: {title: "manager.currentEnvironment"},
     settings: {title: "manager.general"},
+    themes: {title: "manager.themes"},
+    permissions: {title: "manager.permissions"},
+    privacy: {title: "manager.privacy"},
     profiles: {title: "manager.profiles"},
     plugins: {title: "manager.plugins"},
     runtimes: {title: "manager.runtimes"},
     "data-directories": {title: "manager.dataDirectories"},
     diagnostics: {title: "manager.diagnostics"},
     notifications: {title: "manager.notifications"},
- browser: {title: "manager.browser"},
- computer: {title: "manager.computer"},
+    browser: {title: "manager.browser"},
+    computer: {title: "manager.computer"},
     pets: {title: "manager.pets"},
     splash: {title: "manager.splash"},
     about: {title: "manager.about"}
@@ -425,17 +420,9 @@ export function mountManager() {
   const pluginsFeedback = feedbackFor("plugins");
   const runtimesFeedback = feedbackFor("runtimes", document.getElementById("manager-dsh-group")!, document.getElementById("manager-runtimes")!);
   const nodeFeedback = feedbackFor("runtimes", document.getElementById("manager-node-group")!);
-  const settings = mountSettings(settingsFeedback);
   mountStorage();
-  const notifications = mountNotifications(feedbackFor("notifications"));
   const pets = mountPets();
  const automation = mountAutomation(state=>{automationSnapshot=state;renderBuiltinComponents();});
-  const diagnosticsPanel = mountDiagnostics({
-    feedback: feedbackFor("diagnostics"),
-    open: section => showSection(section),
-    restart: () => HostService.Restart(),
-    checkUpdates: () => { showSection("about"); void performUpdateAction(); },
-  });
   const splashSettings = mountSplashSettings();
 
   const sectionPositions = new Map<ManagerSection, number>();
@@ -486,22 +473,14 @@ export function mountManager() {
     const changed = next !== currentSection;
     if (changed) sectionPositions.set(currentSection, contentScroller.scrollTop);
     currentSection = next;
-    if (next === "diagnostics") void diagnosticsPanel.refresh();
+    if (next === "diagnostics") void settings2.refreshDiagnostics();
     const sharedState = document.querySelector<HTMLElement>(".manager-load-state");
     if (sharedState) sharedState.style.display = ["environment", "profiles", "plugins", "runtimes"].includes(next) ? "" : "none";
     managerTitle.textContent = t(sectionCopy[next].title);
-    sectionPicker.value = next;
+    settings2.setActiveSection(next);
+    if (sectionPicker) sectionPicker.value = next;
     for (const panel of panels) {
       panel.hidden = panel.dataset.managerPanel !== next;
-    }
-    for (const item of navItems) {
-      const selected = item.dataset.managerSection === next;
-      item.classList.toggle("is-active", selected);
-      if (selected) {
-        item.setAttribute("aria-current", "page");
-      } else {
-        item.removeAttribute("aria-current");
-      }
     }
     if (changed) {
       contentScroller.scrollTop = sectionPositions.get(next) ?? 0;
@@ -510,135 +489,6 @@ export function mountManager() {
       if (previous?.isConnected && previous.getClientRects().length && !(previous as HTMLButtonElement).disabled) previous.focus({preventScroll: true});
     }
   }
-
-  function updateActionForState(): UpdateAction | undefined {
-    switch (updateState.phase) {
-      case UpdatePhase.UpdateAvailable: return UpdateAction.UpdateActionDownload;
-      case UpdatePhase.UpdateReady: return UpdateAction.UpdateActionInstall;
-      case UpdatePhase.UpdateIdle:
-      case UpdatePhase.UpdateUpToDate:
-      case UpdatePhase.UpdateError: return UpdateAction.UpdateActionCheck;
-      default: return undefined;
-    }
-  }
-
-  function updateMessage(state: DesktopUpdateState): string {
-    const target = state.targetVersion || "";
-    switch (state.phase) {
-      case UpdatePhase.UpdateChecking: return t("about.update.checking");
-      case UpdatePhase.UpdateUpToDate: return t("about.update.upToDate");
-      case UpdatePhase.UpdateAvailable: return t("about.update.available", {version: target});
-      case UpdatePhase.UpdateDownloading: return t("about.update.downloading", {version: target});
-      case UpdatePhase.UpdateVerifying: return t("about.update.verifying", {version: target});
-      case UpdatePhase.UpdateReady: return state.errorCode === "shutdown"
-        ? t("about.update.shutdownDeferred") : t("about.update.ready", {version: target});
-      case UpdatePhase.UpdateInstalling: return t("about.update.installing");
-      case UpdatePhase.UpdateError:
-        if (state.errorCode === "check") return t("about.update.errorCheck");
-        if (state.errorCode === "download") return t("about.update.errorDownload");
-        if (state.errorCode === "verify") return t("about.update.errorVerify");
-        if (state.errorCode === "install") return t("about.update.errorInstall");
-        return t("about.update.error");
-      case UpdatePhase.UpdateUnconfigured: return t("about.update.unconfigured");
-      default: return t("about.update.check");
-    }
-  }
-
-  function updateChannelLabel(channel: string): string {
-    switch (channel) {
-      case UpdateChannel.UpdateChannelBeta: return t("about.update.channelBeta");
-      case UpdateChannel.UpdateChannelNightly: return t("about.update.channelNightly");
-      case UpdateChannel.UpdateChannelStable: return t("about.update.channelStable");
-      default: return channel;
-    }
-  }
-
-  function renderUpdate() {
-    const state = updateState;
-    const action = updateActionForState();
-    const target = state.targetVersion || "";
-    aboutUpdateStatus.textContent = updateMessage(state);
-    aboutUpdateTarget.textContent = target ? `v${target}` : "";
-    selectedUpdateChannel = state.selectedChannel || selectedUpdateChannel;
-    aboutUpdateChannel.value = selectedUpdateChannel;
-    aboutUpdateChannel.disabled = updateChannelSwitchInFlight
-      || state.phase === UpdatePhase.UpdateUnconfigured
-      || state.phase === UpdatePhase.UpdateInstalling;
-    const installedVersion = state.currentVersion || __APP_VERSION__;
-    aboutUpdateChannelDetail.textContent = updateChannelFailed
-      ? t("about.update.channelError")
-      : state.buildChannel
-        ? t("about.update.channelDetail", {version: installedVersion, channel: updateChannelLabel(state.buildChannel)})
-        : t("about.update.channelInstalled", {version: installedVersion});
-    aboutUpdateBadge.hidden = state.phase !== UpdatePhase.UpdateReady;
-    aboutUpdateProgress.hidden = state.phase !== UpdatePhase.UpdateDownloading && state.phase !== UpdatePhase.UpdateVerifying;
-    aboutUpdateProgressMeta.hidden = aboutUpdateProgress.hidden;
-    if (!aboutUpdateProgress.hidden) {
-      const received = Math.max(0, state.receivedBytes ?? 0);
-      const total = Math.max(0, state.totalBytes ?? 0);
-      if (total > 0) {
-        aboutUpdateProgress.value = Math.min(100, Math.round(received / total * 100));
-        aboutUpdateProgressMeta.textContent = `${formatRuntimeBytes(received)} / ${formatRuntimeBytes(total)}`;
-      } else {
-        aboutUpdateProgress.removeAttribute("value");
-        aboutUpdateProgressMeta.textContent = formatRuntimeBytes(received);
-      }
-    }
-    if (state.lastCheckedAt) {
-      const checked = new Date(state.lastCheckedAt);
-      aboutUpdateLastChecked.textContent = Number.isNaN(checked.valueOf()) ? "" : t("about.update.lastChecked", {time: checked.toLocaleString()});
-    } else {
-      aboutUpdateLastChecked.textContent = "";
-    }
-    aboutUpdateAction.textContent = state.phase === UpdatePhase.UpdateReady && state.installMode === UpdateInstallMode.UpdateInstallInstaller
-      ? t("about.update.openInstaller")
-        : action === UpdateAction.UpdateActionDownload ? t("about.update.download")
-        : action === UpdateAction.UpdateActionInstall ? t("about.update.install")
-          : state.phase === UpdatePhase.UpdateError ? t("about.update.retry") : t("about.update.check");
-    aboutUpdateAction.disabled = action === undefined || state.phase === UpdatePhase.UpdateUnconfigured || state.phase === UpdatePhase.UpdateChecking || state.phase === UpdatePhase.UpdateDownloading || state.phase === UpdatePhase.UpdateVerifying || state.phase === UpdatePhase.UpdateInstalling;
-  }
-
-  async function performUpdateAction() {
-    const action = updateActionForState();
-    if (!action || aboutUpdateAction.disabled) return;
-    aboutUpdateAction.disabled = true;
-    try {
-      updateState = await HostService.UpdateAction(action) as unknown as DesktopUpdateState;
-      renderUpdate();
-    } catch (error) {
-      console.error("Could not start application update", error);
-      aboutUpdateStatus.textContent = t("about.update.error");
-      aboutUpdateAction.disabled = false;
-    }
-  }
-
-  async function switchUpdateChannel(next: string) {
-    if (updateChannelSwitchInFlight || next === selectedUpdateChannel) return;
-    const previous = selectedUpdateChannel;
-    const finishUpdate = beginControlUpdate(aboutUpdateChannel);
-    updateChannelSwitchInFlight = true;
-    updateChannelFailed = false;
-    renderUpdate();
-    try {
-      const values = await SettingsService.SetUpdateChannel(next);
-      selectedUpdateChannel = values.updateChannel;
-      updateState = await HostService.GetUpdateState() as unknown as DesktopUpdateState;
-    } catch (error) {
-      console.error("Could not change the update channel", error);
-      selectedUpdateChannel = previous;
-      updateChannelFailed = true;
-      try {
-        updateState = await HostService.GetUpdateState() as unknown as DesktopUpdateState;
-      } catch (snapshotError) {
-        console.error("Could not read application update state", snapshotError);
-      }
-    } finally {
-      updateChannelSwitchInFlight = false;
-      finishUpdate();
-      renderUpdate();
-    }
-  }
-  aboutUpdateChannel.addEventListener("change", () => void switchUpdateChannel(aboutUpdateChannel.value));
 
   const environmentEditor = document.getElementById("environment-editor")!;
   const environmentApply = document.getElementById("environment-apply") as HTMLButtonElement;
@@ -715,16 +565,6 @@ export function mountManager() {
   loadState.append(loadMessage, loadRetry);
   document.querySelector(".page-head")!.after(loadState);
   loadRetry.addEventListener("click", () => void refresh());
-  document.getElementById("about-version")!.textContent = `DSH Work ${__APP_VERSION__}`;
-  aboutUpdateAction.addEventListener("click", () => void performUpdateAction());
-  document.getElementById("about-copy")!.addEventListener("click", () => void (async () => {
-    const result = document.getElementById("about-result")!;
-    try {
-      await copyReport(await latestProblem());
-      transientStatus(result, t("logs.copied"));
-    } catch { result.textContent = t("logs.copyFailed"); }
-  })());
-  renderUpdate();
 
   function sameProfileRef(left: ManagerProfileRef | undefined, right: ManagerProfileRef | undefined): boolean {
     return !!left && !!right && left.dataDirectoryId === right.dataDirectoryId && left.name === right.name;
@@ -1796,11 +1636,6 @@ export function mountManager() {
     try {
       [snapshot, hostStatus] = await Promise.all([getSnapshot(), getHostStatus()]);
       syncPluginCheckUpdatesDisabled();
-      try {
-        updateState = await HostService.GetUpdateState() as unknown as DesktopUpdateState;
-      } catch (error) {
-        console.error("Could not read application update state", error);
-      }
       applyPluginObservation();
       loadState.hidden = true;
       setContextControlsDisabled(mutationBlocked());
@@ -1809,7 +1644,6 @@ export function mountManager() {
       renderOverview();
       renderProfiles();
       renderRuntimes();
-      renderUpdate();
       showSection(currentSection);
       observePluginsIfNeeded();
     } catch (error) {
@@ -1824,16 +1658,15 @@ export function mountManager() {
       console.error("Could not read DSH manager snapshot", error);
     }
     loadRetry.disabled = false;
-    await Promise.all([settings.refresh(), notifications.refresh(), pets.refresh(), automation.refresh()]);
+    await Promise.all([
+      settings2.refreshGeneral(),
+      settings2.refreshNotifications(),
+      settings2.refreshAbout(),
+      pets.refresh(),
+      automation.refresh(),
+    ]);
   }
 
-  for (const item of navItems) {
-    item.addEventListener("click", () => {
-      const section = sectionName(item.dataset.managerSection ?? null);
-      if (section === "profiles" && profileView === "detail") { profileView = "list"; renderProfiles(); }
-      showSection(section);
-    });
-  }
   Events.On("settings-section", event => {
     if (typeof event.data !== "string") return;
     if (event.data === "overview") { window.dispatchEvent(new Event("dsh-work:overview-open")); return; }
@@ -1845,12 +1678,6 @@ export function mountManager() {
   Events.On("builtin-components", event => renderBuiltinComponents(event.data));
   void ShellService.GetBuiltinComponents().then(renderBuiltinComponents).catch(() => renderBuiltinComponents(undefined));
   Events.On("lifecycle", () => void refresh());
-  Events.On("update-state", (event) => {
-    if (event.data && typeof event.data === "object") {
-      updateState = event.data as DesktopUpdateState;
-      renderUpdate();
-    }
-  });
   const operationLogs = {
     node: mountOperationLog(nodePreparationPanel),
     dsh: mountOperationLog(dshPreparationPanel),
@@ -1905,7 +1732,6 @@ export function mountManager() {
     renderOverview();
     renderProfiles();
     renderRuntimes();
-    renderUpdate();
     renderBuiltinComponents();
     pets.renderLocale();
     splashSettings.renderLocale();

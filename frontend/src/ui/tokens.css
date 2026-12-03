@@ -59,6 +59,9 @@
   --popup-bg: var(--group-bg);
   --popup-radius: var(--radius-group);
   --popup-shadow: var(--dialog-shadow), 0 8px 24px rgb(0 0 0 / 14%);
+  --tab-active-bg: var(--canvas);
+  --shell-close-hover-bg: #c42b1c;
+  --shell-close-hover-fg: #ffffff;
   /* backdrop-filter behind translucent surfaces (glass) */
   --surface-blur: none;
   --group-foot-bg: var(--wash);

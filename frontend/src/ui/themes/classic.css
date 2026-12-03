@@ -45,6 +45,8 @@
   --nav-active-bar: 0;
 
   --group-bg: #c0c0c0;
+  --dialog-bg: #c0c0c0;
+  --tab-active-bg: var(--button-bg);
   --group-border: 0;
   --group-shadow: var(--bevel-out);
   --group-foot-bg: #c0c0c0;
@@ -105,6 +107,9 @@
 
 /* desktop and page title */
 :root[data-theme-id="classic"] :is(.page-head h1, .startup-panel-head h1) { color: #ffffff; text-shadow: 1px 1px 0 #000000; }
+:root[data-theme-id="classic"] :is(.page > :is(.section-desc, .note, .result, .manager-load-state), .section > :is(.section-desc, .note, .result), .permission-brand, .dashboard-head h1, .dashboard-head time, .dashboard-group-label h2) { color: #ffffff; }
+:root[data-theme-id="classic"] .theme-card { background: #c0c0c0; box-shadow: var(--bevel-out); }
+:root[data-theme-id="classic"] .computer-control-shell { border: 0; background: #c0c0c0; box-shadow: var(--bevel-out); }
 :root[data-theme-id="classic"] .shell-nav { box-shadow: var(--bevel-out); }
 
 /* bevelled controls */

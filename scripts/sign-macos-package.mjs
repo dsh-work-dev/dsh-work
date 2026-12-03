@@ -1,5 +1,5 @@
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync, readdirSync, readlinkSync, rmdirSync} from 'node:fs';
+import {existsSync, mkdtempSync, readdirSync, readlinkSync, rmdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
@@ -38,22 +38,24 @@ function sign(run, identity, path, {executable = false, entitlements} = {}) {
 export function signMacApplication(run, app, {identity}, jitEntitlements) {
   const contents = join(app, 'Contents');
   const browser = join(contents, 'Frameworks', 'DSHWorkBrowser.app');
-  const cefFrameworks = join(browser, 'Contents', 'Frameworks');
-  const framework = join(cefFrameworks, 'Chromium Embedded Framework.framework');
-  const libraries = join(framework, 'Versions', 'A', 'Libraries');
-  for (const item of readdirSync(libraries, {withFileTypes: true})) {
-    if (item.isFile() && item.name.endsWith('.dylib')) sign(run, identity, join(libraries, item.name));
+  if (existsSync(browser)) {
+    const cefFrameworks = join(browser, 'Contents', 'Frameworks');
+    const framework = join(cefFrameworks, 'Chromium Embedded Framework.framework');
+    const libraries = join(framework, 'Versions', 'A', 'Libraries');
+    for (const item of readdirSync(libraries, {withFileTypes: true})) {
+      if (item.isFile() && item.name.endsWith('.dylib')) sign(run, identity, join(libraries, item.name));
+    }
+    sign(run, identity, framework);
+    for (const item of readdirSync(cefFrameworks, {withFileTypes: true})) {
+      if (!item.isDirectory() || !item.name.endsWith('.app')) continue;
+      const usesJIT = item.name.endsWith(' (Renderer).app') || item.name.endsWith(' (GPU).app');
+      sign(run, identity, join(cefFrameworks, item.name), {
+        executable: true, entitlements: usesJIT ? jitEntitlements : undefined,
+      });
+    }
+    sign(run, identity, join(browser, 'Contents', 'MacOS', 'dsh-cef-owner'), {executable: true});
+    sign(run, identity, browser, {executable: true});
   }
-  sign(run, identity, framework);
-  for (const item of readdirSync(cefFrameworks, {withFileTypes: true})) {
-    if (!item.isDirectory() || !item.name.endsWith('.app')) continue;
-    const usesJIT = item.name.endsWith(' (Renderer).app') || item.name.endsWith(' (GPU).app');
-    sign(run, identity, join(cefFrameworks, item.name), {
-      executable: true, entitlements: usesJIT ? jitEntitlements : undefined,
-    });
-  }
-  sign(run, identity, join(browser, 'Contents', 'MacOS', 'dsh-cef-owner'), {executable: true});
-  sign(run, identity, browser, {executable: true});
   for (const addon of ['workeripc-mac.node', 'dsh-preview-sandbox.node']) {
     sign(run, identity, join(contents, 'MacOS', addon));
   }

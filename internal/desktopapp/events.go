@@ -26,6 +26,7 @@ type AnswerApprovalCommand struct {
 
 func init() {
 	application.RegisterEvent[automation.Snapshot]("automation")
+	application.RegisterEvent[lifecycle.Capabilities]("capabilities")
 	application.RegisterEvent[lifecycle.Status]("lifecycle")
 	application.RegisterEvent[string]("worker-url")
 	application.RegisterEvent[string]("settings-section")

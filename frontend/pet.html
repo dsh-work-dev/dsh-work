@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN" data-surface="pet" data-theme-id="dsh" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DSH Work Pet</title>
+    <link rel="stylesheet" href="/src/ui/app.css" />
+  </head>
+  <body>
+    <main id="pet-surface" class="pet-surface" aria-label="Desktop pet">
+      <section id="pet-activity" class="pet-activity" aria-label="Conversation activity" hidden>
+        <button id="pet-activity-primary" class="pet-activity-primary" type="button">
+          <strong id="pet-activity-title"></strong>
+          <span id="pet-activity-status" role="status" aria-live="polite"></span>
+        </button>
+        <p id="pet-activity-error" role="alert" hidden></p>
+      </section>
+      <div class="pet-sprite-stage">
+        <p id="pet-playback-error" role="alert" data-i18n="pets.playbackError" hidden>Pet animation unavailable</p>
+        <canvas id="pet-overlay-image" aria-hidden="true"></canvas>
+        <button id="pet-touch" type="button" aria-label="Pet" data-i18n-aria-label="pets.touch" class="pet-touch"></button>
+      </div>
+      <div class="pet-drag-handle" data-i18n-aria-label="pets.dragHandle" aria-label="Move desktop pet">
+        <span aria-hidden="true">⠿</span>
+      </div>
+    </main>
+    <script type="module" src="/src/entries/pet.ts"></script>
+  </body>
+</html>

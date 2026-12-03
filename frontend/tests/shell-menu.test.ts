@@ -18,8 +18,8 @@ test("menus follow the 文件／视图／设置／帮助 layout", () => {
   assert.deepEqual(menus.map(menu => menu.id), ["file", "view", "settings", "help"]);
   assert.deepEqual(menus.map(keysOf), [
     ["session.new", "session.search", "workspace.add", "-", "terminal.new", "browser.new", "-", "refresh", "restart", "-", "closeWindow", "quit"],
-    ["settings.overview", "-", "sidebar.left.toggle", "sidebar.right.toggle", "-", "zoomIn", "zoomOut", "zoomReset", "fullscreen", "-", "showPet"],
-    ["settings.settings", "settings.notifications", "settings.browser", "settings.computer", "settings.pets", "settings.splash", "-", "settings.runtimes", "settings.profiles", "settings.plugins", "-", "settings.data-directories", "settings.diagnostics", "-", "settings.open"],
+    ["settings.overview", "-", "sidebar.left.toggle", "sidebar.right.toggle", "-", "zoomIn", "zoomOut", "zoomReset", "fullscreen", "-", "appearance.system", "appearance.light", "appearance.dark", "-", "showPet"],
+    ["settings.settings", "-", "settings.open"],
     ["docs", "shortcuts.open", "-", "feedbackDesktop", "feedbackDsh", "-", "logs", "copyDiagnostics", "devtools", "-", "update", "about"],
   ]);
 });
@@ -97,6 +97,16 @@ test("window items show the keys the shell handles", () => {
   assert.equal(formatKeys(item(menus, "zoomOut").keys), "Ctrl+-");
   assert.equal(formatKeys(item(menus, "zoomReset").keys), "Ctrl+0");
   assert.equal(formatKeys(item(menus, "fullscreen").keys), "F11");
+  assert.equal(formatKeys(item(menus, "settings.settings").keys), "Ctrl+,");
+
+  const macMenus = buildMenus(state({platform: "darwin", window: {fullscreen: false, zoom: 1.2}, appearanceMode: "dark"}), t);
+  assert.equal(formatKeys(item(macMenus, "zoomIn").keys), "⌘=");
+  assert.equal(formatKeys(item(macMenus, "zoomOut").keys), "⌘-");
+  assert.equal(formatKeys(item(macMenus, "zoomReset").keys), "⌘0");
+  assert.equal(formatKeys(item(macMenus, "fullscreen").keys), "⌃⌘F");
+  assert.equal(formatKeys(item(macMenus, "settings.settings").keys), "⌘,");
+  assert.equal(item(macMenus, "appearance.dark").checked, true);
+  assert.equal(item(macMenus, "appearance.light").checked, false);
 });
 
 test("window keys map to window actions", () => {

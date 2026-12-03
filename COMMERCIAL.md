@@ -1,66 +1,31 @@
-# Licensing exceptions and reservation of rights
+English | [简体中文](docs/zh-CN/COMMERCIAL.md) | [日本語](docs/ja-JP/COMMERCIAL.md)
 
-DSH Work's full functionality is available under AGPL-3.0-only, subject to
-the separately licensed components identified in the repository. Commercial
-use is permitted under the applicable licenses.
+# Licensing Exceptions and Reservation of Rights
 
-The relevant copyright holders may, at their discretion, grant separate
-written permission for uses requiring an exception to the AGPL, including
-proprietary integration or redistribution. They have no obligation to offer,
-negotiate or grant an exception. This is not a paid feature tier or a requirement
-to purchase permission for commercial use that already complies with the AGPL.
+All DSH Work functionality is available under `AGPL-3.0-only`, subject to separately licensed components identified in the repository. Commercial use is permitted under the applicable licenses.
 
-## Request an exception
+The relevant copyright holders may, at their discretion, grant separate written permission for uses that require an exception to `AGPL-3.0-only`, such as proprietary integration or redistribution. They have no obligation to offer, negotiate, or grant an exception. This is not a paid feature tier and does not require buying permission for commercial use that already complies with `AGPL-3.0-only`.
 
-Open a licensing inquiry in the project's
-[GitHub issue tracker](https://github.com/dsh-work-dev/dsh-work/issues).
-Describe the intended integration or distribution and the versions involved.
-Ask for a private contact channel before sharing confidential information.
-The maintainer will identify the relevant copyright holder before any proposed
-agreement is considered. The inquiry itself grants no exception.
+## Requesting an exception
 
-An exception takes effect only under an express written agreement executed
-by the relevant copyright holders or their authorized representatives. Silence,
-receipt of an inquiry, discussions and continued public access to the source
-do not grant an exception. No price, support commitment, warranty or exclusivity
-is established here.
+Open a licensing inquiry in the [GitHub issue tracker](https://github.com/dsh-work-dev/dsh-work/issues). State the intended integration or distribution and the versions involved. Request a private channel before sharing confidential details.
 
-## Coverage
+An exception takes effect only through an express written agreement signed by the relevant copyright holders or their authorized representatives. Silence, receipt of an inquiry, discussions, or public source access do not grant an exception. This document creates no pricing, support commitment, warranty, or exclusivity.
 
-A separate agreement covers only the code and rights expressly identified
-in it. Third-party dependencies, separately licensed files, the DSH runtime
-and external plugins retain their own terms. Their obligations are not waived
-by obtaining a separate DSH Work licensing exception.
+## Scope of a separate agreement
 
-Product names and logos identify their respective owners. Any right to use
-them as branding must be addressed separately from code licensing.
+A separate written agreement covers only the code and rights it expressly names. Third-party dependencies, separately licensed components (including the Apache-2.0 `browser-extension/`), the DSH runtime, and external plugins remain under their own licenses.
+
+Product names and logos belong to their respective owners. Branding rights are separate from code licensing.
 
 ## Copyright and legal remedies
 
-Copyright in original project contributions belongs to their respective
-copyright holders. Existing copyright and attribution notices identify the
-relevant contributors; project maintenance alone does not transfer ownership.
+Copyright in original contributions belongs to their respective copyright holders. Existing copyright and attribution notices identify contributors; project maintenance alone does not transfer ownership.
 
-All rights not granted by the applicable licenses or an express written
-agreement are reserved. This reservation does not restrict or revoke rights
-granted by the AGPL or any separately applicable license. LICENSE remains
-unmodified; this document adds no further restriction to the AGPL grant.
+All rights not granted by the applicable licenses or an express written agreement are reserved. This notice adds no restriction to `LICENSE`, which remains the unmodified AGPLv3 text.
 
-Unauthorized copying or distribution, or failure to satisfy applicable license
-conditions, may result in action by the relevant rights holders. They reserve
-the right to seek compliance, cessation of infringing activity, appropriate
-platform remedies and judicial relief, including injunctions, damages and
-recoverable costs where available under applicable law. No automatic penalty
-or predetermined damages are created by this notice. AGPL termination and
-reinstatement are governed by section 8 of LICENSE, including its cure provisions.
+Unauthorized copying, distribution, or license noncompliance may result in enforcement action by the relevant rights holders, including compliance demands, platform remedies, injunctions, damages, and recoverable costs under applicable law. This notice creates no fixed or automatic penalty. AGPL termination and reinstatement follow section 8 of `LICENSE`, including its cure provisions.
 
-Using AI to translate, rename, restructure or otherwise transform code does
-not itself create a license exception. Claims will be assessed against the
-protected material, applicable license and evidence. Lawful independent
-implementations and license-compliant forks retain their applicable rights.
+Using AI tools to translate, rename, restructure, or otherwise transform covered code does not create a license exception. Claims are assessed against the protected material, the applicable license, and evidence. Lawful independent implementations and license-compliant forks retain their rights.
 
-Names and logos may be subject to trademark or other applicable rights.
-No trademark license or endorsement is granted here.
-The product name is DSH Work. See the project's
-[name and brand-use policy](https://github.com/dsh-work-dev/dsh-work/blob/main/docs/branding.md)
-for attribution, visual assets and third-party distributions.
+No trademark license or endorsement is granted here. The product name is **DSH Work**; see [docs/branding.md](docs/branding.md) for brand and asset rules.

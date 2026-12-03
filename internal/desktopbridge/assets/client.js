@@ -283,25 +283,39 @@ typeof g == "function" && (globalThis.Worker = new Proxy(g, { construct(e, t, n)
 	return t[1]?.name === "dsh-file-upload" ? a(r, f, location.href) : r;
 } }));
 var _ = globalThis.WebSocket, v = class extends EventTarget {
-	static {
-		this.CONNECTING = 0;
-	}
-	static {
-		this.OPEN = 1;
-	}
-	static {
-		this.CLOSING = 2;
-	}
-	static {
-		this.CLOSED = 3;
-	}
-	constructor(t, n) {
-		super(), this.CONNECTING = 0, this.OPEN = 1, this.CLOSING = 2, this.CLOSED = 3, this.readyState = 0, this.binaryType = "blob", this.bufferedAmount = 0, this.extensions = "", this.protocol = "", this.onopen = null, this.onclose = null, this.onerror = null, this.onmessage = null, this.socket = e("worker-websocket"), this.queue = Promise.resolve(), this.parts = [], this.size = 0, this.kind = 2, this.url = new URL(t, location.href).href, this.socket.binaryType = "arraybuffer", this.socket.onopen = () => {
+	static CONNECTING = 0;
+	static OPEN = 1;
+	static CLOSING = 2;
+	static CLOSED = 3;
+	CONNECTING = 0;
+	OPEN = 1;
+	CLOSING = 2;
+	CLOSED = 3;
+	readyState = 0;
+	binaryType = "blob";
+	bufferedAmount = 0;
+	extensions = "";
+	protocol = "";
+	url;
+	onopen = null;
+	onclose = null;
+	onerror = null;
+	onmessage = null;
+	socket = e("worker-websocket");
+	queue = Promise.resolve();
+	ack;
+	rejectAck;
+	parts = [];
+	size = 0;
+	kind = 2;
+	closed;
+	constructor(e, t) {
+		super(), this.url = new URL(e, location.href).href, this.socket.binaryType = "arraybuffer", this.socket.onopen = () => {
 			let e = new URL(this.url);
 			this.socket.send(new TextEncoder().encode(JSON.stringify({
 				url: e.pathname + e.search,
 				generation: u,
-				protocols: typeof n == "string" ? [n] : n ?? []
+				protocols: typeof t == "string" ? [t] : t ?? []
 			})));
 		}, this.socket.onmessage = (e) => {
 			let t = new Uint8Array(e.data);

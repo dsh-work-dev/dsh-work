@@ -5,12 +5,13 @@ import test from 'node:test';
 const SHELL = 'http://wails.localhost';
 
 // Load the DSH client plugin framed by a fake shell, with a fake shortcut catalog.
-async function framed(entries, {status = 'ready', fixed = [], handles = () => true, publicServices = true, sidebarCollapsed = false, servicesPresent = true, modals = [], controls = []} = {}) {
+async function framed(entries, {status = 'ready', fixed = [], handles = () => true, publicServices = true, sidebarCollapsed = false, servicesPresent = true, modals = [], controls = [], candidates = [], headerParts = [], primaryFill = 'rgb(17, 17, 17)'} = {}) {
   const source = await readFile(new URL('./client.js', import.meta.url), 'utf8');
   let definition;
   const listeners = {};
   const posted = [];
   const dispatched = [];
+  const fontEvents = [];
   const publicCalls = [];
   const observers = [];
   const appended = [];
@@ -29,7 +30,11 @@ async function framed(entries, {status = 'ready', fixed = [], handles = () => tr
   globalThis.requestAnimationFrame = fn => setTimeout(fn, 0);
   globalThis.cancelAnimationFrame = id => clearTimeout(id);
   globalThis.CSS = {supports: (property, value) => property === 'color' ? /^(#[0-9a-f]{3,8}|rgba?\(.*\))$/i.test(value) : !/url\(/.test(value)};
-  globalThis.getComputedStyle = element => element.computed ?? {getPropertyValue: () => ''};
+  globalThis.getComputedStyle = element => {
+    if (element.style?.cssText?.includes('--dsw-alias-button-primary-fill')) return {backgroundColor: primaryFill};
+    if (element.style?.cssText?.includes('--dsw-alias-button-info-fill')) return {backgroundColor: 'rgba(0, 0, 0, 0)'};
+    return element.computed ?? {getPropertyValue: () => ''};
+  };
   globalThis.KeyboardEvent = class { constructor(type, init) { Object.assign(this, init, {type}); } };
   globalThis.window = {
     parent,
@@ -42,15 +47,29 @@ async function framed(entries, {status = 'ready', fixed = [], handles = () => tr
   globalThis.document = {
     visibilityState: 'visible',
     hasFocus: () => true,
+    fonts: {dispatchEvent: event => { fontEvents.push(event.type); return true; }},
     head: {append: element => { appended.push(element); }},
-    createElement: tag => ({tagName: tag, dataset: {}, remove() { appended.splice(appended.indexOf(this), 1); }}),
-    body: {attributes: {}, setAttribute(name, value) { this.attributes[name] = value; }, removeAttribute(name) { delete this.attributes[name]; }, dispatchEvent: event => {
-      dispatched.push(event);
-      if (handles(event)) event.defaultPrevented = true;
-      return !event.defaultPrevented;
-    }},
+    createElement: tag => ({tagName: tag, dataset: {}, style: {}, isConnected: false, remove() { appended.splice(appended.indexOf(this), 1); }}),
+    createComment: text => ({nodeType: 8, data: text, remove() { this.removed = true; }}),
+    body: {
+      attributes: {},
+      append(element) { element.isConnected = true; },
+      hasAttribute(name) { return name in this.attributes; },
+      setAttribute(name, value) { this.attributes[name] = value; },
+      removeAttribute(name) { delete this.attributes[name]; },
+      dispatchEvent: event => {
+        dispatched.push(event);
+        if (handles(event)) event.defaultPrevented = true;
+        return !event.defaultPrevented;
+      },
+    },
     documentElement: {},
-    querySelectorAll: selector => selector === '[data-dsh-work-control]' ? controls : modals,
+    querySelectorAll: selector => {
+      if (selector === '[data-dsh-work-control]') return controls;
+      if (selector === '[data-plugin-header-part]') return headerParts;
+      if (selector.includes(':not([data-dsh-work-control])')) return candidates.filter(el => !('data-dsh-work-control' in (el.attributes ?? {})));
+      return modals;
+    },
     getElementById: id => id === 'root' ? root : null,
     querySelector: selector => root.querySelector(selector),
   };
@@ -96,7 +115,7 @@ async function framed(entries, {status = 'ready', fixed = [], handles = () => tr
   definition.factory(() => undefined).apply(ctx);
   await new Promise(resolve => setTimeout(resolve, 0));
   const emit = (type, event) => (listeners[type] ?? []).forEach(fn => fn(event));
-  return {posted, dispatched, publicCalls, emit, parent, theme, themeListeners, slotEntries, appended, update(next) { snapshot = next; notify(); }};
+  return {posted, dispatched, fontEvents, publicCalls, emit, parent, theme, themeListeners, slotEntries, appended, update(next) { snapshot = next; notify(); }};
 }
 const entry = (id, binding, keys = [], extra = {}) => ({id, label: id, keys, binding, conflicts: [], issue: null, ...extra});
 const messages = (posted, type) => posted.filter(p => p.message.type === type).map(p => p.message);
@@ -344,4 +363,128 @@ test('styles DSH switches by structure with the measured dsh-work switch', async
   assert.ok(css.includes('[role="switch"][aria-checked="true"]:has(> :only-child):not(:has(> :only-child > *))'));
   assert.ok(css.includes('[data-dsh-work-control="button"]'));
   assert.ok(!/class[$*^]?=/.test(css), 'no CSS-module class selectors');
+});
+
+function fakeButton({text = '', computed, rect = {left: 0, top: 0, right: 80, bottom: 32, width: 80, height: 32}, parentElement = null} = {}) {
+  return {
+    tagName: 'BUTTON',
+    textContent: text,
+    attributes: {},
+    parentElement,
+    previousElementSibling: null,
+    nextElementSibling: null,
+    computed: {
+      borderTopStyle: 'solid', borderTopWidth: '1px', borderTopColor: 'rgb(17, 17, 17)',
+      borderTopLeftRadius: '8px', borderTopRightRadius: '8px', borderBottomLeftRadius: '8px', borderBottomRightRadius: '8px',
+      backgroundColor: 'rgba(0, 0, 0, 0)',
+      ...computed,
+    },
+    closest: () => null,
+    matches: () => false,
+    getClientRects: () => [rect],
+    getBoundingClientRect: () => rect,
+    setAttribute(name, value) { this.attributes[name] = value; },
+    removeAttribute(name) { delete this.attributes[name]; },
+  };
+}
+
+test('classifies joined primary and secondary split buttons with flat inner corners and divider', async () => {
+  const flexParent = {computed: {display: 'inline-flex', flexDirection: 'row', gap: '0px'}};
+  const primaryStart = fakeButton({
+    text: 'Add plugin',
+    parentElement: flexParent,
+    rect: {left: 0, top: 0, right: 90, bottom: 32, width: 90, height: 32},
+    computed: {backgroundColor: 'rgb(17, 17, 17)', borderTopRightRadius: '0px', borderBottomRightRadius: '0px'},
+  });
+  const primaryEnd = fakeButton({
+    text: '',
+    parentElement: flexParent,
+    rect: {left: 90, top: 0, right: 120, bottom: 32, width: 30, height: 32},
+    computed: {backgroundColor: 'rgb(17, 17, 17)', borderTopLeftRadius: '0px', borderBottomLeftRadius: '0px'},
+  });
+  primaryStart.nextElementSibling = primaryEnd;
+  primaryEnd.previousElementSibling = primaryStart;
+
+  const secParent = {computed: {display: 'inline-flex', flexDirection: 'row', gap: '0px'}};
+  const secStart = fakeButton({
+    text: 'Left',
+    parentElement: secParent,
+    rect: {left: 0, top: 40, right: 60, bottom: 72, width: 60, height: 32},
+    computed: {backgroundColor: 'rgb(240, 240, 240)', borderTopRightRadius: '0px', borderBottomRightRadius: '0px'},
+  });
+  const secMid = fakeButton({
+    text: 'Center',
+    parentElement: secParent,
+    rect: {left: 60, top: 40, right: 120, bottom: 72, width: 60, height: 32},
+    computed: {backgroundColor: 'rgb(240, 240, 240)', borderTopLeftRadius: '0px', borderTopRightRadius: '0px', borderBottomLeftRadius: '0px', borderBottomRightRadius: '0px'},
+  });
+  const secEnd = fakeButton({
+    text: '',
+    parentElement: secParent,
+    rect: {left: 120, top: 40, right: 150, bottom: 72, width: 30, height: 32},
+    computed: {backgroundColor: 'rgb(240, 240, 240)', borderTopLeftRadius: '0px', borderBottomLeftRadius: '0px'},
+  });
+  secStart.nextElementSibling = secMid;
+  secMid.previousElementSibling = secStart;
+  secMid.nextElementSibling = secEnd;
+  secEnd.previousElementSibling = secMid;
+
+  // Split buttons mounted while a 0px-radius theme is active still detect start/end from flex adjacency.
+  const sharpParent = {computed: {display: 'inline-flex', flexDirection: 'row', gap: '0px'}};
+  const sharpStart = fakeButton({
+    text: 'Install',
+    parentElement: sharpParent,
+    rect: {left: 0, top: 80, right: 80, bottom: 112, width: 80, height: 32},
+    computed: {backgroundColor: 'rgb(17, 17, 17)', borderTopLeftRadius: '0px', borderTopRightRadius: '0px', borderBottomLeftRadius: '0px', borderBottomRightRadius: '0px'},
+  });
+  const sharpEnd = fakeButton({
+    text: '',
+    parentElement: sharpParent,
+    rect: {left: 80, top: 80, right: 110, bottom: 112, width: 30, height: 32},
+    computed: {backgroundColor: 'rgb(17, 17, 17)', borderTopLeftRadius: '0px', borderTopRightRadius: '0px', borderBottomLeftRadius: '0px', borderBottomRightRadius: '0px'},
+  });
+  sharpStart.nextElementSibling = sharpEnd;
+  sharpEnd.previousElementSibling = sharpStart;
+
+  const candidates = [primaryStart, primaryEnd, secStart, secMid, secEnd, sharpStart, sharpEnd];
+  const shell = await framed([], {candidates, controls: candidates});
+  shell.emit('message', {...appearance('light', {'--dsh-work-raised': 'none'}), source: shell.parent});
+  await new Promise(resolve => setTimeout(resolve, 10));
+
+  assert.deepEqual(primaryStart.attributes, {'data-dsh-work-control': 'primary', 'data-dsh-work-join': 'start'});
+  assert.deepEqual(primaryEnd.attributes, {'data-dsh-work-control': 'primary', 'data-dsh-work-join': 'end'});
+  assert.deepEqual(secStart.attributes, {'data-dsh-work-control': 'button', 'data-dsh-work-join': 'start'});
+  assert.deepEqual(secMid.attributes, {'data-dsh-work-control': 'button', 'data-dsh-work-join': 'middle'});
+  assert.deepEqual(secEnd.attributes, {'data-dsh-work-control': 'button', 'data-dsh-work-join': 'end'});
+  assert.deepEqual(sharpStart.attributes, {'data-dsh-work-control': 'primary', 'data-dsh-work-join': 'start'});
+  assert.deepEqual(sharpEnd.attributes, {'data-dsh-work-control': 'primary', 'data-dsh-work-join': 'end'});
+
+  const css = shell.appended[0].textContent;
+  assert.ok(css.includes('[data-dsh-work-control][data-dsh-work-join="start"]'));
+  assert.ok(css.includes('[data-dsh-work-control][data-dsh-work-join="end"]'));
+  assert.ok(css.includes('[data-dsh-work-control][data-dsh-work-join="middle"]'));
+  assert.ok(css.includes('color-mix(in srgb, currentColor 24%, transparent)'));
+  assert.ok(css.includes('textarea[data-dsh-work-control="field"]'));
+
+  // Switching back to empty tokens clears both control and join attributes.
+  shell.emit('message', {...appearance('light', {}), source: shell.parent});
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(candidates.every(el => !('data-dsh-work-control' in el.attributes) && !('data-dsh-work-join' in el.attributes)));
+});
+
+test('triggers sticky header re-measurement when applying a theme', async () => {
+  const nudged = [];
+  const header = {
+    appendChild(node) { nudged.push(node); return node; },
+  };
+  const headerPart = {closest: selector => selector === 'header' ? header : null};
+  const shell = await framed([], {headerParts: [headerPart]});
+
+  shell.emit('message', {...appearance('light', {'--dsh-work-raised': 'none', '--dsw-font-family': 'HarmonyOS Sans, sans-serif'}), source: shell.parent});
+  await new Promise(resolve => setTimeout(resolve, 10));
+
+  assert.deepEqual(shell.fontEvents, ['loadingdone']);
+  assert.equal(nudged.length, 1);
+  assert.equal(nudged[0].nodeType, 8);
+  assert.equal(nudged[0].removed, true);
 });

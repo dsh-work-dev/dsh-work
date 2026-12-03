@@ -4,12 +4,17 @@ package macowner
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/local/dsh-work/internal/embeddedbrowser/distribution"
 )
 
 const installedManifest = "dsh-cef-publication.json"
@@ -104,4 +109,50 @@ func OpenHostPublication(ctx context.Context, previewManifest string) (Publicati
 		return OpenPublication(ctx, previewManifest)
 	}
 	return publication, err
+}
+
+// OpenManagedPublication opens a managed macOS CEF component referenced by
+// <CacheRoot>/components/embedded-cef/current.json, verifying the pointer's
+// manifest SHA-256, component path confinement, and strict code signature.
+func OpenManagedPublication(ctx context.Context, cacheRoot string) (Publication, error) {
+	var publication Publication
+	dir, pointer, err := distribution.ResolveManagedPointer(cacheRoot)
+	if err != nil {
+		return publication, err
+	}
+	manifest := filepath.Join(dir, distribution.Manifest)
+	info, err := os.Lstat(manifest)
+	if err != nil {
+		return publication, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Size() > 65536 {
+		return publication, errors.New("managed CEF publication manifest rejected")
+	}
+	data, err := os.ReadFile(manifest)
+	if err != nil {
+		return publication, err
+	}
+	digest := sha256.Sum256(data)
+	if !strings.EqualFold(hex.EncodeToString(digest[:]), pointer.ManifestSHA256) {
+		return publication, errors.New("managed CEF publication manifest digest mismatch")
+	}
+	if err := json.Unmarshal(data, &publication); err != nil {
+		return publication, err
+	}
+	paths := []*string{&publication.App, &publication.Executable, &publication.Owner}
+	for i := range publication.Helpers {
+		paths = append(paths, &publication.Helpers[i])
+	}
+	for _, path := range paths {
+		if !filepath.IsLocal(*path) || filepath.Clean(*path) != *path {
+			return publication, errors.New("managed CEF component path rejected")
+		}
+		joined := filepath.Join(dir, *path)
+		resolved, err := filepath.EvalSymlinks(joined)
+		if err != nil || resolved != joined {
+			return publication, errors.New("managed CEF component path rejected")
+		}
+		*path = resolved
+	}
+	return verifyPublication(ctx, publication)
 }

@@ -9,10 +9,11 @@ html[data-shell][data-shell-framed] #host-surface:not([hidden]) { position: fixe
   flex: none; display: flex; align-items: center; height: 40px;
   user-select: none;
 }
+html[data-platform="darwin"]:not([data-shell-fullscreen]) .shell-bar { padding-left: 78px; }
 /* Native non-client regions (composition hosting): Windows hit-tests the caption and
    caption buttons, giving native drag, double-click maximise and Snap layouts. */
-.shell-brand { padding: 0 12px; font-size: var(--fs-control); font-weight: 600; --wails-non-client-region: caption; align-self: stretch; display: flex; align-items: center; }
-.shell-drag { flex: 1; align-self: stretch; --wails-non-client-region: caption; }
+.shell-brand { padding: 0 12px; font-size: var(--fs-control); font-weight: 600; --wails-non-client-region: caption; --wails-draggable: drag; align-self: stretch; display: flex; align-items: center; }
+.shell-drag { flex: 1; align-self: stretch; --wails-non-client-region: caption; --wails-draggable: drag; }
 .shell-controls button:nth-child(1) { --wails-non-client-region: minimize; }
 .shell-controls button:nth-child(2) { --wails-non-client-region: maximize; }
 .shell-controls button:nth-child(3) { --wails-non-client-region: close; }
@@ -25,7 +26,7 @@ html[data-shell][data-shell-framed] #host-surface:not([hidden]) { position: fixe
 }
 .shell-controls button svg { width: 15px; height: 15px; stroke-width: 1.5; }
 .shell-controls button:hover { background: var(--bar-hover); }
-.shell-controls .shell-close:hover { background: #c42b1c; color: #fff; }
+.shell-controls .shell-close:hover { background: var(--shell-close-hover-bg); color: var(--shell-close-hover-fg); }
 .shell-frame { flex: 1; min-height: 0; width: 100%; border: 0; display: block; }
 html[data-shell-framed][data-browser-underlay],
 html[data-shell-framed][data-browser-underlay] body,
@@ -58,7 +59,7 @@ html[data-shell]:not([data-shell-framed]) body { background: var(--canvas); }
 }
 .shell-modal-mask[hidden] { display: none; }
 .shell-brand img { width: 18px; height: 18px; display: block; }
-.shell-menubar { display: flex; align-self: stretch; align-items: center; gap: 2px; padding-right: 8px; }
+.shell-menubar { display: flex; align-self: stretch; align-items: center; gap: 2px; padding-right: 8px; --wails-draggable: no-drag; }
 .shell-menu-button {
   height: 28px; padding: 0 10px; border: 0; border-radius: var(--radius-control); background: transparent; color: inherit;
   font: inherit; font-size: var(--fs-control); font-weight: var(--nav-weight); cursor: default; position: relative;
@@ -67,11 +68,11 @@ html[data-shell]:not([data-shell-framed]) body { background: var(--canvas); }
 .shell-menu-button[aria-expanded="true"] { background: var(--bar-active); color: var(--bar-active-fg); }
 .shell-menu-button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .shell-menu-badge::after {
-  content: ""; position: absolute; top: 5px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent, #2f6feb);
+  content: ""; position: absolute; top: 5px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
 }
 /* Menus and the status line are small dialogs: they take the theme's dialog frame. */
 .shell-menu {
-  position: fixed; z-index: 20; min-width: 180px; padding: 4px; border-radius: var(--popup-radius, var(--radius-group));
+  position: fixed; z-index: 20; min-width: 180px; max-height: calc(100vh - 52px); overflow-y: auto; padding: 4px; border-radius: var(--popup-radius, var(--radius-group));
   background: var(--popup-bg, var(--group-bg)); color: var(--text); border: var(--dialog-border); box-shadow: var(--popup-shadow, var(--dialog-shadow), 0 8px 24px rgb(0 0 0 / 14%));
   backdrop-filter: blur(24px);
   font-family: var(--font-body); font-size: var(--fs-control);

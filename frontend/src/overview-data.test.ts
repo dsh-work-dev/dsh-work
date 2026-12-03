@@ -145,3 +145,29 @@ test("agent processes carry a readable role", () => {
   }));
   assert.equal(data.computer?.processes?.[0].role, "DSH");
 });
+
+test("unavailable host capabilities surface plain remediation without exposing raw reason codes", () => {
+  const data = buildDashboardData(sources({
+    capabilities: {
+      runtimeInstall: {available: true},
+      embeddedBrowser: {available: false, reason: "CEF_NOT_INSTALLED", remediation: "Install the embedded browser component in Settings."},
+      externalBrowser: {available: false, reason: "EXT_UNSUPPORTED", remediation: "Connect a supported desktop browser."},
+      computerControl: {available: false, reason: "PLATFORM_UNSUPPORTED", remediation: "Computer control is not available on this architecture."},
+      notifications: {available: false, reason: "UNPACKAGED_BUNDLE"},
+      pet: {available: false, reason: "PET_DISABLED_PLATFORM", remediation: "Desktop pets are unavailable on this platform."},
+    },
+  }));
+  const caps = Object.fromEntries((data.host?.capabilities ?? []).map((c) => [c.id, c]));
+  assert.equal(caps.browser.state, "disabled");
+  assert.equal(caps.browser.detail, "Connect a supported desktop browser.");
+  assert.equal(caps.computer.state, "disabled");
+  assert.equal(caps.computer.detail, "Computer control is not available on this architecture.");
+  assert.equal(caps.pet.state, "disabled");
+  assert.equal(caps.pet.detail, "Desktop pets are unavailable on this platform.");
+  assert.equal(caps.notification.state, "disabled");
+  assert.ok(caps.notification.detail && !caps.notification.detail.includes("UNPACKAGED_BUNDLE"));
+  for (const cap of Object.values(caps)) {
+    assert.ok(!(cap.detail ?? "").includes("PLATFORM_UNSUPPORTED"));
+    assert.ok(!(cap.detail ?? "").includes("CEF_NOT_INSTALLED"));
+  }
+});

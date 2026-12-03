@@ -52,9 +52,11 @@ tasks:
       - node scripts/verify-node.mjs {{if ne OS "windows"}}--desktop-toolchain{{end}}
 
   docs:check:
-    summary: Check public-content and Git hygiene contracts
+    summary: Check public-content, trilingual docs parity, links, and Git hygiene contracts
     cmds:
       - node scripts/check-public-content.mjs
+      - node scripts/check-docs.mjs
+      - red check --json
 
   dev:check:
     summary: Check the Wails development server contract
@@ -149,6 +151,17 @@ tasks:
       - frontend:build
     cmds:
       - go build -trimpath -buildvcs=false {{if .DSH_WORK_EMBEDDED_CHECKPOINT}}-tags=e67presenter{{end}} -o "{{.BIN_DIR}}/{{.APP_NAME}}{{exeExt}}" .
+      - cmd: '{{if eq .DEV "true"}}node scripts/wrap-macos-dev-app.mjs{{end}}'
+        platforms: [darwin]
+      - '{{if eq .DEV "true"}}node scripts/stop-dev-daemon.mjs{{end}}'
+
+  build:macos:dev-app:
+    summary: Wrap bin/dsh-work into an ad-hoc signed macOS dev .app bundle
+    platforms: [darwin]
+    deps:
+      - build
+    cmds:
+      - node scripts/wrap-macos-dev-app.mjs
 
   build:smoke:
     summary: Build the real Windows DSH smoke harness
@@ -184,7 +197,7 @@ tasks:
       - version:sync
       - frontend:build
     cmds:
-      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch "{{.ARCH | default "amd64"}}"
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch "{{.ARCH | default "amd64"}}" -Edition "{{.EDITION | default "full"}}"
 
   package:windows:
     summary: Build a per-user Windows NSIS installer containing the GUI and CLI
@@ -192,7 +205,7 @@ tasks:
     deps:
       - build:windows
     cmds:
-      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-windows.ps1 -Arch "{{.ARCH | default "amd64"}}"
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-windows.ps1 -Arch "{{.ARCH | default "amd64"}}" -Edition "{{.EDITION | default "full"}}"
 
   package:darwin:
     summary: Build an Apple silicon app and disk image with optional Developer ID signing and notarization
@@ -205,7 +218,17 @@ tasks:
       DSH_WORK_MAC_CEF_SDK: "{{.DSH_WORK_MAC_CEF_SDK}}"
       DSH_WORK_MAC_PACKAGE_OUTPUT: "{{.BIN_DIR}}/macos"
     cmds:
-      - node scripts/package-macos.mjs --cef-root "$DSH_WORK_MAC_CEF_SDK" --output-dir "$DSH_WORK_MAC_PACKAGE_OUTPUT"
+      - node scripts/package-macos.mjs --edition "{{.EDITION | default "full"}}" --cef-root "$DSH_WORK_MAC_CEF_SDK" --output-dir "$DSH_WORK_MAC_PACKAGE_OUTPUT"
+
+  package:darwin:lite:
+    summary: Build an Apple silicon Lite app and disk image without bundled CEF
+    platforms: [darwin]
+    deps:
+      - frontend:build
+    env:
+      DSH_WORK_MAC_PACKAGE_OUTPUT: "{{.BIN_DIR}}/macos"
+    cmds:
+      - node scripts/package-macos.mjs --edition lite --output-dir "$DSH_WORK_MAC_PACKAGE_OUTPUT"
 
   worker:assets:
     run: once
@@ -227,11 +250,15 @@ tasks:
   run:
     summary: Run the already-built dsh-work application
     cmds:
-      - "{{.BIN_DIR}}/{{.APP_NAME}}{{exeExt}}"
+      - cmd: 'if [ -x "{{.BIN_DIR}}/DSH Work Dev.app/Contents/MacOS/{{.APP_NAME}}" ]; then exec "{{.BIN_DIR}}/DSH Work Dev.app/Contents/MacOS/{{.APP_NAME}}"; else exec "{{.BIN_DIR}}/{{.APP_NAME}}"; fi'
+        platforms: [darwin]
+      - cmd: "{{.BIN_DIR}}/{{.APP_NAME}}{{exeExt}}"
+        platforms: [windows, linux]
 
   dev:
     summary: Run the Wails development loop
     cmds:
+      - node scripts/stop-dev-daemon.mjs
       - wails3 dev -config ./build/config.yml
 
   setup:dsh:

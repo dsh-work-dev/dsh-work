@@ -34,7 +34,7 @@
   --backdrop: rgb(11 11 11 / 35%);
   --accent-strong: #1f64b8;
 
-  --accent: #2a78d6;
+  --accent: #246dc7;
   --on-accent: #ffffff;
   --outline: rgb(11 11 11 / 20%);
   --failed: #d03b3b;
@@ -52,6 +52,7 @@
   --row-title-weight: 400;
 
   --group-bg: transparent;
+  --popup-bg: var(--canvas);
   --group-border: 0;
   --group-shadow: none;
   --group-foot-bg: transparent;
@@ -146,10 +147,11 @@
 }
 
 /* every select is chromeless and sized to its value, so the chevron follows the text, as in Claude */
-:root[data-theme-id="claude"] select { flex: 0 1 auto; width: auto; field-sizing: content; }
+:root[data-theme-id="claude"] select:not(.nav-picker) { flex: 0 1 auto; width: auto; field-sizing: content; }
 /* unframed groups: rows keep a small inset for highlights while their text
    stays on the heading's edge, and must not clip edge-aligned focus rings */
-:root[data-theme-id="claude"] .group { overflow: visible; margin-inline: calc(var(--row-inset) * -1); }
+:root[data-theme-id="claude"] .page .group:not(.dashboard-tile) { overflow: visible; margin-inline: calc(var(--row-inset) * -1); }
+:root[data-theme-id="claude"] .dashboard-tile.group { background: var(--canvas); border: 1px solid var(--line); }
 :root[data-theme-id="claude"] :is(.group, .rows, .notice) > * + *:not(.sr-only + *) {
   background-image: linear-gradient(var(--divider), var(--divider));
   background-position: top center;

@@ -35,6 +35,7 @@
   --nav-active-bar: 0;
 
   --group-bg: rgb(19 11 36 / 92%);
+  --tab-active-bg: var(--button-hover-bg);
   --group-border: 1px solid rgb(0 240 255 / 35%);
   --group-shadow: 0 0 24px rgb(0 240 255 / 10%);
   --group-foot-bg: rgb(0 240 255 / 5%);

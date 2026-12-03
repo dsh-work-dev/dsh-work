@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN" data-surface="computer-pointer">
+  <head>
+    <meta charset="UTF-8" />
+    <title>DSH Work Agent Pointer</title>
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      .agent-pointer {
+        display: block;
+        filter: drop-shadow(0 0 3px #28c6ff);
+        animation: pointer-pulse 0.8s ease-in-out infinite alternate;
+      }
+      @keyframes pointer-pulse {
+        to { filter: drop-shadow(0 0 7px #28c6ff); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .agent-pointer { animation: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <script type="module" src="/src/entries/computer-pointer.ts"></script>
+  </body>
+</html>

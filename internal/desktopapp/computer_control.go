@@ -78,10 +78,10 @@ func (p *computerControlWindow) render(s automation.Snapshot, pending uint64) {
 		return
 	}
 	if p.control == nil {
-		p.control = p.app.Window.NewWithOptions(application.WebviewWindowOptions{Name: "computer-control", Title: "DSH Work computer controls", URL: "/?surface=computer-control", Width: 460, Height: 72, Frameless: true, AlwaysOnTop: true, Hidden: true, DisableResize: true, Windows: application.WindowsWindow{HiddenOnTaskbar: true, DisableFramelessWindowDecorations: true}})
+		p.control = p.app.Window.NewWithOptions(application.WebviewWindowOptions{Name: "computer-control", Title: "DSH Work computer controls", URL: "/computer-control.html", Width: 460, Height: 72, Frameless: true, AlwaysOnTop: true, Hidden: true, DisableResize: true, Windows: application.WindowsWindow{HiddenOnTaskbar: true, DisableFramelessWindowDecorations: true}})
 	}
 	if p.pointerEnabled && p.pointer == nil {
-		p.pointer = p.app.Window.NewWithOptions(application.WebviewWindowOptions{Name: "computer-pointer", Title: "DSH Work agent pointer", URL: "/?surface=computer-pointer", Width: 56, Height: 56, Frameless: true, AlwaysOnTop: true, Hidden: true, IgnoreMouseEvents: true, DisableResize: true, BackgroundType: application.BackgroundTypeTransparent, BackgroundColour: application.NewRGBA(0, 0, 0, 0), Windows: application.WindowsWindow{HiddenOnTaskbar: true, DisableFramelessWindowDecorations: true}})
+		p.pointer = p.app.Window.NewWithOptions(application.WebviewWindowOptions{Name: "computer-pointer", Title: "DSH Work agent pointer", URL: "/computer-pointer.html", Width: 56, Height: 56, Frameless: true, AlwaysOnTop: true, Hidden: true, IgnoreMouseEvents: true, DisableResize: true, BackgroundType: application.BackgroundTypeTransparent, BackgroundColour: application.NewRGBA(0, 0, 0, 0), Windows: application.WindowsWindow{HiddenOnTaskbar: true, DisableFramelessWindowDecorations: true}})
 	}
 	if pending != p.pending {
 		return

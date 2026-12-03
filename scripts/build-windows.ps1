@@ -18,6 +18,8 @@ param(
     # release is distributed unsigned.
     [string]$Publisher,
     [string]$CefSdkRoot,
+    [ValidateSet('full', 'lite')]
+    [string]$Edition = 'full',
     # Authenticode-sign the CEF runtime before publication, then the GUI and
     # CLI as -Publisher. The certificate is read
     # from the environment (scripts/windows-signing.ps1).
@@ -37,7 +39,7 @@ $appPath = Join-Path $root $AppOutput
 $cliPath = Join-Path $root $CliOutput
 $appDirectory = [IO.Path]::GetFullPath((Split-Path -Parent $appPath))
 $cliDirectory = [IO.Path]::GetFullPath((Split-Path -Parent $cliPath))
-if ($Arch -eq 'amd64' -and -not [string]::Equals($appDirectory, $cliDirectory, [StringComparison]::OrdinalIgnoreCase)) {
+if ($Arch -eq 'amd64' -and $Edition -eq 'full' -and -not [string]::Equals($appDirectory, $cliDirectory, [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Windows CEF build requires GUI and CLI outputs in one directory with their shared embedded-cef publication'
 }
 $release = Resolve-ReleaseVersion -ReleaseVersion $ReleaseVersion
@@ -83,7 +85,7 @@ try {
         $backupCreated = $true
     }
     $cefDigest = ''
-    if ($Arch -eq 'amd64') {
+    if ($Arch -eq 'amd64' -and $Edition -eq 'full') {
         & (Join-Path $PSScriptRoot 'build-windows-cef.ps1') -SdkRoot $CefSdkRoot
         if ($LASTEXITCODE -ne 0) { throw 'Native CEF broker build failed' }
         $cefRoot = Join-Path $root 'bin/windows-cef-build/Release'
@@ -137,7 +139,7 @@ try {
     if ($Sign) {
         Invoke-AuthenticodeSign -Path @($appPath, $cliPath) -Publisher $identity.Publisher
     }
-    if ($Arch -eq 'amd64') {
+    if ($Arch -eq 'amd64' -and $Edition -eq 'full') {
         $verification = Start-Process -FilePath $appPath -ArgumentList 'cef-package-verify' -WindowStyle Hidden -Wait -PassThru
         if ($verification.ExitCode -ne 0) { throw 'Built application rejected its bound CEF publication' }
     }

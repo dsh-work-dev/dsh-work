@@ -171,3 +171,109 @@ func TestProfileAdmissionRecoversInterruptedMarkerWrite(t *testing.T) {
 		})
 	}
 }
+
+func TestInspectManagedPublication(t *testing.T) {
+	writeManagedFixture := func(t *testing.T, cacheRoot, revision, relDir string) (string, string) {
+		t.Helper()
+		base := filepath.Join(cacheRoot, ManagedComponentsDir, Directory)
+		target := filepath.Join(base, filepath.FromSlash(relDir))
+		if err := os.MkdirAll(filepath.Join(target, "locales"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		pub := Publication{SchemaVersion: 1, AppVersion: "0.3.0", CEFVersion: CEFVersion, Architecture: "amd64"}
+		for _, name := range required {
+			data := []byte("managed-" + name)
+			if err := os.WriteFile(filepath.Join(target, filepath.FromSlash(name)), data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			h := sha256.Sum256(data)
+			pub.Files = append(pub.Files, File{Path: name, Size: int64(len(data)), SHA256: hex.EncodeToString(h[:])})
+		}
+		manifestData, err := json.Marshal(pub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(target, Manifest), manifestData, 0600); err != nil {
+			t.Fatal(err)
+		}
+		manifestHash := sha256.Sum256(manifestData)
+		digest := hex.EncodeToString(manifestHash[:])
+		pointerData, err := json.Marshal(ManagedPointer{Revision: revision, Directory: relDir, ManifestSHA256: digest})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(base, ManagedPointerFile), pointerData, 0600); err != nil {
+			t.Fatal(err)
+		}
+		canonicalTarget, err := filepath.EvalSymlinks(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return canonicalTarget, digest
+	}
+
+	t.Run("missing store", func(t *testing.T) {
+		if got := InspectManaged(t.TempDir(), "0.3.0", "amd64"); got.State != Missing {
+			t.Fatalf("missing store state = %+v, want Missing", got)
+		}
+	})
+
+	t.Run("valid managed store", func(t *testing.T) {
+		cacheRoot := t.TempDir()
+		target, _ := writeManagedFixture(t, cacheRoot, "rev-1", "rev-1")
+		got := InspectManaged(cacheRoot, "0.3.0", "amd64")
+		wantExe := filepath.Join(target, "dsh_cef_broker.exe")
+		if got.State != Ready || got.Executable != wantExe {
+			t.Fatalf("valid managed store = %+v, want Ready (%s)", got, wantExe)
+		}
+	})
+
+	t.Run("corrupted manifest digest", func(t *testing.T) {
+		cacheRoot := t.TempDir()
+		writeManagedFixture(t, cacheRoot, "rev-1", "rev-1")
+		base := filepath.Join(cacheRoot, ManagedComponentsDir, Directory)
+		badPointer, _ := json.Marshal(ManagedPointer{
+			Revision:       "rev-1",
+			Directory:      "rev-1",
+			ManifestSHA256: "0000000000000000000000000000000000000000000000000000000000000000",
+		})
+		if err := os.WriteFile(filepath.Join(base, ManagedPointerFile), badPointer, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := InspectManaged(cacheRoot, "0.3.0", "amd64"); got.State != Corrupt {
+			t.Fatalf("corrupted digest state = %+v, want Corrupt", got)
+		}
+	})
+
+	t.Run("path traversal rejected", func(t *testing.T) {
+		for _, badDir := range []string{"../escape", "rev-1/../../escape", "/abs/path", `rev-1\sub`, "."} {
+			cacheRoot := t.TempDir()
+			_, digest := writeManagedFixture(t, cacheRoot, "rev-1", "rev-1")
+			base := filepath.Join(cacheRoot, ManagedComponentsDir, Directory)
+			badPointer, _ := json.Marshal(ManagedPointer{Revision: "rev-1", Directory: badDir, ManifestSHA256: digest})
+			if err := os.WriteFile(filepath.Join(base, ManagedPointerFile), badPointer, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if got := InspectManaged(cacheRoot, "0.3.0", "amd64"); got.State != Corrupt {
+				t.Fatalf("directory %q state = %+v, want Corrupt", badDir, got)
+			}
+		}
+	})
+
+	t.Run("symlink pointer rejected", func(t *testing.T) {
+		cacheRoot := t.TempDir()
+		writeManagedFixture(t, cacheRoot, "rev-1", "rev-1")
+		base := filepath.Join(cacheRoot, ManagedComponentsDir, Directory)
+		pointerPath := filepath.Join(base, ManagedPointerFile)
+		realCopy := filepath.Join(base, "real-current.json")
+		if err := os.Rename(pointerPath, realCopy); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(realCopy, pointerPath); err != nil {
+			t.Skipf("symlink creation unavailable: %v", err)
+		}
+		if got := InspectManaged(cacheRoot, "0.3.0", "amd64"); got.State != Corrupt {
+			t.Fatalf("symlink pointer state = %+v, want Corrupt", got)
+		}
+	})
+}

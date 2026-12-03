@@ -85,7 +85,14 @@ ${D} [data-dsh-work-control="button"]:hover:not(:disabled) { background-color: v
 ${D} [data-dsh-work-control="primary"] { ${skin('primary')} color: var(--dsh-work-primary-fg) !important; }
 ${D} [data-dsh-work-control="primary"]:hover:not(:disabled) { background-color: var(--dsh-work-primary-hover-bg) !important; }
 ${D} [data-dsh-work-control="field"] { ${skin('input')} }
+${D} textarea[data-dsh-work-control="field"] { border-radius: min(var(--dsh-work-input-radius), 12px) !important; }
 ${D} [data-dsh-work-control="select"] { ${skin('select')} }
+${D} [data-dsh-work-control][data-dsh-work-join="start"] { border-top-right-radius: 0 !important; border-bottom-right-radius: 0 !important; border-right-width: 0 !important; }
+${D} [data-dsh-work-control][data-dsh-work-join="end"] { border-top-left-radius: 0 !important; border-bottom-left-radius: 0 !important; border-left: 1px solid color-mix(in srgb, currentColor 24%, transparent) !important; }
+${D} [data-dsh-work-control][data-dsh-work-join="middle"] { border-radius: 0 !important; border-left: 1px solid color-mix(in srgb, currentColor 24%, transparent) !important; border-right-width: 0 !important; }
+${D} [data-dsh-work-control][data-dsh-work-join="top"] { border-bottom-left-radius: 0 !important; border-bottom-right-radius: 0 !important; border-bottom-width: 0 !important; }
+${D} [data-dsh-work-control][data-dsh-work-join="bottom"] { border-top-left-radius: 0 !important; border-top-right-radius: 0 !important; border-top: 1px solid color-mix(in srgb, currentColor 24%, transparent) !important; }
+${D} [data-dsh-work-control][data-dsh-work-join="middle-y"] { border-radius: 0 !important; border-top: 1px solid color-mix(in srgb, currentColor 24%, transparent) !important; border-bottom-width: 0 !important; }
 ${D} option { background-color: var(--dsh-work-option-bg); color: var(--dsh-work-option-fg); }
 /* Page titles and section headings outside the conversation take the theme's heading type;
    conversation markdown keeps DSH's content font. */
@@ -107,15 +114,62 @@ ${D} [data-question-key] :is([role="radio"], [role="checkbox"])[aria-checked="tr
 // DSH's own. Each is read before it is marked, so the reading is DSH's styling.
 const CONTROL_CANDIDATES = ['button', 'input', 'select', 'textarea']
   .map(tag => `${tag}:not([role="switch"]):not([data-dsh-work-control])`).join(', ');
+const JOINABLE_TAGS = new Set(['BUTTON', 'INPUT', 'SELECT']);
 function visibleBorder(style) {
   return style.borderTopStyle !== 'none' && parseFloat(style.borderTopWidth) > 0
     && !/transparent|rgba\([^)]*,\s*0\)/.test(style.borderTopColor);
 }
+function isTouchingSibling(element, sibling, vertical) {
+  if (!sibling || !JOINABLE_TAGS.has(sibling.tagName)) return false;
+  if (typeof element.getBoundingClientRect === 'function' && typeof sibling.getBoundingClientRect === 'function') {
+    const a = element.getBoundingClientRect();
+    const b = sibling.getBoundingClientRect();
+    if (a.width > 0 && a.height > 0 && b.width > 0 && b.height > 0) {
+      if (vertical) {
+        const gap = Math.min(Math.abs(a.top - b.bottom), Math.abs(b.top - a.bottom));
+        const overlap = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        return gap <= 2 && overlap > 0;
+      }
+      const gap = Math.min(Math.abs(a.left - b.right), Math.abs(b.left - a.right));
+      const overlap = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      return gap <= 2 && overlap > 0;
+    }
+  }
+  return true;
+}
+function detectJoin(element, style) {
+  if (!JOINABLE_TAGS.has(element.tagName)) return '';
+  const tl = parseFloat(style.borderTopLeftRadius) || 0;
+  const tr = parseFloat(style.borderTopRightRadius) || 0;
+  const bl = parseFloat(style.borderBottomLeftRadius) || 0;
+  const br = parseFloat(style.borderBottomRightRadius) || 0;
+  if (tl > 0 && bl > 0 && tr === 0 && br === 0) return 'start';
+  if (tr > 0 && br > 0 && tl === 0 && bl === 0) return 'end';
+  if (tl > 0 && tr > 0 && bl === 0 && br === 0) return 'top';
+  if (bl > 0 && br > 0 && tl === 0 && tr === 0) return 'bottom';
+  if (tl === 0 && tr === 0 && bl === 0 && br === 0) {
+    const parent = element.parentElement;
+    if (!parent) return '';
+    const parentStyle = getComputedStyle(parent);
+    if (!/flex/.test(parentStyle.display || '')) return '';
+    const vertical = /^column/.test(parentStyle.flexDirection || '');
+    const gapVal = parseFloat(vertical ? (parentStyle.rowGap || parentStyle.gap) : (parentStyle.columnGap || parentStyle.gap)) || 0;
+    if (gapVal > 2) return '';
+    const prev = isTouchingSibling(element, element.previousElementSibling, vertical);
+    const next = isTouchingSibling(element, element.nextElementSibling, vertical);
+    if (prev && next) return vertical ? 'middle-y' : 'middle';
+    if (next) return vertical ? 'top' : 'start';
+    if (prev) return vertical ? 'bottom' : 'end';
+  }
+  return '';
+}
 function classifyControls(primaryFill) {
+  const classified = [];
   for (const element of document.querySelectorAll(CONTROL_CANDIDATES)) {
     if (typeof element.closest !== 'function' || !element.getClientRects().length) continue;
     let kind = '';
     const style = getComputedStyle(element);
+    const join = detectJoin(element, style);
     // DSH's primary fill, or its info fill (the composer's send button), anywhere but menus.
     if (element.tagName === 'BUTTON' && primaryFill.includes(style.backgroundColor) && !element.closest('[role="menu"], [role="listbox"]')) {
       kind = 'primary';
@@ -127,7 +181,7 @@ function classifyControls(primaryFill) {
         // rows and selected list rows are filled too, so size and state rule them out.
         const filled = !/transparent|rgba\([^)]*,\s*0\)/.test(style.backgroundColor) && box.width <= 260 && box.height <= 44
           && !element.matches('[aria-current], [aria-selected], [aria-pressed]') && !element.closest('[data-slot="sidebar"], nav, [role="tree"]');
-        if (text && (visibleBorder(style) || filled)) kind = 'button';
+        if ((text || join) && (visibleBorder(style) || filled)) kind = 'button';
       } else if (element.tagName === 'SELECT') {
         if (visibleBorder(style)) kind = 'select';
       } else if (!['checkbox', 'radio', 'range', 'hidden', 'file', 'color'].includes(element.type)
@@ -135,8 +189,31 @@ function classifyControls(primaryFill) {
         kind = 'field';
       }
     }
+    classified.push({element, kind, join});
+  }
+  for (const {element, kind, join} of classified) {
+    if (kind && join) element.setAttribute('data-dsh-work-join', join);
     element.setAttribute('data-dsh-work-control', kind);
   }
+}
+function remeasureHeaders() {
+  try {
+    document.fonts?.dispatchEvent?.(new Event('loadingdone'));
+  } catch {}
+  try {
+    const headers = new Set();
+    for (const part of document.querySelectorAll?.('[data-plugin-header-part]') ?? []) {
+      const header = part.closest?.('header');
+      if (header) headers.add(header);
+    }
+    for (const header of headers) {
+      if (typeof document.createComment === 'function' && typeof header.appendChild === 'function') {
+        const marker = document.createComment('');
+        header.appendChild(marker);
+        marker.remove?.();
+      }
+    }
+  } catch {}
 }
 // DSH declares its elevation shadows on every element (`body, body *`), so a
 // value on body alone never reaches them; this sheet redeclares them from the
@@ -239,6 +316,23 @@ function connectShell(ctx) {
     let revision = 0;
     let contentFont;
     let decorStyle;
+    let remeasureFrame = 0;
+    const clearControls = () => {
+      for (const element of document.querySelectorAll('[data-dsh-work-control]')) {
+        element.removeAttribute?.('data-dsh-work-control');
+        element.removeAttribute?.('data-dsh-work-join');
+      }
+    };
+    const scheduleAppearanceSync = () => {
+      if (remeasureFrame) return;
+      remeasureFrame = requestAnimationFrame(() => {
+        remeasureFrame = 0;
+        if (document.body.hasAttribute?.('data-dsh-work-decor')) {
+          try { classifyControls(resolvedPrimaryFill()); } catch (error) { console.warn('dsh-work control styling skipped', error); }
+        }
+        remeasureHeaders();
+      });
+    };
     applyHostAppearance = appearance => {
       const id = `dsh-work-${++revision}`;
       const previous = active;
@@ -258,7 +352,7 @@ function connectShell(ctx) {
         document.body.setAttribute('data-dsh-work-decor', '');
       } else {
         document.body.removeAttribute('data-dsh-work-decor');
-        for (const element of document.querySelectorAll('[data-dsh-work-control]')) element.removeAttribute?.('data-dsh-work-control');
+        clearControls();
         decorStyle?.remove();
         decorStyle = undefined;
       }
@@ -269,6 +363,7 @@ function connectShell(ctx) {
         console.warn('Could not apply the dsh-work appearance to DSH', error);
       }
       if (previous && previous !== active) previous.dispose();
+      scheduleAppearanceSync();
     };
     // DSH re-adopts its stored preference when its settings change; keep ours.
     themeContext.on('theme/change', snapshot => {
@@ -277,12 +372,16 @@ function connectShell(ctx) {
     if (pendingAppearance) applyHostAppearance(pendingAppearance);
     themeContext.effect(() => () => {
       applyHostAppearance = () => {};
+      if (remeasureFrame) {
+        cancelAnimationFrame(remeasureFrame);
+        remeasureFrame = 0;
+      }
       const current = active;
       active = undefined;
       current?.dispose();
       document.body.removeAttribute('data-dsh-work-decor');
       decorStyle?.remove();
-      for (const element of document.querySelectorAll('[data-dsh-work-control]')) element.removeAttribute?.('data-dsh-work-control');
+      clearControls();
     });
   });
   // DSH's own Appearance row would fight dsh-work's theme; an empty row shadows it.

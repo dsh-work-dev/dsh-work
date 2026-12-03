@@ -2,6 +2,8 @@
 param(
     [ValidateSet('amd64', 'arm64')]
     [string]$Arch = 'amd64',
+    [ValidateSet('full', 'lite')]
+    [string]$Edition = 'full',
     # Full release version this package ships, for example 0.3.0-nightly.20261013.123456789.
     # When it is not passed, the plain base version from build/config.yml is used.
     [string]$ReleaseVersion,
@@ -32,7 +34,7 @@ $release = Resolve-ReleaseVersion -ReleaseVersion $ReleaseVersion
 $version = $release.Version
 if (-not (Test-Path -LiteralPath $appPath)) { throw "missing application binary: $appPath" }
 if (-not (Test-Path -LiteralPath $cliPath)) { throw "missing CLI binary: $cliPath" }
-if ($Arch -eq 'amd64') {
+if ($Arch -eq 'amd64' -and $Edition -eq 'full') {
     $cefLock = Get-Content -LiteralPath (Join-Path $root 'internal/embeddedbrowser/distribution/cef-lock.json') -Raw | ConvertFrom-Json
     $cefPublication = Join-Path $root 'bin/embedded-cef'
     if (-not (Test-Path -LiteralPath (Join-Path $cefPublication 'publication.json') -PathType Leaf)) { throw 'Bound CEF publication is missing; run scripts/build-windows.ps1 first' }
@@ -57,13 +59,13 @@ if ($Sign) {
     foreach ($binary in @($appPath, $cliPath)) {
         Assert-AuthenticodePublisher -Path $binary -Publisher $identity.Publisher
     }
-    if ($Arch -eq 'amd64') {
+    if ($Arch -eq 'amd64' -and $Edition -eq 'full') {
         foreach ($name in @($cefLock.requiredFiles | Where-Object { $_ -match '\.(exe|dll)$' })) {
             Assert-AuthenticodePublisher -Path (Join-Path $cefPublication $name) -Publisher $identity.Publisher
         }
     }
 }
-if ($Arch -eq 'amd64') {
+if ($Arch -eq 'amd64' -and $Edition -eq 'full') {
     $verification = Start-Process -FilePath $appPath -ArgumentList 'cef-package-verify' -WindowStyle Hidden -Wait -PassThru
     if ($verification.ExitCode -ne 0) { throw 'Application rejected the bound CEF publication; rebuild application and component together' }
     & $cliPath cef-package-verify
@@ -110,7 +112,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "WebView2 bootstrapper generation failed with exit code $LASTEXITCODE" }
 
     $cefDefine = @()
-    if ($Arch -eq 'amd64') {
+    if ($Arch -eq 'amd64' -and $Edition -eq 'full') {
         $cefDefine = @("-DARG_DSH_WORK_CEF_DIR=$cefPublication")
     }
 

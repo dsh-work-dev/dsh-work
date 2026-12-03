@@ -32,7 +32,7 @@
   --divider: rgb(0 0 0 / 10%);
   --accent-strong: #2c67c5;
 
-  --accent: #3a83f7;
+  --accent: #2563eb;
   --on-accent: #ffffff;
   --outline: rgb(0 0 0 / 15%);
   --failed: #ba2623;
@@ -49,7 +49,7 @@
   --nav-item-h: 35px;
   --nav-pad-x: 10px;
   --nav-list-gap: 1px;
-  --nav-heading-fg: #767676;
+  --nav-heading-fg: #6e6e6e;
   --nav-heading-size: 14px;
   --nav-heading-weight: 500;
   --title-weight: 400;

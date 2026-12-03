@@ -8,59 +8,78 @@ import (
 	"github.com/local/dsh-work/internal/settings"
 )
 
-type SettingsService struct { Client *daemon.Client; Local *app.SettingsService }
+type SettingsService struct {
+	Client *daemon.Client
+	Local  *app.SettingsService
+}
 
 func (s *SettingsService) SetAutomaticRuntimeRollback(ctx context.Context, enabled bool) (settings.Values, error) {
-	if s.Local != nil { return s.Local.SetAutomaticRuntimeRollback(ctx, enabled) }
+	if s.Local != nil {
+		return s.Local.SetAutomaticRuntimeRollback(ctx, enabled)
+	}
 	var value settings.Values
 	err := call(ctx, s.Client, "SettingsService", "SetAutomaticRuntimeRollback", []any{enabled}, &value)
 	return value, err
 }
 
 func (s *SettingsService) SetVerboseLogging(ctx context.Context, enabled bool) (settings.Values, error) {
-	if s.Local != nil { return s.Local.SetVerboseLogging(ctx, enabled) }
+	if s.Local != nil {
+		return s.Local.SetVerboseLogging(ctx, enabled)
+	}
 	var value settings.Values
 	err := call(ctx, s.Client, "SettingsService", "SetVerboseLogging", []any{enabled}, &value)
 	return value, err
 }
 
 func (s *SettingsService) GetSettings(ctx context.Context) (settings.Values, error) {
-	if s.Local != nil { return s.Local.GetSettings(ctx) }
+	if s.Local != nil {
+		return s.Local.GetSettings(ctx)
+	}
 	var value settings.Values
 	err := call(ctx, s.Client, "SettingsService", "GetSettings", []any{}, &value)
 	return value, err
 }
 
 func (s *SettingsService) AcknowledgeBackgroundNotice(ctx context.Context) (settings.Values, error) {
-	if s.Local != nil { return s.Local.AcknowledgeBackgroundNotice(ctx) }
+	if s.Local != nil {
+		return s.Local.AcknowledgeBackgroundNotice(ctx)
+	}
 	var value settings.Values
 	err := call(ctx, s.Client, "SettingsService", "AcknowledgeBackgroundNotice", []any{}, &value)
 	return value, err
 }
 
 func (s *SettingsService) SetLocale(ctx context.Context, locale string) (settings.Values, error) {
-	if s.Local != nil { return s.Local.SetLocale(ctx, locale) }
+	if s.Local != nil {
+		return s.Local.SetLocale(ctx, locale)
+	}
 	var value settings.Values
 	err := call(ctx, s.Client, "SettingsService", "SetLocale", []any{locale}, &value)
 	return value, err
 }
 
 func (s *SettingsService) SetNotificationPreference(ctx context.Context, key string, enabled bool) (settings.Values, error) {
-	if s.Local != nil { return s.Local.SetNotificationPreference(ctx, key, enabled) }
+	if s.Local != nil {
+		return s.Local.SetNotificationPreference(ctx, key, enabled)
+	}
 	var value settings.Values
 	err := call(ctx, s.Client, "SettingsService", "SetNotificationPreference", []any{key, enabled}, &value)
 	return value, err
 }
 
 func (s *SettingsService) SetAppearance(ctx context.Context, theme string, mode string) (settings.Values, error) {
-	if s.Local != nil { return s.Local.SetAppearance(ctx, theme, mode) }
+	if s.Local != nil {
+		return s.Local.SetAppearance(ctx, theme, mode)
+	}
 	var value settings.Values
 	err := call(ctx, s.Client, "SettingsService", "SetAppearance", []any{theme, mode}, &value)
 	return value, err
 }
 
 func (s *SettingsService) SetUpdateChannel(ctx context.Context, channel string) (settings.Values, error) {
-	if s.Local != nil { return s.Local.SetUpdateChannel(ctx, channel) }
+	if s.Local != nil {
+		return s.Local.SetUpdateChannel(ctx, channel)
+	}
 	var value settings.Values
 	err := call(ctx, s.Client, "SettingsService", "SetUpdateChannel", []any{channel}, &value)
 	return value, err

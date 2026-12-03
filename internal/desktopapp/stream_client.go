@@ -141,6 +141,12 @@ func (p *streamProcessor) handleState(message hostevents.Message) {
 		if p.decode(message, &value) == nil {
 			p.emit("automation", value)
 		}
+	case "capabilities":
+		var value lifecycle.Capabilities
+		if p.decode(message, &value) == nil {
+			p.setCurrent(func(state *daemon.Snapshot) { state.Capabilities = value })
+			p.emit("capabilities", value)
+		}
 	case "lifecycle":
 		var value lifecycle.Status
 		if p.decode(message, &value) == nil {

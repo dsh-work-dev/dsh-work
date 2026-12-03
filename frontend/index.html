@@ -65,65 +65,9 @@
       <div hidden><div id="startup-node-progress"><p></p><progress></progress></div><div id="startup-dsh-progress"><p></p><progress></progress></div></div>
     </main>
 
-    <main id="pet-surface" class="pet-surface" aria-label="Desktop pet" hidden>
-      <section id="pet-activity" class="pet-activity" aria-label="Conversation activity" hidden>
-        <button id="pet-activity-primary" class="pet-activity-primary" type="button"><strong id="pet-activity-title"></strong><span id="pet-activity-status" role="status" aria-live="polite"></span></button>
-        <p id="pet-activity-error" role="alert" hidden></p>
-      </section>
-      <div class="pet-sprite-stage"><p id="pet-playback-error" role="alert" data-i18n="pets.playbackError" hidden>Pet animation unavailable</p><canvas id="pet-overlay-image" aria-hidden="true"></canvas><button id="pet-touch" type="button" aria-label="Pet" data-i18n-aria-label="pets.touch" class="pet-touch"></button></div>
-      <div class="pet-drag-handle" data-i18n-aria-label="pets.dragHandle" aria-label="Move desktop pet">
-        <span aria-hidden="true">⠿</span>
-      </div>
-    </main>
-
     <main id="manager-surface" class="shell" role="dialog" aria-modal="true" aria-labelledby="manager-title" hidden>
       <a class="skip-link" href="#manager-content" data-i18n="manager.skipToContent">Skip to settings</a>
-      <aside class="shell-nav" data-i18n-aria-label="manager.settingsSections" aria-label="Settings sections">
-        <button id="manager-close" class="nav-item manager-back" type="button"><span data-icon="chevron-left"></span><span data-i18n="manager.close">Back to workbench</span></button>
-        <select id="manager-section-select" class="nav-picker" data-i18n-aria-label="manager.settingsSections" aria-label="Settings sections">
-          <optgroup label="Application" data-i18n-label="manager.groupApplication">
-          <option value="settings" data-i18n="manager.general">General</option>
-          <option value="notifications" data-i18n="manager.notifications">Notifications</option>
-          <option value="browser" data-i18n="manager.browser">Browser</option>
-          <option value="computer" data-i18n="manager.computer">Computer</option>
-          <option value="pets" data-i18n="manager.pets">Pets</option>
-          <option value="splash" data-i18n="manager.splash">Splash screen</option>
-          </optgroup>
-          <optgroup label="DSH environment" data-i18n-label="manager.groupEnvironment">
-          <option value="runtimes" data-i18n="manager.runtimes">Runtimes</option>
-          <option value="profiles" data-i18n="manager.profiles">Profiles</option>
-          <option value="plugins" data-i18n="manager.plugins">Plugins</option>
-          </optgroup>
-          <optgroup label="Maintenance" data-i18n-label="manager.groupMaintenance">
-          <option value="data-directories" data-i18n="manager.dataDirectories">DSH data directories</option>
-          <option value="diagnostics" data-i18n="manager.diagnostics">Diagnostics</option>
-          <option value="about" data-i18n="manager.about">About</option>
-          </optgroup>
-        </select>
-        <nav data-i18n-aria-label="manager.settingsSections" aria-label="Settings sections">
-          <div class="nav-group" role="group" aria-labelledby="settings-group-application">
-            <h2 id="settings-group-application" class="nav-heading" data-i18n="manager.groupApplication">Application</h2>
-            <button class="nav-item" data-manager-section="settings" type="button"><span data-icon="settings"></span><span data-i18n="manager.general">General</span></button>
-            <button class="nav-item" data-manager-section="notifications" type="button"><span data-icon="bell"></span><span data-i18n="manager.notifications">Notifications</span></button>
-            <button class="nav-item" data-manager-section="browser" type="button"><span data-icon="globe"></span><span data-i18n="manager.browser">Browser</span></button>
-            <button class="nav-item" data-manager-section="computer" type="button"><span data-icon="monitor"></span><span data-i18n="manager.computer">Computer</span></button>
-            <button class="nav-item" data-manager-section="pets" type="button"><span data-icon="paw-print"></span><span data-i18n="manager.pets">Pets</span></button>
-            <button class="nav-item" data-manager-section="splash" type="button"><span data-icon="image"></span><span data-i18n="manager.splash">Splash screen</span></button>
-          </div>
-          <div class="nav-group" role="group" aria-labelledby="settings-group-environment">
-            <h2 id="settings-group-environment" class="nav-heading" data-i18n="manager.groupEnvironment">DSH environment</h2>
-            <button class="nav-item" data-manager-section="runtimes" type="button"><span data-icon="square-terminal"></span><span data-i18n="manager.runtimes">Runtimes</span></button>
-            <button class="nav-item" data-manager-section="profiles" type="button"><span data-icon="sliders-horizontal"></span><span data-i18n="manager.profiles">Profiles</span></button>
-            <button class="nav-item" data-manager-section="plugins" type="button"><span data-icon="blocks"></span><span data-i18n="manager.plugins">Plugins</span></button>
-          </div>
-          <div class="nav-group" role="group" aria-labelledby="settings-group-maintenance">
-            <h2 id="settings-group-maintenance" class="nav-heading" data-i18n="manager.groupMaintenance">Maintenance</h2>
-            <button class="nav-item" data-manager-section="data-directories" type="button"><span data-icon="folder-open"></span><span data-i18n="manager.dataDirectories">DSH data directories</span></button>
-            <button class="nav-item" data-manager-section="diagnostics" type="button"><span data-icon="stethoscope"></span><span data-i18n="manager.diagnostics">Diagnostics</span></button>
-            <button class="nav-item" data-manager-section="about" type="button"><span data-icon="info"></span><span data-i18n="manager.about">About</span><span id="about-update-badge" class="nav-badge" data-i18n="about.updateBadge" hidden>更新</span></button>
-          </div>
-        </nav>
-      </aside>
+      <aside id="settings-nav-mount" class="shell-nav" data-i18n-aria-label="manager.settingsSections" aria-label="Settings sections"></aside>
 
       <div class="shell-content" id="manager-content" tabindex="-1">
         <div class="page">
@@ -138,6 +82,10 @@
             section heading. Only operation results appear outside groups.
           -->
 
+
+          <section id="manager-section-themes" class="panel" data-manager-panel="themes" aria-labelledby="manager-title" hidden></section>
+          <section id="manager-section-permissions" class="panel" data-manager-panel="permissions" aria-labelledby="manager-title" hidden></section>
+          <section id="manager-section-privacy" class="panel" data-manager-panel="privacy" aria-labelledby="manager-title" hidden></section>
 
           <section id="manager-section-profiles" class="panel" data-manager-panel="profiles" aria-labelledby="manager-title" hidden>
             <section id="profile-list-view" class="section" aria-labelledby="profiles-all-title">
@@ -307,63 +255,8 @@
             </section>
           </section>
 
-          <section id="manager-section-diagnostics" class="panel settings-section" data-manager-panel="diagnostics" aria-labelledby="manager-title" hidden>
-            <section class="section" aria-labelledby="diagnostics-recent-title">
-              <div class="section-head"><h2 id="diagnostics-recent-title" data-i18n="diagnostics.recent">Recent problems</h2></div>
-              <p id="diagnostics-status" class="note" role="status" aria-live="polite"></p>
-              <div id="diagnostics-problems" class="group" hidden></div>
-            </section>
-            <section class="section" aria-labelledby="diagnostics-tools-title">
-              <div class="section-head"><h2 id="diagnostics-tools-title" data-i18n="diagnostics.tools">Logs</h2></div>
-              <div class="group settings-list">
-                <div data-setting-switch="settings-verbose-logging" data-label="diagnostics.verbose" data-detail="diagnostics.verboseDetail"></div>
-                <div class="row row-foot"><div class="row-trail"><button id="diagnostics-open-folder" type="button" class="button" data-i18n="diagnostics.openLogFolder">Open log folder</button><button id="diagnostics-export" type="button" class="button" data-i18n="diagnostics.exportBundle">Export diagnostics bundle</button></div></div>
-              </div>
-            </section>
-          </section>
-          <section id="manager-section-settings" class="panel settings-section" data-manager-panel="settings" aria-labelledby="manager-title" hidden>
-            <div class="settings-list">
-              <section class="section" aria-labelledby="general-startup-title">
-                <div class="section-head"><h2 id="general-startup-title" data-i18n="general.startupSection">Startup</h2></div>
-                <div class="group">
-                  <div class="row">
-                    <div class="row-main"><label for="settings-automatic-runtime-rollback" data-i18n="points.failurePolicy">When startup fails</label><p data-i18n="points.policyHelp">Restoring may download the recorded versions.</p></div>
-                    <div class="row-trail"><select id="settings-automatic-runtime-rollback"><option value="automatic" data-i18n="points.policyAuto">Restore last successful snapshot</option><option value="choose" data-i18n="points.policyChoose">Let me choose</option></select></div>
-                  </div>
-                </div>
-              </section>
-              <section class="section" aria-labelledby="general-interface-title">
-                <div class="section-head"><h2 id="general-interface-title" data-i18n="general.interfaceSection">Interface</h2></div>
-                <div class="group">
-                  <div class="row">
-                    <div class="row-main"><label for="settings-locale" data-i18n="general.language">Language</label></div>
-                    <div class="row-trail">
-                      <select id="settings-locale">
-                        <option value="en" data-i18n="locale.english">English</option>
-                        <option value="zh-CN" data-i18n="locale.chinese">中文</option>
-                        <option value="ja-JP" data-i18n="locale.japanese">日本語</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div class="row">
-                    <div class="row-main"><label for="settings-appearance-theme" data-i18n="general.theme">Theme</label></div>
-                    <div class="row-trail"><select id="settings-appearance-theme"></select></div>
-                  </div>
-                  <div class="row">
-                    <div class="row-main"><label for="settings-appearance-mode" data-i18n="general.appearance">Appearance</label></div>
-                    <div class="row-trail">
-                      <select id="settings-appearance-mode">
-                        <option value="system" data-i18n="appearance.system">Match system</option>
-                        <option value="light" data-i18n="appearance.light">Light</option>
-                        <option value="dark" data-i18n="appearance.dark">Dark</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-              </section>
-            </div>
-            <p id="settings-general-status" class="sr-only" role="status" aria-live="polite"></p>
-          </section>
+          <section id="manager-section-diagnostics" class="panel settings-section" data-manager-panel="diagnostics" aria-labelledby="manager-title" hidden></section>
+          <section id="manager-section-settings" class="panel settings-section" data-manager-panel="settings" aria-labelledby="manager-title" hidden></section>
 
           <section id="manager-section-browser" class="panel" data-manager-panel="browser" aria-labelledby="manager-title" hidden>
             <div class="group">
@@ -418,16 +311,7 @@
             <div class="group component-list"><div class="row"><div class="row-main"><label for="automation-computer-engine" data-i18n="components.engine">Computer engine</label><span id="automation-computer-engine-status" class="setting-detail" role="status"></span><span id="automation-computer-engine-capabilities" class="setting-detail"></span></div><div class="row-trail"><select id="automation-computer-engine"><option value="cua-driver">Cua Driver</option><option value="auv">AUV</option></select></div></div><div class="row"><div class="row-main"><strong data-i18n="automation.components">Components</strong></div><div class="row-trail"><button id="automation-computer-check-components" class="button" type="button" data-i18n="components.check">Check for updates</button></div></div><div id="automation-computer-components"></div></div><p id="automation-computer-components-status" class="note" role="status"></p><p id="automation-computer-status" class="note" role="status" aria-live="polite"></p>
           </section>
 
-          <section id="manager-section-notifications" class="panel settings-section" data-manager-panel="notifications" aria-labelledby="manager-title" hidden>
-            <div class="group settings-list">
-              <div data-setting-switch="settings-notifications-enabled" data-label="notifications.desktop" data-status="settings-notifications-status" data-detail="notifications.desktopDetail"></div>
-              <div data-setting-switch="settings-notifications-completed" data-label="notifications.completed" data-status="settings-notifications-status" data-detail="notifications.completedDetail" data-nested></div>
-              <div data-setting-switch="settings-notifications-interaction-required" data-label="notifications.interactionRequired" data-status="settings-notifications-status" data-detail="notifications.interactionRequiredDetail" data-nested></div>
-              <div data-setting-switch="settings-notifications-errors" data-label="notifications.errors" data-status="settings-notifications-status" data-detail="notifications.errorsDetail" data-nested></div>
-              <div data-setting-switch="settings-notifications-lifecycle" data-label="notifications.lifecycle" data-status="settings-notifications-status" data-detail="notifications.lifecycleDetail" data-nested></div>
-            </div>
-            <p id="settings-notifications-status" class="sr-only" role="status" aria-live="polite"></p>
-          </section>
+          <section id="manager-section-notifications" class="panel settings-section" data-manager-panel="notifications" aria-labelledby="manager-title" hidden></section>
 
           <section id="manager-section-pets" class="panel settings-section" data-manager-panel="pets" aria-labelledby="manager-title" hidden>
             <section class="section" aria-labelledby="pets-display-title">
@@ -440,17 +324,16 @@
                   <div class="row-trail pets-size-control">
                     <output id="pets-size-value" for="pets-size">100%</output>
                     <div class="pets-size-slider">
-                      <input id="pets-size" type="range" min="50" max="200" step="5" value="100" list="pets-size-ticks" aria-labelledby="pets-size-label" aria-describedby="pets-size-status" disabled />
+                      <input id="pets-size" type="range" min="50" max="300" step="5" value="100" list="pets-size-ticks" aria-labelledby="pets-size-label" aria-describedby="pets-size-status" disabled />
                       <datalist id="pets-size-ticks">
                         <option value="50" label="50%"></option>
-                        <option value="75" label="75%"></option>
                         <option value="100" label="100%"></option>
-                        <option value="125" label="125%"></option>
                         <option value="150" label="150%"></option>
-                        <option value="175" label="175%"></option>
                         <option value="200" label="200%"></option>
+                        <option value="250" label="250%"></option>
+                        <option value="300" label="300%"></option>
                       </datalist>
-                      <div class="pets-size-ticks" aria-hidden="true"><span>50%</span><span>100%</span><span>150%</span><span>200%</span></div>
+                      <div class="pets-size-ticks" aria-hidden="true"><span>50%</span><span>125%</span><span>200%</span><span>300%</span></div>
                     </div>
                   </div>
                 </div>
@@ -470,7 +353,7 @@
                 <div class="row pets-search-row"><label class="row-main pets-search-label" for="pets-search"><span class="sr-only" data-i18n="pets.search.placeholder">Search pets</span><input id="pets-search" data-i18n-placeholder="pets.search.placeholder" type="search" placeholder="Search pets" autocomplete="off" /></label></div>
                 <div id="pets-list" class="rows pets-list" data-i18n-aria-label="pets.list.title" aria-label="Available pets" tabindex="0"></div>
                 <div id="pets-empty" class="row pets-empty" hidden>
-                  <div class="row-main"><strong id="pets-empty-title" data-i18n="pets.empty.title">No pets available</strong><span id="pets-empty-description" data-i18n="pets.empty.description">Create or install a pet in Codex, then refresh</span></div>
+                  <div class="row-main"><strong id="pets-empty-title" data-i18n="pets.empty.title">No pets available</strong><span id="pets-empty-description" data-i18n="pets.empty.description">Create or install a pet in DSH, then refresh</span></div>
                 </div>
               </div>
               <details id="pets-invalid-issues" class="pets-invalid-issues" hidden>
@@ -521,42 +404,7 @@
             </div>
           </section>
 
-          <section class="panel about-section" aria-labelledby="manager-title" data-manager-panel="about" hidden>
-            <section class="section" aria-labelledby="about-product-title">
-              <div class="section-head"><h2 id="about-product-title" class="about-brand"><img class="brand-mark" src="/branding/dsh-work-mark-black.png" alt="" />DSH Work</h2><button id="about-copy" class="button" data-i18n="startup.copyDiagnostics" type="button">Copy diagnostics</button></div>
-              <div class="group">
-                <div class="row">
-                  <div class="row-main"><strong id="about-version"></strong><p id="about-description" data-i18n="about.description">DSH Work provides the trusted desktop lifecycle around DeepSeek Harness. It makes a versioned external DSH runtime startable, observable, and recoverable.</p></div>
-                  <div class="row-trail"><a class="button button-quiet" href="https://github.com/deepseek-ai/deepseek-harness" target="_blank" rel="noreferrer" data-i18n="about.help">DSH help</a></div>
-                </div>
-              </div>
-              <p id="about-result" class="result" role="status"></p>
-            </section>
-            <section class="section about-update-card" aria-labelledby="about-update-title">
-              <div class="section-head"><h2 id="about-update-title" data-i18n="about.updateTitle">Application update</h2><span id="about-update-target" class="note mono"></span></div>
-              <div class="group">
-                <div class="row">
-                  <div class="row-main"><label for="about-update-channel" data-i18n="about.update.channel">Update channel</label><p id="about-update-channel-detail" role="status" aria-live="polite"></p></div>
-                  <div class="row-trail">
-                    <select id="about-update-channel">
-                      <option value="stable" data-i18n="about.update.channelStable">Stable</option>
-                      <option value="beta" data-i18n="about.update.channelBeta">Beta</option>
-                      <option value="nightly" data-i18n="about.update.channelNightly">Nightly</option>
-                    </select>
-                  </div>
-                </div>
-                <div class="row">
-                  <div class="row-main">
-                    <p id="about-update-status" role="status" aria-live="polite"></p>
-                    <progress id="about-update-progress" max="100" value="0" hidden data-i18n-aria-label="about.updateProgress"></progress>
-                    <p id="about-update-progress-meta" hidden></p>
-                    <span id="about-update-last-checked"></span>
-                  </div>
-                  <div class="row-trail"><button id="about-update-action" class="button button-primary" type="button"></button></div>
-                </div>
-              </div>
-            </section>
-          </section>
+          <section class="panel about-section" aria-labelledby="manager-title" data-manager-panel="about" hidden></section>
         </div>
       </div>
     </main>

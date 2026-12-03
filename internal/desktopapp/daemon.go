@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/local/dsh-work/internal/accountcallback"
@@ -78,6 +80,7 @@ func runDaemon(identity string, resources Resources) {
 		config.CacheDirectory = filepath.Join(root, "cache")
 		paths.ConfigFile = filepath.Join(root, "config.toml")
 	}
+	setEmbeddedCacheRoot(config.CacheDirectory)
 	locations, err := storagepaths.Open(paths.ConfigFile, defaultRoot, defaultUserData)
 	if err != nil {
 		logging.Fatal(logging.Module(logging.ModStorage), "storage locations unreadable", logging.ErrAttrs(err, "")...)
@@ -190,7 +193,7 @@ func runDaemon(identity string, resources Resources) {
 			ID: "dsh-work", Name: "DSH Work", Path: config.DSHDataDirectory, Ownership: dshmanager.DataDirectoryOwnershipDSHWork,
 		}},
 	}
-	if runtime.GOOS == "darwin" {
+	if managerConfig.RuntimeInstaller != nil && managerConfig.NodeInstaller != nil {
 		managerConfig.BootstrapDSHVersion = desktopbridge.EmbeddedBrowserRuntime
 	}
 	desktopprobe.Configure(&managerConfig, dsh, storage.Root)
@@ -507,7 +510,7 @@ func runDaemon(identity string, resources Resources) {
 	registerDSHApprovalCategory := func() {
 		approvalCategoryMu.Lock()
 		defer approvalCategoryMu.Unlock()
-		if applicationShuttingDown.Load() {
+		if applicationShuttingDown.Load() || nativeNotificationHost.Unavailable() {
 			return
 		}
 		if err := nativeNotification.RegisterNotificationCategory(dshApprovalNotificationCategory(loadNativeLocale(&activeLocale))); err != nil {
@@ -662,8 +665,20 @@ func runDaemon(identity string, resources Resources) {
 		downloadShutdown.begin = embeddedService.Registry.PrepareDownloadShutdown
 		downloadShutdown.cancelQuitAdmission = embeddedService.Registry.CancelQuitAdmission
 	}
+	capabilitiesProvider := func(ctx context.Context) lifecycle.Capabilities {
+		return computeCapabilities(ctx, capabilitiesInput{
+			RuntimeInstallerAvailable:   managerConfig.RuntimeInstaller != nil,
+			NodeInstallerAvailable:      managerConfig.NodeInstaller != nil,
+			EmbeddedAvailability:        embeddedService.Availability,
+			AutomationPreparerAvailable: automationPreparer != nil,
+			ComputerEngineSupported:     computerEngineSupported("cua-driver") || computerEngineSupported("auv"),
+			NotificationsAvailable:      !nativeNotificationHost.Unavailable(),
+			PetOverlay:                  petOverlayCapabilities,
+		})
+	}
+	dshworkapp.SetHostCapabilitiesProvider(hostService, capabilitiesProvider)
 	daemonHostService := &daemon.HostService{HostService: hostService}
-	server := &daemon.Server{Host: host, Channel: channel, Settings: settingsManager, Root: storage.Root, PID: os.Getpid(), Hub: hub, Presence: tracker, Interactions: interactions, Services: map[string]any{
+	server := &daemon.Server{Host: host, Channel: channel, Settings: settingsManager, Root: storage.Root, PID: os.Getpid(), Hub: hub, Presence: tracker, Interactions: interactions, CapabilitiesState: capabilitiesProvider, Services: map[string]any{
 		"OverviewService": overview, "HostService": daemonHostService, "WindowService": &daemon.WindowService{Settings: settingsManager, Presence: tracker, Interactions: interactions},
 		"EmbeddedBrowserService": embeddedService,
 		"DSHPageService":         &daemon.DSHPageService{Activity: petActivity, Interactions: interactions},
@@ -823,6 +838,7 @@ func runDaemon(identity string, resources Resources) {
 	}
 	hub.SetTopic("lifecycle", initialLifecycle)
 	hub.SetTopic("worker-url", initialWorkerURL)
+	hub.SetTopic("capabilities", capabilitiesProvider(context.Background()))
 	hub.SetTopic("update", updates.Snapshot())
 	hub.SetTopic("preferences", initialPreferences)
 	hub.SetTopic("acquisition", acquisition.OperationStatus{})
@@ -1428,6 +1444,7 @@ func runDaemon(identity string, resources Resources) {
 		if err := lifecyclePublisher.publishCurrent(); err != nil {
 			logging.Module(logging.ModLifecycle).Warn("lifecycle publication failed", logging.ErrAttrs(err, "")...)
 		}
+		hub.SetTopic("capabilities", capabilitiesProvider(context.Background()))
 		key := string(status.State) + "|" + string(status.Phase) + "|" + status.GenerationID
 		failureKey := ""
 		if status.Error != nil {
@@ -1652,6 +1669,17 @@ func runDaemon(identity string, resources Resources) {
 			}
 		}()
 	})
+
+	sigCh := make(chan os.Signal, 2)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
+	go func() {
+		select {
+		case <-sigCh:
+			host.Quit()
+		case <-petInputContext.Done():
+		}
+	}()
 
 	if err := desktop.Run(); err != nil {
 		logging.Module(logging.ModApp).Error("wails run failed", logging.ErrAttrs(err, "")...)

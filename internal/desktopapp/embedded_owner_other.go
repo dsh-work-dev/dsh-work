@@ -18,6 +18,8 @@ func inspectDarwinPublication() distribution.Result {
 	return distribution.Result{State: distribution.UnsupportedPlatform}
 }
 
+func invalidateMacPublication() {}
+
 func embeddedBrowserSupervisor(base supervisor.Adapter, _ string) supervisor.Adapter { return base }
 func computerEngineSupported(engine string) bool {
 	return runtime.GOOS == "windows" && (engine == "cua-driver" || engine == "auv")

@@ -156,6 +156,13 @@ func (a *Adapter) discoverPath(ctx context.Context, path string, env map[string]
 			Retryable: false,
 		}
 	}
+	if a.executor == nil {
+		return Runtime{}, lifecycle.Failure{
+			Code:      lifecycle.ErrorPlatformUnsupported,
+			Summary:   "This platform does not have an active DSH command executor.",
+			Retryable: false,
+		}
+	}
 	result, err := a.executor.Run(ctx, path, []string{"--version"}, env, "")
 	if err != nil {
 		return Runtime{}, lifecycle.Failure{
