@@ -26,17 +26,19 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'resolve-nsis.ps1')
 . (Join-Path $PSScriptRoot 'release-version.ps1')
 . (Join-Path $PSScriptRoot 'windows-signing.ps1')
+. (Join-Path $PSScriptRoot 'windows-build-layout.ps1')
+$layout = Get-WindowsBuildLayout -Arch $Arch -Edition $Edition
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $nsisDir = Join-Path $root 'build/windows/nsis'
-$appPath = Join-Path $root 'bin/dsh-work.exe'
-$cliPath = Join-Path $root 'bin/dsh-work-cli.exe'
+$appPath = Join-Path $root "$($layout.Directory)/dsh-work.exe"
+$cliPath = Join-Path $root "$($layout.Directory)/dsh-work-cli.exe"
 $release = Resolve-ReleaseVersion -ReleaseVersion $ReleaseVersion
 $version = $release.Version
 if (-not (Test-Path -LiteralPath $appPath)) { throw "missing application binary: $appPath" }
 if (-not (Test-Path -LiteralPath $cliPath)) { throw "missing CLI binary: $cliPath" }
 if ($Arch -eq 'amd64' -and $Edition -eq 'full') {
     $cefLock = Get-Content -LiteralPath (Join-Path $root 'internal/embeddedbrowser/distribution/cef-lock.json') -Raw | ConvertFrom-Json
-    $cefPublication = Join-Path $root 'bin/embedded-cef'
+    $cefPublication = Join-Path $root "$($layout.Directory)/embedded-cef"
     if (-not (Test-Path -LiteralPath (Join-Path $cefPublication 'publication.json') -PathType Leaf)) { throw 'Bound CEF publication is missing; run scripts/build-windows.ps1 first' }
 }
 
@@ -126,6 +128,7 @@ try {
         '-DREQUEST_EXECUTION_LEVEL=user',
         "-DINFO_FILE_VERSION=$($release.FileVersion)",
         "-DINFO_RELEASE_VERSION=$version",
+        "-DDSH_WORK_INSTALLER_EDITION_SUFFIX=$($layout.InstallerSuffix)",
         "-D$mainDefine=$appPath",
         "-D$cliDefine=$cliPath",
         $cefDefine,
@@ -137,7 +140,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }
     }
     finally { Pop-Location }
-    $installerPath = Join-Path $root "bin/dsh-work-$version-windows-$Arch-installer.exe"
+    $installerPath = Join-Path $root "bin/dsh-work-$version-windows-$Arch$($layout.InstallerSuffix)-installer.exe"
     if (-not (Test-Path -LiteralPath $installerPath)) { throw "makensis reported success but did not create $installerPath" }
     # The checksum below and the feed digest describe the signed bytes, so the
     # installer is signed before either is computed.

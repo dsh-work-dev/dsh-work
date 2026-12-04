@@ -150,10 +150,13 @@ tasks:
     deps:
       - frontend:build
     cmds:
+      - cmd: '{{if eq .DEV "true"}}node scripts/stop-dev-daemon.mjs{{end}}'
+        platforms: [windows]
       - go build -trimpath -buildvcs=false {{if .DSH_WORK_EMBEDDED_CHECKPOINT}}-tags=e67presenter{{end}} -o "{{.BIN_DIR}}/{{.APP_NAME}}{{exeExt}}" .
       - cmd: '{{if eq .DEV "true"}}node scripts/wrap-macos-dev-app.mjs{{end}}'
         platforms: [darwin]
-      - '{{if eq .DEV "true"}}node scripts/stop-dev-daemon.mjs{{end}}'
+      - cmd: '{{if eq .DEV "true"}}node scripts/stop-dev-daemon.mjs{{end}}'
+        platforms: [darwin, linux]
 
   build:macos:dev-app:
     summary: Wrap bin/dsh-work into an ad-hoc signed macOS dev .app bundle

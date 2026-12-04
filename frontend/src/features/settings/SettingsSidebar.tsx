@@ -13,6 +13,8 @@ export interface SettingsSidebarProps {
 export function SettingsSidebar(props: SettingsSidebarProps) {
   const {t} = useLocale();
   const [query, setQuery] = createSignal("");
+  const isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+  const shortcut = isMac ? "⌘K" : "Ctrl+K";
   let searchRef: HTMLInputElement | undefined;
 
   createEffect(
@@ -62,8 +64,9 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
           ref={searchRef}
           type="search"
           value={query()}
-          placeholder={t("settings.searchPlaceholder")}
-          aria-label={t("settings.searchPlaceholder")}
+          placeholder={t("settings.searchPlaceholder", {shortcut})}
+          aria-label={t("settings.searchLabel")}
+          aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
           onInput={(e) => setQuery(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && matches().length > 0) {

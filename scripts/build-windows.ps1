@@ -2,8 +2,8 @@
 param(
     [ValidateSet('amd64', 'arm64')]
     [string]$Arch = 'amd64',
-    [string]$AppOutput = 'bin/dsh-work.exe',
-    [string]$CliOutput = 'bin/dsh-work-cli.exe',
+    [string]$AppOutput,
+    [string]$CliOutput,
     # Full release version for this build, for example 0.3.0-beta.2. When it is
     # not passed, the plain base version from build/config.yml is used and the
     # build is a local build without release identity.
@@ -29,6 +29,10 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'release-version.ps1')
 . (Join-Path $PSScriptRoot 'windows-signing.ps1')
+. (Join-Path $PSScriptRoot 'windows-build-layout.ps1')
+$layout = Get-WindowsBuildLayout -Arch $Arch -Edition $Edition
+if (-not $AppOutput) { $AppOutput = "$($layout.Directory)/dsh-work.exe" }
+if (-not $CliOutput) { $CliOutput = "$($layout.Directory)/dsh-work-cli.exe" }
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $syso = Join-Path $root "wails_windows_$Arch.syso"
 $hadSyso = Test-Path -LiteralPath $syso
@@ -45,6 +49,13 @@ if ($Arch -eq 'amd64' -and $Edition -eq 'full' -and -not [string]::Equals($appDi
 $release = Resolve-ReleaseVersion -ReleaseVersion $ReleaseVersion
 $version = $release.Version
 $cefPublication = Join-Path $appDirectory 'embedded-cef'
+if ($Edition -eq 'lite') {
+    foreach ($directory in @($appDirectory, $cliDirectory) | Select-Object -Unique) {
+        if (Test-Path -LiteralPath (Join-Path $directory 'embedded-cef')) {
+            throw "Lite output directory already contains a CEF publication: $directory. Use a separate output directory."
+        }
+    }
+}
 
 # The Windows version resource embedded in the binary comes from
 # build/windows/info.json, which scripts/sync-version.mjs writes from the same

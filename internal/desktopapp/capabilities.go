@@ -2,6 +2,7 @@ package desktopapp
 
 import (
 	"context"
+	"runtime"
 
 	"github.com/local/dsh-work/internal/embeddedbrowser/distribution"
 	"github.com/local/dsh-work/internal/lifecycle"
@@ -64,6 +65,9 @@ func embeddedBrowserCapability(ctx context.Context, availability func(context.Co
 	switch state.State {
 	case distribution.Missing:
 		remediation = "Install the built-in browser component or use an external browser."
+		if runtime.GOOS == "windows" {
+			remediation = "Install the Full edition of DSH Work to use the built-in browser, or use an external browser."
+		}
 	case distribution.UnsupportedRuntime:
 		remediation = "Switch to a supported DSH runtime and the DSH Work profile to use the built-in browser."
 	case distribution.Corrupt, distribution.Incompatible:
