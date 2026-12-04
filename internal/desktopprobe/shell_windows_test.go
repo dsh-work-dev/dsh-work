@@ -33,7 +33,11 @@ func TestRealShellFrame(t *testing.T) {
 	report := filepath.Join(root, "webview.json")
 	t.Setenv("DSH_WORK_DESKTOP_ROOT", root)
 	t.Setenv("DSH_WORK_DESKTOP_REPORT", report)
-	if err := os.WriteFile(filepath.Join(root, "settings.json"), []byte(`{"version":2,"closeToTray":false,"locale":"zh-CN"}`), 0600); err != nil {
+	appRoot := filepath.Join(root, "app")
+	if err := os.MkdirAll(appRoot, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(appRoot, "settings.json"), []byte(`{"version":2,"closeToTray":false,"locale":"zh-CN","backgroundNoticeAcknowledged":true}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	binary := os.Getenv("DSH_WORK_TEST_BINARY")

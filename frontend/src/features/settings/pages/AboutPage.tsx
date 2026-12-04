@@ -50,6 +50,7 @@ export function AboutPage(props: AboutPageProps) {
   const [channelFailed, setChannelFailed] = createSignal(false);
   const [actionBusy, setActionBusy] = createSignal(false);
   const [copyStatus, setCopyStatus] = createSignal("");
+  const installedVersion = () => updateState().currentVersion || __APP_VERSION__;
 
   function applyUpdateState(next: UpdateSnapshot) {
     setUpdateState(next);
@@ -178,15 +179,14 @@ export function AboutPage(props: AboutPageProps) {
 
   const channelDetailText = () => {
     const state = updateState();
-    const installedVersion = state.currentVersion || __APP_VERSION__;
     if (channelFailed()) return t("about.update.channelError");
     if (state.buildChannel) {
       return t("about.update.channelDetail", {
-        version: installedVersion,
+        version: installedVersion(),
         channel: channelLabel(state.buildChannel),
       });
     }
-    return t("about.update.channelInstalled", {version: installedVersion});
+    return t("about.update.channelInstalled", {version: installedVersion()});
   };
 
   const showProgress = () => {
@@ -259,7 +259,7 @@ export function AboutPage(props: AboutPageProps) {
         </div>
         <SettingsGroup>
           <SettingRow
-            title={<span id="about-version">{`DSH Work ${__APP_VERSION__}`}</span>}
+            title={<span id="about-version">{`DSH Work ${installedVersion()}`}</span>}
             detail={<span id="about-description">{t("about.description")}</span>}
             trail={
               <a

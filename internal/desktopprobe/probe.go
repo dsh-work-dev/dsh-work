@@ -49,9 +49,12 @@ func Patch(root, discoveryRoot string) func(string) (string, error) {
 }
 
 const probePlugin = `import {once} from 'node:events';
+import {randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
 export const inject=['webServer','sessions','sessionController'];
 export function apply(ctx){
+// A cold Worker must not reuse a Session ID already persisted by its predecessor.
+const sessionId='pc-ipc-probe-'+randomUUID();
 let cancelled=0,backgroundTicks=0,backgroundTimer,backgroundChild;
 ctx.effect(()=>ctx.webServer.register({kind:'exact',path:'/__work/probe',handler:async(req,res)=>{
 const action=new URL(req.url,'http://local').searchParams.get('action');
@@ -59,7 +62,7 @@ if(action==='background'){if(!backgroundTimer){backgroundTimer=setInterval(()=>b
 if(action==='background-status'){res.setHeader('content-type','application/json');res.end(JSON.stringify({ticks:backgroundTicks,pid:process.pid,child:backgroundChild?.pid}));return;}
 if(action==='echo'){res.writeHead(200,{'content-type':'application/octet-stream'});for await(const chunk of req){if(!res.write(chunk))await once(res,'drain');}res.end();return;}
 if(action==='stream'){res.writeHead(200,{'content-type':'application/octet-stream'});res.write('first');const requestedDelay=Number(new URL(req.url,'http://local').searchParams.get('delayMs'));const delay=Number.isFinite(requestedDelay)&&requestedDelay>=0&&requestedDelay<=30000?requestedDelay:30000;const timer=setTimeout(()=>res.end('last'),delay);res.once('close',()=>{clearTimeout(timer);cancelled++;});return;}
-if(action==='session'){if(!ctx.sessions.get('pc-ipc-probe'))await ctx.sessionController.create({sessionId:'pc-ipc-probe',cwd:process.cwd()});const s=ctx.sessions.get('pc-ipc-probe');if(!s)throw new Error('probe Session was not created');s.append('turn/start',{turn:1});s.append('turn/end',{turn:1,reason:{kind:'completed'}});res.end('ok');return;}
+if(action==='session'){if(!ctx.sessions.get(sessionId))await ctx.sessionController.create({sessionId,cwd:process.cwd()});const s=ctx.sessions.get(sessionId);if(!s)throw new Error('probe Session was not created');s.append('turn/start',{turn:1});s.append('turn/end',{turn:1,reason:{kind:'completed'}});res.setHeader('content-type','application/json');res.end(JSON.stringify({sessionId}));return;}
 res.setHeader('content-type','application/json');res.end(JSON.stringify({cancelled}));
 }}));
 }`
@@ -152,7 +155,7 @@ try{
   let stats;for(let i=0;i<50;i++){stats=await(await fetch('/__work/probe')).json();if(stats.cancelled)break;await new Promise(r=>setTimeout(r,50));}
   if(!stats.cancelled)throw new Error('cancellation did not reach Worker');results.checks.push('cancel propagated');
  }
- const session=await fetch('/__work/probe?action=session');if(!session.ok)throw new Error('session fixture failed');results.checks.push('real Session events');
+ const session=await fetch('/__work/probe?action=session');if(!session.ok)throw new Error('session fixture returned HTTP '+session.status);const {sessionId}=await session.json();if(!sessionId)throw new Error('session fixture returned no Session ID');results.checks.push('real Session events');
  const bootDeadline=performance.now()+30000;
  while(document.querySelector('[data-dsh-boot]')){
   const boot=document.querySelector('[data-dsh-boot]');
@@ -173,7 +176,8 @@ try{
    clearTimeout(timer);uploadWorker.terminate();
    if(frame.kind==='complete')resolve(frame);else reject(new Error(frame.message||'DSH upload adapter failed'));
   };
-  uploadWorker.postMessage({url:new URL('/api/session/uploadFileBinary?sessionId=pc-ipc-probe&name=E-32-probe.bin',location.href).href,headers:{'content-type':'application/octet-stream'},body:new Blob([input])});
+  const target=new URL('/api/session/uploadFileBinary',location.href);target.search=new URLSearchParams({sessionId,name:'E-32-probe.bin'});
+  uploadWorker.postMessage({url:target.href,headers:{'content-type':'application/octet-stream'},body:new Blob([input])});
  });
  const uploadedBody=JSON.parse(uploaded.body);
  if(uploaded.status!==200||uploadedBody.ok!==true||uploadProgress?.loaded!==input.length||uploadProgress?.total!==input.length)throw new Error('2MiB DSH upload or progress mismatch');

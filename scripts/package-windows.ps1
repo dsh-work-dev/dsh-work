@@ -128,6 +128,7 @@ try {
         '-DREQUEST_EXECUTION_LEVEL=user',
         "-DINFO_FILE_VERSION=$($release.FileVersion)",
         "-DINFO_RELEASE_VERSION=$version",
+        "-DINFO_PRODUCTVERSION=$version",
         "-DDSH_WORK_INSTALLER_EDITION_SUFFIX=$($layout.InstallerSuffix)",
         "-D$mainDefine=$appPath",
         "-D$cliDefine=$cliPath",

@@ -63,7 +63,7 @@ if ($Edition -eq 'lite') {
 # disagree with the version it reports, so the build refuses to produce one.
 $infoPath = Join-Path $root 'build/windows/info.json'
 $infoMetadata = Get-Content -LiteralPath $infoPath -Raw | ConvertFrom-Json
-$infoProductVersion = [string]$infoMetadata.info.'0000'.ProductVersion
+$infoProductVersion = [string]$infoMetadata.info.'0409'.ProductVersion
 $infoFileVersion = [string]$infoMetadata.fixed.file_version
 if ($infoProductVersion -ne $version -or $infoFileVersion -ne $release.FileVersion) {
     throw "build/windows/info.json carries ProductVersion $infoProductVersion and file version $infoFileVersion, but this build is $version ($($release.FileVersion)). Run: node scripts/sync-version.mjs --release-version $version"
@@ -135,6 +135,10 @@ try {
     $env:CGO_ENABLED = '0'
     & go build -tags 'production,devtools' -trimpath -buildvcs=false "-ldflags=$ldflags" -o $appPath .
     if ($LASTEXITCODE -ne 0) { throw "dsh-work production build failed with exit code $LASTEXITCODE" }
+    $guiMetadata = [Diagnostics.FileVersionInfo]::GetVersionInfo($appPath)
+    if ($guiMetadata.ProductVersion -ne $version -or $guiMetadata.FileVersion -ne $release.FileVersion) {
+        throw "Built application has unexpected Windows version resources: product '$($guiMetadata.ProductVersion)', file '$($guiMetadata.FileVersion)'"
+    }
 
     & go build -tags production -trimpath -buildvcs=false "-ldflags=-w -s -X github.com/local/dsh-work/internal/version.Value=$version$identityFlags$cefFlags" -o $cliPath ./cmd/dsh-work
     if ($LASTEXITCODE -ne 0) { throw "dsh-work CLI production build failed with exit code $LASTEXITCODE" }
