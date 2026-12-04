@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { VERSION_PATTERN } from './release-version.mjs';
 import { stageMacEmbeddedCEF } from './stage-mac-embedded-cef.mjs';
-import { macPackageSigning, signMacApplication, signMacDiskImage, verifyMacDiskImage } from './sign-macos-package.mjs';
+import { createMacDiskImage, macPackageSigning, signMacApplication, signMacDiskImage, verifyMacDiskImage } from './sign-macos-package.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const minimumOS = '15.0';
@@ -28,9 +28,10 @@ if (edition === 'full' && !args.has('--cef-root')) throw Error('CEF SDK path is 
 if (!existsSync(join(repo, 'frontend/dist/index.html'))) throw Error('Build the frontend before packaging');
 const signing = macPackageSigning();
 
-const run = (command, parameters, { env = process.env, capture = false } = {}) =>
+const run = (command, parameters, { env = process.env, capture = false, captureErrors = false } = {}) =>
   execFileSync(command, parameters, {
-    cwd: repo, env, encoding: 'utf8', stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit',
+    cwd: repo, env, encoding: 'utf8',
+    stdio: capture || captureErrors ? ['ignore', capture ? 'pipe' : 'inherit', captureErrors ? 'pipe' : 'inherit'] : 'inherit',
   });
 const output = args.get('--output-dir');
 mkdirSync(output, { recursive: true });
@@ -102,7 +103,7 @@ try {
   mkdirSync(imageRoot);
   run('/usr/bin/ditto', [app, join(imageRoot, appName)]);
   symlinkSync('/Applications', join(imageRoot, 'Applications'));
-  run('/usr/bin/hdiutil', ['create', '-srcfolder', imageRoot, '-volname', 'DSH Work', '-format', 'UDZO', image]);
+  await createMacDiskImage(run, imageRoot, image);
   verifyMacDiskImage(run, image, appName, verifyApplication);
   signMacDiskImage(run, app, image, signing);
   run('/usr/bin/hdiutil', ['verify', image]);

@@ -1,7 +1,8 @@
 import {execFileSync} from 'node:child_process';
-import {existsSync, mkdtempSync, readdirSync, readlinkSync, rmdirSync} from 'node:fs';
+import {existsSync, mkdtempSync, readdirSync, readlinkSync, rmdirSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 
 export function macPackageSigning() {
   const requested = process.env.DSH_WORK_MAC_SIGN_IDENTITY?.trim() || '';
@@ -93,6 +94,26 @@ export function signMacDiskImage(run, app, image, {identity, notaryProfile}) {
   for (const path of [image, app]) {
     run('/usr/bin/xcrun', ['stapler', 'staple', path]);
     run('/usr/bin/xcrun', ['stapler', 'validate', path]);
+  }
+}
+
+export async function createMacDiskImage(run, source, image) {
+  // Use an unpublished staging path. A failed create may leave a partial image.
+  if (existsSync(image)) throw Error('Disk image staging path already exists');
+  const retryDelays = [2000, 4000];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      run('/usr/bin/hdiutil', ['create', '-srcfolder', source, '-volname', 'DSH Work', '-format', 'UDZO', image], {
+        env: {...process.env, LC_ALL: 'C'}, captureErrors: true,
+      });
+      return;
+    } catch (error) {
+      const busy = error.status === 1 && /^hdiutil: create failed - Resource busy\r?$/m.test(error.stderr ?? '');
+      if (!busy || attempt === retryDelays.length) throw error;
+      rmSync(image, {force: true});
+      console.warn(`hdiutil create reported Resource busy; retrying (${attempt + 1}/${retryDelays.length})`);
+      await delay(retryDelays[attempt]);
+    }
   }
 }
 

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import {existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {basename, join} from 'node:path';
 import test from 'node:test';
 
-import {signMacApplication, signMacDiskImage, verifyMacDiskImage} from './sign-macos-package.mjs';
+import {createMacDiskImage, signMacApplication, signMacDiskImage, verifyMacDiskImage} from './sign-macos-package.mjs';
 
 test('Developer ID signs nested code before its containers with per-role entitlements', t => {
   const root = mkdtempSync(join(tmpdir(), 'dsh-mac-signing-'));
@@ -58,6 +58,36 @@ test('Developer ID signs nested code before its containers with per-role entitle
     ['--verify', '--deep', '--strict', app],
     ['--verify', '--strict', image],
   ]);
+});
+
+test('disk image creation retries only a busy device and replaces the partial output', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-mac-image-'));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  const image = join(root, 'DSH Work.dmg');
+  const busy = Object.assign(Error('hdiutil failed'), {status: 1, stderr: 'hdiutil: create failed - Resource busy\n'});
+  const denied = Object.assign(Error('hdiutil failed'), {status: 1, stderr: 'hdiutil: create failed - Permission denied\n'});
+  let busyOnce = true;
+  await createMacDiskImage((_command, args) => {
+    const output = args.at(-1);
+    if (busyOnce) {
+      busyOnce = false;
+      writeFileSync(output, 'partial');
+      throw busy;
+    }
+    writeFileSync(output, 'complete', {flag: 'wx'});
+  }, root, image);
+  assert.equal(readFileSync(image, 'utf8'), 'complete');
+
+  unlinkSync(image);
+  let deniedOnce = true;
+  await assert.rejects(createMacDiskImage((_command, args) => {
+    if (deniedOnce) {
+      deniedOnce = false;
+      throw denied;
+    }
+    writeFileSync(args.at(-1), 'unexpected retry');
+  }, root, image), error => error === denied);
+  assert.equal(existsSync(image), false);
 });
 
 test('verifies the mounted app and ejects the image on success or verification failure', () => {
