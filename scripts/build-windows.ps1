@@ -2,8 +2,8 @@
 param(
     [ValidateSet('amd64', 'arm64')]
     [string]$Arch = 'amd64',
-    [string]$AppOutput = 'bin/dsh-work.exe',
-    [string]$CliOutput = 'bin/dsh-work-cli.exe',
+    [string]$AppOutput,
+    [string]$CliOutput,
     # Full release version for this build, for example 0.3.0-beta.2. When it is
     # not passed, the plain base version from build/config.yml is used and the
     # build is a local build without release identity.
@@ -18,6 +18,8 @@ param(
     # release is distributed unsigned.
     [string]$Publisher,
     [string]$CefSdkRoot,
+    [ValidateSet('full', 'lite')]
+    [string]$Edition = 'full',
     # Authenticode-sign the CEF runtime before publication, then the GUI and
     # CLI as -Publisher. The certificate is read
     # from the environment (scripts/windows-signing.ps1).
@@ -27,6 +29,10 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'release-version.ps1')
 . (Join-Path $PSScriptRoot 'windows-signing.ps1')
+. (Join-Path $PSScriptRoot 'windows-build-layout.ps1')
+$layout = Get-WindowsBuildLayout -Arch $Arch -Edition $Edition
+if (-not $AppOutput) { $AppOutput = "$($layout.Directory)/dsh-work.exe" }
+if (-not $CliOutput) { $CliOutput = "$($layout.Directory)/dsh-work-cli.exe" }
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $syso = Join-Path $root "wails_windows_$Arch.syso"
 $hadSyso = Test-Path -LiteralPath $syso
@@ -37,12 +43,19 @@ $appPath = Join-Path $root $AppOutput
 $cliPath = Join-Path $root $CliOutput
 $appDirectory = [IO.Path]::GetFullPath((Split-Path -Parent $appPath))
 $cliDirectory = [IO.Path]::GetFullPath((Split-Path -Parent $cliPath))
-if ($Arch -eq 'amd64' -and -not [string]::Equals($appDirectory, $cliDirectory, [StringComparison]::OrdinalIgnoreCase)) {
+if ($Arch -eq 'amd64' -and $Edition -eq 'full' -and -not [string]::Equals($appDirectory, $cliDirectory, [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Windows CEF build requires GUI and CLI outputs in one directory with their shared embedded-cef publication'
 }
 $release = Resolve-ReleaseVersion -ReleaseVersion $ReleaseVersion
 $version = $release.Version
 $cefPublication = Join-Path $appDirectory 'embedded-cef'
+if ($Edition -eq 'lite') {
+    foreach ($directory in @($appDirectory, $cliDirectory) | Select-Object -Unique) {
+        if (Test-Path -LiteralPath (Join-Path $directory 'embedded-cef')) {
+            throw "Lite output directory already contains a CEF publication: $directory. Use a separate output directory."
+        }
+    }
+}
 
 # The Windows version resource embedded in the binary comes from
 # build/windows/info.json, which scripts/sync-version.mjs writes from the same
@@ -50,7 +63,7 @@ $cefPublication = Join-Path $appDirectory 'embedded-cef'
 # disagree with the version it reports, so the build refuses to produce one.
 $infoPath = Join-Path $root 'build/windows/info.json'
 $infoMetadata = Get-Content -LiteralPath $infoPath -Raw | ConvertFrom-Json
-$infoProductVersion = [string]$infoMetadata.info.'0000'.ProductVersion
+$infoProductVersion = [string]$infoMetadata.info.'0409'.ProductVersion
 $infoFileVersion = [string]$infoMetadata.fixed.file_version
 if ($infoProductVersion -ne $version -or $infoFileVersion -ne $release.FileVersion) {
     throw "build/windows/info.json carries ProductVersion $infoProductVersion and file version $infoFileVersion, but this build is $version ($($release.FileVersion)). Run: node scripts/sync-version.mjs --release-version $version"
@@ -83,7 +96,7 @@ try {
         $backupCreated = $true
     }
     $cefDigest = ''
-    if ($Arch -eq 'amd64') {
+    if ($Arch -eq 'amd64' -and $Edition -eq 'full') {
         & (Join-Path $PSScriptRoot 'build-windows-cef.ps1') -SdkRoot $CefSdkRoot
         if ($LASTEXITCODE -ne 0) { throw 'Native CEF broker build failed' }
         $cefRoot = Join-Path $root 'bin/windows-cef-build/Release'
@@ -122,6 +135,10 @@ try {
     $env:CGO_ENABLED = '0'
     & go build -tags 'production,devtools' -trimpath -buildvcs=false "-ldflags=$ldflags" -o $appPath .
     if ($LASTEXITCODE -ne 0) { throw "dsh-work production build failed with exit code $LASTEXITCODE" }
+    $guiMetadata = [Diagnostics.FileVersionInfo]::GetVersionInfo($appPath)
+    if ($guiMetadata.ProductVersion -ne $version -or $guiMetadata.FileVersion -ne $release.FileVersion) {
+        throw "Built application has unexpected Windows version resources: product '$($guiMetadata.ProductVersion)', file '$($guiMetadata.FileVersion)'"
+    }
 
     & go build -tags production -trimpath -buildvcs=false "-ldflags=-w -s -X github.com/local/dsh-work/internal/version.Value=$version$identityFlags$cefFlags" -o $cliPath ./cmd/dsh-work
     if ($LASTEXITCODE -ne 0) { throw "dsh-work CLI production build failed with exit code $LASTEXITCODE" }
@@ -137,7 +154,7 @@ try {
     if ($Sign) {
         Invoke-AuthenticodeSign -Path @($appPath, $cliPath) -Publisher $identity.Publisher
     }
-    if ($Arch -eq 'amd64') {
+    if ($Arch -eq 'amd64' -and $Edition -eq 'full') {
         $verification = Start-Process -FilePath $appPath -ArgumentList 'cef-package-verify' -WindowStyle Hidden -Wait -PassThru
         if ($verification.ExitCode -ne 0) { throw 'Built application rejected its bound CEF publication' }
     }

@@ -229,6 +229,14 @@ const monoWithText: Paint = palette => {
 
 const isPaint = (value: string) => value !== "" && !/gradient|url\(/.test(value);
 
+// Pill control radii (999px on Glass) break multi-line cards, menus and textareas
+// that read DSH's sm/md radii, so cap pixel values while keeping smaller radii exact.
+const cappedRadius = (name: string, maxPx: number): Paint => palette => {
+  const value = palette.read(name);
+  const match = /^([\d.]+)px$/i.exec(value);
+  return match && Number(match[1]) > maxPx ? `${maxPx}px` : value;
+};
+
 const dshTokenSources: Record<string, Source[]> = {
   // surfaces
   "--dsw-alias-bg-base": [baseColor],
@@ -314,8 +322,8 @@ const dshTokenSources: Record<string, Source[]> = {
   "--dsw-alias-state-warn-label": [legible("#dd8629")],
   // shapes: tags, controls, then groups and dialogs
   "--dsw-radius-xs": ["--radius-tag"],
-  "--dsw-radius-sm": ["--radius-control"],
-  "--dsw-radius-md": ["--radius-control"],
+  "--dsw-radius-sm": [cappedRadius("--radius-control", 12)],
+  "--dsw-radius-md": [cappedRadius("--radius-control", 14)],
   "--dsw-radius-lg": ["--radius-group"],
   "--dsw-radius-xl": ["--radius-group"],
   "--dsw-radius-panel": ["--radius-group"],

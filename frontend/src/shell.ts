@@ -2,8 +2,9 @@ import {mountOverview} from "./overview-controller";
 import "./ui/overview-shell.css";
 import {Browser, Events, Window} from "@wailsio/runtime";
 import {bridgeOrigin} from "../../internal/desktopbridge/origin-policy";
-import {HostService, ShellService} from "../bindings/github.com/local/dsh-work/internal/desktopclient";
+import {HostService, SettingsService, ShellService} from "../bindings/github.com/local/dsh-work/internal/desktopclient";
 import {UpdateAction} from "../bindings/github.com/local/dsh-work/internal/daemon/models";
+import {currentAppearance, subscribeAppearance} from "./core/theme/appearance";
 import {copyReport, latestProblem} from "./diagnostics";
 import {controlTokenProperty, measureControls} from "./dsh-controls";
 import {dshDecorTokens, dshThemeTokens, dshTokenProperty, pageFrame, windowFrame, type Rgba} from "./dsh-theme";
@@ -46,6 +47,9 @@ export function mountShell() {
   brand.append(mark);
   const drag = document.createElement("div");
   drag.className = "shell-drag";
+  const statusSlot = document.createElement("div");
+  statusSlot.className = "shell-status-slot";
+  statusSlot.dataset.shellStatusSlot = "true";
   const controls = document.createElement("div");
   controls.className = "shell-controls";
   const modalMask = document.createElement("div");
@@ -75,7 +79,18 @@ export function mountShell() {
   const managerSurface = document.getElementById("manager-surface");
   const hostSurface = document.getElementById("host-surface");
 
-  let menuState: MenuState = {lifecycle: "Starting", busy: false, pet: {ready: false, visible: false}, updatePhase: "idle", window: {fullscreen: false, zoom: 1}, framed: false, dsh: null};
+  const isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+  document.documentElement.dataset.platform = isMac ? "darwin" : "other";
+  if (isMac) {
+    controls.hidden = true;
+    drag.addEventListener("dblclick", () => void Window.ToggleMaximise());
+  }
+  let menuState: MenuState = {
+    lifecycle: "Starting", busy: false, pet: {ready: false, visible: false}, updatePhase: "idle",
+    window: {fullscreen: false, zoom: 1}, framed: false, dsh: null,
+    appearanceMode: currentAppearance().mode,
+    platform: isMac ? "darwin" : "windows",
+  };
   let sendCommand: (id: string) => void = () => {};
   const setMenu = (patch: Partial<MenuState>) => {
     menuState = {...menuState, ...patch};
@@ -144,7 +159,8 @@ export function mountShell() {
       case "link": void Browser.OpenURL(links[action.target]).catch(report("open link")); break;
       case "devtools": void Window.OpenDevTools().catch(report("developer tools")); break;
       case "diagnostics": void copyDiagnostics().catch(report("copy diagnostics")); break;
-      case "settings": void ShellService.OpenSettings(action.section); break;
+      case "settings": void ShellService.OpenSettings(action.section).catch(report("open settings")); break;
+      case "appearance-mode": void SettingsService.SetAppearance(currentAppearance().theme, action.mode).catch(report("set appearance mode")); break;
       case "update": void checkUpdates().catch(report("check updates")); break;
       case "about": void ShellService.OpenSettings("about"); break;
       case "pet": void busyAction(async () => { menuState.pet = await ShellService.SetPetVisible(!menuState.pet.visible); }); break;
@@ -165,7 +181,7 @@ export function mountShell() {
     else frame.contentWindow?.focus();
   }, () => { void embeddedBrowser.closeMenu().catch(report("resume browser")); });
   menuBar.render(menuState);
-  bar.append(brand, menuBar.element, drag, modalMask, controls);
+  bar.append(brand, menuBar.element, statusSlot, drag, modalMask, controls);
   document.body.prepend(bar);
   document.body.append(toast.element);
   document.body.append(frame);
@@ -418,6 +434,7 @@ export function mountShell() {
     controls.querySelectorAll<HTMLElement>("[data-label-key]").forEach(button => button.setAttribute("aria-label", t(button.dataset.labelKey!)));
     void syncMaximised();
   });
+  subscribeAppearance(appearance => setMenu({appearanceMode: appearance.mode}));
   Events.On("lifecycle", event => setMenu({lifecycle: String((event.data as {state?: string} | undefined)?.state ?? menuState.lifecycle)}));
   Events.On("update-state", event => {
     const update = (event.data ?? {}) as {phase?: string; targetVersion?: string};
@@ -581,6 +598,11 @@ export function mountShell() {
       frame.contentWindow?.focus();
       return;
     }
+    if (event.code === "Comma" && !event.altKey && !event.shiftKey && (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) {
+      event.preventDefault();
+      void ShellService.OpenSettings("settings");
+      return;
+    }
     const windowAction = windowKeyAction(event);
     if (windowAction && !event.defaultPrevented) {
       event.preventDefault();
@@ -608,7 +630,8 @@ export function mountShell() {
   const syncWindow = async () => {
     const [fullscreen, zoom] = await Promise.all([Window.IsFullscreen(), Window.GetZoom()]);
     const layoutChanged = fullscreen !== menuState.window.fullscreen || zoom !== menuState.window.zoom;
-    controls.hidden = fullscreen;
+    controls.hidden = fullscreen || isMac;
+    document.documentElement.toggleAttribute("data-shell-fullscreen", fullscreen);
     setMenu({window: {fullscreen, zoom}});
     if (layoutChanged) embeddedBrowser.layoutChanged(true);
   };

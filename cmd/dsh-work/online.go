@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/local/dsh-work/internal/app"
@@ -79,15 +81,30 @@ func tryOnline(args []string, stdout io.Writer) (bool, error) {
 	if root := os.Getenv("DSH_WORK_DESKTOP_ROOT"); root != "" && os.Getenv("DSH_WORK_DESKTOP_REPORT") != "" {
 		identity = root
 	}
-	c := daemon.NewClient(identity)
+	waitForStop := args[0] == "stop" && hasFlag(args[1:], "--wait")
+	var owner daemon.ProcessPeer
+	if waitForStop && len(args) == 3 && args[1] == "--wait" && strings.HasPrefix(args[2], "--dev-owner=") {
+		pidText, startText, _ := strings.Cut(strings.TrimPrefix(args[2], "--dev-owner="), ":")
+		pid, pidErr := strconv.ParseUint(pidText, 10, 32)
+		started, startErr := strconv.ParseUint(startText, 10, 64)
+		if pidErr != nil || startErr != nil || pid == 0 || started == 0 {
+			return true, fmt.Errorf("invalid development daemon process identity")
+		}
+		owner = daemon.ProcessPeer{PID: uint32(pid), Started: started}
+	}
+	var c *daemon.Client
+	if owner.PID != 0 {
+		c = daemon.NewProcessClient(identity, owner)
+	} else {
+		c = daemon.NewClient(identity)
+	}
 	defer c.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	var state daemon.Snapshot
-	waitForStop := args[0] == "stop" && hasFlag(args[1:], "--wait")
 	err := c.JSON(ctx, "/snapshot", nil, &state)
 	if err != nil {
-		if waitForStop {
+		if waitForStop && owner.PID == 0 {
 			requestDesktopUIStop(identity)
 			if waitErr := waitForDaemonStop(identity, state.Root, 30*time.Second); waitErr != nil {
 				return true, waitErr
@@ -102,6 +119,9 @@ func tryOnline(args []string, stdout io.Writer) (bool, error) {
 	if state.Protocol != daemon.Protocol {
 		return true, fmt.Errorf("background protocol mismatch")
 	}
+	if owner.PID != 0 && state.Update.CurrentVersion != "development" {
+		return true, fmt.Errorf("refusing to restart a non-development daemon")
+	}
 	m := onlineManager{client: c}
 	switch args[0] {
 	case "status":
@@ -113,11 +133,17 @@ func tryOnline(args []string, stdout io.Writer) (bool, error) {
 		if args[0] == "restart" {
 			method = "Restart"
 		}
-		if waitForStop {
+		if waitForStop && owner.PID == 0 {
 			requestDesktopUIStop(identity)
 		}
+		quitContext := context.Background()
+		if owner.PID != 0 {
+			var cancelQuit context.CancelFunc
+			quitContext, cancelQuit = context.WithTimeout(quitContext, 30*time.Second)
+			defer cancelQuit()
+		}
 		var status lifecycle.Status
-		err := c.Call(context.Background(), "HostService", method, "workspace", nil, &status)
+		err := c.Call(quitContext, "HostService", method, "workspace", nil, &status)
 		if err != nil {
 			return true, err
 		}

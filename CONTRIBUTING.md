@@ -1,67 +1,55 @@
+English | [简体中文](docs/zh-CN/CONTRIBUTING.md) | [日本語](docs/ja-JP/CONTRIBUTING.md)
+
 # Contributing to DSH Work
 
-## Contribution licensing
+## Contributor licensing
 
-The project uses AGPL-3.0-only and reserves discretionary written exceptions.
-Before submitting copyrightable code, contact the maintainer through a
-[licensing inquiry](https://github.com/dsh-work-dev/dsh-work/issues) to arrange
-a contributor agreement covering AGPL distribution and separate licensing.
-The agreement must identify the contributor and contributions, confirm their
-authority (including employer permission where needed), and expressly address
-commercial relicensing rights. Maintainers must not
-merge external copyrightable contributions until the agreement has been
-executed and retained. A PR submission or sign-off alone does not grant
-commercial relicensing rights. Agreements are retained privately, not in public
-PRs. See [Licensing](docs/licensing.md).
+DSH Work uses `AGPL-3.0-only` and reserves discretionary written licensing exceptions. Before submitting copyrightable code, open a [licensing inquiry](https://github.com/dsh-work-dev/dsh-work/issues) to execute a contributor agreement covering both AGPL distribution and commercial relicensing.
+
+A pull request or sign-off alone does not grant commercial relicensing rights. Maintainers do not merge external copyrightable contributions until a signed agreement is on file. Agreements are stored privately, not in public PRs. See [docs/licensing.md](docs/licensing.md).
 
 ## Toolchain
 
-Use the repository-pinned toolchain from `toolchain.lock.json`:
+Use the versions pinned in `toolchain.lock.json`:
 
-- Go 1.25.14;
-- Wails CLI and module v3.0.0-beta.16;
-- Node.js 24.9.0 or newer;
-- npm 11 or newer (dependencies are pinned by `frontend/package-lock.json`).
+- Go `1.25.14`
+- Wails CLI and Go module `v3.0.0-beta.16`
+- Node.js `>= 24.9.0`
+- npm `>= 11` (frontend dependencies pinned by `frontend/package-lock.json`)
 
-Use the machine's resolved Go, Node, npm and Wails environment. Do not relocate
-module caches, package-manager stores or tool caches to work around sandbox or
-permission failures.
+Use your machine's resolved Go, Node, npm, and Wails environment. Do not relocate `GOPROXY`, `GOCACHE`, `GOMODCACHE`, npm cache, or pnpm store paths to work around sandbox errors.
 
-Install the locked frontend dependencies with:
+Install frontend dependencies:
 
-```powershell
+```bash
 wails3 task frontend:install
 ```
 
-The real DSH smoke test also needs the pinned local fixture. Installing it is an
-explicit development action:
+Install the pinned local DSH fixture for real-DSH smoke tests (explicit dev action; normal app startup never runs this):
 
-```powershell
+```bash
 wails3 task setup:dsh
 ```
 
-Normal application startup never runs this setup task or downloads a runtime.
-
 ## Development workflow
 
-Run the Wails development loop:
+Start the Wails development loop:
 
-```powershell
+```bash
 wails3 task dev
 ```
 
-To check the running UI without taking over the mouse or screen, follow
-[Verifying the running app](docs/agent-verification.md).
+To inspect the running UI without taking over the mouse or keyboard, follow [docs/verification.md](docs/verification.md).
 
-Run the complete local verification suite before review:
+Run all local checks before opening a PR:
 
-```powershell
+```bash
 wails3 task verify
 ```
 
-Useful narrower checks are:
+Targeted checks:
 
-```powershell
+```bash
 wails3 task format:check
 wails3 task test
 wails3 task frontend:test
@@ -70,124 +58,71 @@ wails3 task frontend:build
 wails3 task docs:check
 ```
 
-On Windows, verify the real DSH tracer bullet after installing the fixture:
+Build and run binaries:
 
-```powershell
-wails3 task test:windows-real-dsh
-```
-
-Exercise the integrated native desktop channel, streams and lifecycle with:
-
-```powershell
-wails3 task test:desktop
-```
-
-Build and run the desktop application with:
-
-```powershell
+```bash
 wails3 task build
+wails3 task build:dsh-work
 wails3 task run
 ```
 
-To build the Windows per-user installer locally, use a Windows environment
-with the pinned NSIS version (`3.12.0`):
+Platform-specific checks and packaging:
 
-```powershell
-wails3 task package:windows
+- Windows real-DSH tracer bullet: `wails3 task test:windows-real-dsh`
+- Windows integrated desktop lifecycle: `wails3 task test:desktop`
+- Windows per-user NSIS installer (requires NSIS `3.12.0` on `PATH` or default install location): `wails3 task package:windows`
+- macOS Apple Silicon app and DMG (requires `DSH_WORK_MAC_CEF_SDK`): `wails3 task package:darwin`
+
+## Manager CLI
+
+`bin/dsh-work-cli` connects to the running per-user daemon for online operations. When no daemon is reachable, it falls back to locked offline access for manager commands (never bypassing an active lock). `status` and `restart` require a running daemon. `stop --wait` is idempotent when stopped. The CLI never starts the daemon automatically.
+
+```bash
+bin/dsh-work-cli status
+bin/dsh-work-cli runtime list
+bin/dsh-work-cli profile list
+bin/dsh-work-cli use --runtime "<runtime-id>" --data-directory dsh-work --profile dsh-work
+bin/dsh-work-cli plugin list --data-directory dsh-work --profile dsh-work
 ```
 
-The packaging task discovers `makensis.exe` from PATH, the official default
-NSIS install directories, and the official uninstall registration. A newly
-installed NSIS can therefore be used from the current shell; custom install
-locations should add their `Bin` directory to PATH.
+## Release branches
 
-The installer and its SHA-256 file are written to `bin`. The same amd64
-packaging flow can be started manually from GitHub Actions: open the
-`dsh-work PC` workflow, choose `Run workflow`, select the branch, and run it.
-
-The manager CLI is built by `wails3 task build:dsh-work`. It connects to the
-running per-user daemon for online operations. When no daemon is reachable,
-manager commands use offline access under the existing manager lock; they do
-not bypass a lock held by another process. `status` and `restart` require a
-running daemon. `stop --wait` is idempotent when no daemon is reachable: it
-waits for any UI endpoint and manager lock to disappear, then reports stopped.
-The CLI does not start the daemon automatically.
-
-Replace `<runtime-id>` below with an installed runtime ID returned by
-`runtime list`.
-
-```powershell
-bin\dsh-work-cli.exe status
-bin\dsh-work-cli.exe runtime list
-bin\dsh-work-cli.exe profile list
-bin\dsh-work-cli.exe use --runtime "<runtime-id>" --data-directory dsh-work --profile web
-bin\dsh-work-cli.exe plugin list --data-directory dsh-work --profile web
-```
-
-## DSH release channels
-
-Use `main` for DSH release candidates and stable releases. Use the literal
-`dsh-preview` branch for DSH alpha releases; it has no `codex/` prefix. Land
-ordinary DSH Work changes on `main` and merge them into `dsh-preview` so alpha
-compatibility work stays current. Pin and verify an exact DSH version on each
-branch before changing its runtime.
+- `main`: DSH release candidates and stable releases.
+- `dsh-preview`: DSH alpha releases. Land ordinary changes on `main` and merge into `dsh-preview`. Pin and verify an exact DSH version on each branch before switching runtimes.
 
 ## Engineering rules
 
-- Build one end-to-end slice at a time.
-- Keep operating-system and DSH details behind narrow adapters.
-- Prefer mature maintained dependencies for general-purpose functionality.
-  Custom infrastructure needs a recorded boundary or safety reason.
-- Keep policy and lifecycle state in domain modules; Wails, DSH and operating
-  system primitives stay at the edges.
-- Return typed results and stable error codes. Do not parse presentation text as
-  a control protocol.
-- Give every process, goroutine, timer, subscription and buffer one owner and a
-  bounded lifetime.
-- Propagate cancellation and verify cleanup on every terminal path.
-- Preserve user-owned DSH data by default. Safely replace persisted DSH Work
-  state; the manager State follows the field-compatible contract in
-  [Manager persistence](docs/architecture.md#manager-persistence),
-  while global Host preferences remain versioned.
-- Never expose arbitrary native methods to WebView content or log credentials,
-  cookies, sensitive form values or full page content.
-- Put platform differences inside platform adapters and report unsupported
-  production behavior honestly.
-
-Interface changes must cover loading, ready, busy, disabled, cancellation and
-failure states as applicable. Use semantic tokens, visible keyboard focus,
-accessible names and concise user-facing copy. Detailed product UI rules live
-in [interface standards](docs/standards/interface.md).
+- Ship one end-to-end slice at a time.
+- Keep OS, Wails, and DSH details behind narrow adapters. Keep policy and lifecycle state in domain modules.
+- Prefer mature, maintained dependencies over custom infrastructure. Record the reason when custom code is required.
+- Return typed results and stable `lifecycle.ErrorCode` values. Never parse display text as a control protocol.
+- Give every process, goroutine, timer, subscription, and buffer one owner and a bounded lifetime. Propagate cancellation and verify cleanup on every terminal path.
+- Preserve user-owned DSH data by default. Document compatibility contracts for any persisted or wire format change.
+- Never expose arbitrary native methods to WebView content, and never log credentials, tokens, cookies, sensitive form inputs, or full page content.
+- Keep platform differences inside platform adapters and report unsupported behavior honestly.
+- Follow [docs/ui-spec.md](docs/ui-spec.md) for all interface changes.
 
 ## RED knowledge workflow
 
-`red.toml` defines the repository's Research, Evolve and Document locations:
+`red.toml` maps the repository's Research, Evolve, and Document locations:
 
-- decision-blocking unknowns and evidence belong in `.research/`;
-- clear but unaccepted or incomplete changes belong in `.evolve/`;
-- accepted project facts and rules belong in the Document paths.
+- `.research/records/` — unresolved investigations and evidence (local, not tracked in Git).
+- `.evolve/` — active or proposed changes (local, not tracked in Git).
+- Document paths (`README*.md`, `CONTRIBUTING.md`, `COMMERCIAL.md`, `AGENTS.md`, `docs/**`) — accepted end-state specifications.
 
-When an Evolve item is accepted, update the affected Document sources. Run RED
-after changing its configuration or artifacts:
+Update Document paths when changes are accepted, keep formal docs synchronized in `en`, `zh-CN`, and `ja-JP`, and verify with:
 
-```powershell
+```bash
 red check --json
+wails3 task docs:check
 ```
 
-## Public documentation and pull requests
+## Review checklist
 
-Repository documentation is public. Do not add private research, competitive
-analysis, unpublished targets, customer-identifying information, credentials,
-tokens or raw diagnostic bundles.
+Before requesting review, confirm:
 
-Before review, confirm that:
-
-- observable behavior and accepted documentation agree;
-- boundary or dependency decisions are stated, with their reasons, in the
-  document section for the feature or boundary they govern;
-- cancellation, failure and cleanup paths are tested;
-- persisted or wire-format changes document their compatibility contract;
-  versioned contracts carry a marker, while explicitly field-compatible
-  unversioned contracts are recorded in the decisions register;
-- logs, diagnostics and fixtures contain no sensitive data;
-- the affected platform and interface states have appropriate evidence.
+- Observable behavior matches the end-state docs in all three languages.
+- Key boundary or dependency decisions are recorded in the governing doc section.
+- Cancellation, failure, and cleanup paths are covered by contract or E2E tests.
+- Logs, diagnostics, and fixtures contain no secrets or personal data.
+- `wails3 task verify` passes cleanly.

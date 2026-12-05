@@ -9,6 +9,7 @@ import {
   ShellService,
 } from "../bindings/github.com/local/dsh-work/internal/desktopclient";
 import type {Snapshot as ManagerSnapshot, PluginInfo} from "../bindings/github.com/local/dsh-work/internal/dshmanager";
+import {fetchCapabilities, subscribeCapabilities} from "./core/capabilities";
 import {mountDashboard} from "./dashboard";
 import type {DashboardPeriod, DashboardSettingsSection} from "./dashboard-model";
 import {currentLocale, subscribeLocale, t} from "./i18n";
@@ -147,7 +148,7 @@ export function mountOverview(container: HTMLElement, navigation: {openSession(i
     const read = OverviewService.GetSnapshot(selected, locale, -new Date().getTimezoneOffset() * 60);
     active = read;
     try {
-      const [hostResult, managerResult, source, automation, preferences, update, problems, pet] = await Promise.allSettled([
+      const [hostResult, managerResult, source, automation, preferences, update, problems, pet, capabilities] = await Promise.allSettled([
         HostService.GetWorkspaceStatus(),
         ManagerService.GetSnapshot(),
         read,
@@ -156,6 +157,7 @@ export function mountOverview(container: HTMLElement, navigation: {openSession(i
         HostService.GetUpdateState(),
         DiagnosticsService.GetProblems(),
         ShellService.GetPet(),
+        fetchCapabilities(),
       ] as const);
       if (active !== read) return;
       manager = settled(managerResult);
@@ -175,6 +177,7 @@ export function mountOverview(container: HTMLElement, navigation: {openSession(i
           problems: settled(problems),
           pet: settled(pet),
           plugins: currentPlugins(),
+          capabilities: settled(capabilities),
         }),
       );
     } finally {
@@ -197,6 +200,7 @@ export function mountOverview(container: HTMLElement, navigation: {openSession(i
     Events.On("lifecycle", () => void refresh()),
     Events.On("automation", () => void refresh()),
     Events.On("settings", () => void refresh()),
+    subscribeCapabilities(() => void refresh()),
     subscribeLocale(() => {
       cancelRefresh();
       void refresh();

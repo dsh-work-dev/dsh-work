@@ -1,42 +1,30 @@
-# DSH Work documentation
+English | [简体中文](zh-CN/README.md) | [日本語](ja-JP/README.md)
 
-This directory contains the accepted project knowledge for DSH Work. It
-describes the product as it exists and the rules current implementation must
-preserve.
+# DSH Work Documentation
 
-## Reading map
+This directory holds the accepted end-state specifications for DSH Work. Every document describes what the system does today and the contracts code must preserve.
 
-1. [Product](product.md) — purpose, ownership and current capabilities.
-2. [Architecture](architecture.md) — implemented modules, dependency direction,
-   transport boundaries and runtime invariants.
-3. [Desktop Pet](desktop-pet.md) — the Host-owned Pet surface, persistence,
-   interaction and current release limits.
-4. [Version recovery](version-recovery.md) — verified snapshots, package-manager
-   restoration, failure policy and supported limits.
-5. [Settings and startup](settings.md) — navigation, selective hierarchy and
-   contextual feedback.
-   [Overview](overview.md) — the overview page's tiles, layout editing, data
-   sources and why DSH Work draws it.
-6. [Safety standards](standards/safety.md) — authority, data and failure
-   containment rules.
-7. [Interface standards](standards/interface.md) — trusted UI, copy, states and
-   accessibility rules.
-8. [Verifying the running app](agent-verification.md) — driving the dev build
-   over CDP instead of taking over the desktop.
-9. [Set up browser control](browser-setup.md) — enable, install, bind, repair and
-   update the Chrome/Edge extension and its components.
-10. [Licensing](licensing.md) — AGPL and commercial options, contribution rights
-    and release obligations.
-11. [Responding to suspected infringement](enforcement.md) — ownership records,
-    evidence preservation, compliance notices and escalation.
-12. [Name and brand use](branding.md) — DSH Work spelling, technical identifiers,
-    visual assets, attribution and third-party distributions.
+## Specifications
 
-Design decisions live with the feature or boundary they govern: each section
-states the current choice, why it was made, what was rejected and when to
-revisit it. When a decision changes, rewrite that section; Git keeps the
-history.
+| Document | Scope |
+|---|---|
+| [product.md](product.md) | Purpose, domain glossary, ownership boundaries, privacy contract, capabilities, and platform status |
+| [architecture.md](architecture.md) | Process topology, module map, IPC, host plugins, storage layout, installers, logging, and runtime invariants |
+| [ui-spec.md](ui-spec.md) | Multi-surface UI architecture, Solid 2.0 + framework-agnostic core, design system, dual-layer theme engine, Shell, Startup, Settings 2.0, Overview 2.0, and Desktop Pet |
+| [automation.md](automation.md) | Chrome/Edge browser control, embedded CEF browser, Windows and macOS computer control, and component management |
+| [recovery-and-releases.md](recovery-and-releases.md) | Version snapshots, restore transactions, failure policies, release channels, update trust, and feed promotion |
+| [verification.md](verification.md) | Safety standards, local verification gates, CDP UI inspection, and test boundaries |
+| [branding.md](branding.md) | Product name (`DSH Work`) vs technical identifiers (`dsh-work`), visual assets, forks, and trademark boundaries |
+| [licensing.md](licensing.md) | `AGPL-3.0-only` scope, separately licensed components, contributor agreements, and release checklist |
+| [enforcement.md](enforcement.md) | Ownership records, evidence preservation, allegation assessment, compliance notices, and escalation |
 
-Domain terminology and ownership rules are maintained in
-[CONTEXT.md](../CONTEXT.md). Development setup, tests and engineering workflow
-are maintained in [CONTRIBUTING.md](../CONTRIBUTING.md).
+## Root documents
+
+- [README.md](../README.md) — overview and quick start
+- [CONTRIBUTING.md](../CONTRIBUTING.md) — toolchain, build/test workflow, CLI usage, and engineering rules
+- [COMMERCIAL.md](../COMMERCIAL.md) — licensing exceptions and reservation of rights
+- [AGENTS.md](../AGENTS.md) — repository rules for automated coding agents (English canonical)
+
+## Maintaining decisions
+
+Technical decisions live in the specification section they govern, stating the current choice, rationale, rejected options, and revisit conditions. When a decision changes, rewrite that section in place; Git preserves history.

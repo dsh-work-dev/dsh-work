@@ -66,6 +66,11 @@ test("shapes, shadows and the interface font follow the theme", () => {
   assert.equal(tokens["--dsw-font-family"], "Tahoma, sans-serif");
   assert.equal(tokens["--dsw-font-family-brand"], "Tahoma, sans-serif");
   assert.equal(tokens["--dsw-font-mono"], "\"Cascadia Mono\", Tahoma, monospace", "CJK in DSH's mono rows takes the interface font, not a serif fallback");
+  const glass = dshThemeTokens(name => ({"--radius-tag": "999px", "--radius-control": "999px", "--radius-group": "20px"})[name] ?? "", isColor);
+  assert.equal(glass["--dsw-radius-xs"], "999px", "pill tags stay pill-shaped");
+  assert.equal(glass["--dsw-radius-sm"], "12px", "pill control radius is capped so multi-line cards and menus stay usable");
+  assert.equal(glass["--dsw-radius-md"], "14px");
+  assert.equal(glass["--dsw-radius-lg"], "20px");
 });
 
 test("theme borders and shadows become DSH's raised and floating decoration", () => {

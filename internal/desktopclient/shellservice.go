@@ -202,8 +202,8 @@ func (s *ShellService) publishBuiltinComponents(surface string) {
 }
 
 var shellSettingsSections = map[string]bool{
-	"overview": true, "settings": true, "notifications": true, "browser": true, "computer": true, "pets": true, "splash": true,
-	"runtimes": true, "profiles": true, "plugins": true, "data-directories": true, "diagnostics": true, "about": true,
+	"overview": true, "settings": true, "notifications": true, "themes": true, "browser": true, "computer": true, "pets": true, "splash": true,
+	"runtimes": true, "profiles": true, "plugins": true, "permissions": true, "privacy": true, "data-directories": true, "diagnostics": true, "about": true,
 }
 
 // OpenSettings shows dsh-work Settings at a section the shell menu offers.

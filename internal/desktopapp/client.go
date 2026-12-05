@@ -107,13 +107,17 @@ func runDesktopClient(identity string, resources Resources) error {
 		}
 		embeddedUserData = locations.Snapshot().Current.UserData
 	}
+	cacheRoot := paths.CacheRoot
 	webviewRoot := paths.CacheRoot
 	if root := os.Getenv("DSH_WORK_DESKTOP_ROOT"); root != "" && os.Getenv("DSH_WORK_DESKTOP_REPORT") != "" {
-		webviewRoot = filepath.Join(root, "cache")
+		cacheRoot = filepath.Join(root, "cache")
+		webviewRoot = cacheRoot
 	}
 	if root := embeddedDevelopmentRoot(); root != "" {
+		cacheRoot = filepath.Join(root, "cache")
 		webviewRoot = filepath.Join(root, "cache", "ui-"+os.Getenv("DSH_WORK_EMBEDDED_UI_INSTANCE"))
 	}
+	setEmbeddedCacheRoot(cacheRoot)
 	webviewDataPath := filepath.Join(webviewRoot, "webview")
 	defer client.Close()
 	manager := remoteManagerSnapshot{client: client}
@@ -369,7 +373,11 @@ func runDesktopClient(identity string, resources Resources) error {
 			return
 		}
 		workOptions := newOptions(primarySurface)
-		workOptions.Frameless = true
+		if runtime.GOOS == "darwin" {
+			workOptions.Mac.TitleBar = application.MacTitleBarHiddenInset
+		} else {
+			workOptions.Frameless = true
+		}
 		workOptions.URL = workspaceURL(manager, section)
 		// Composition hosting moves hit-testing to the native window: edge
 		// resizing and the caption/caption-button regions (Snap layouts) no

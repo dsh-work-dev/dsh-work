@@ -9,6 +9,8 @@ export const dshMenuCommands: readonly string[] = [
 export type DshCommandState = "ready" | "unbound" | "unavailable";
 export interface DshCommand { id: string; keys: string[]; state: DshCommandState }
 
+export type AppearanceModeChoice = "system" | "light" | "dark";
+
 export interface MenuState {
   lifecycle: string;
   busy: boolean;
@@ -22,14 +24,21 @@ export interface MenuState {
   dsh: Map<string, DshCommand> | null;
   /** Live open state reported by the DSH AppFrame; undefined until its first report. */
   sidebarLeftOpen?: boolean;
+  /** Current appearance mode preference for View menu quick switching. */
+  appearanceMode?: AppearanceModeChoice;
+  /** Host OS platform for native shortcut display ("darwin" uses Command symbols). */
+  platform?: "darwin" | "windows" | "linux";
 }
 
-export type SettingsSection = "overview" | "settings" | "notifications" | "browser" | "computer" | "pets" | "splash" | "runtimes" | "profiles" | "plugins" | "data-directories" | "diagnostics" | "about";
+export type SettingsSection = "overview" | "settings" | "notifications" | "themes" | "splash" | "pets" | "browser" | "computer" | "runtimes" | "profiles" | "plugins" | "permissions" | "privacy" | "data-directories" | "diagnostics" | "about";
 export type WindowAction = "close" | "zoom-in" | "zoom-out" | "zoom-reset" | "fullscreen";
 /** Window actions with keys of their own, handled by the shell and forwarded by the DSH plugin. */
 export const keyedWindowActions: readonly WindowAction[] = ["zoom-in", "zoom-out", "zoom-reset", "fullscreen"];
 const windowKeys: Partial<Record<WindowAction, string[]>> = {
   "zoom-in": ["Ctrl", "+", "="], "zoom-out": ["Ctrl", "+", "-"], "zoom-reset": ["Ctrl", "+", "0"], "fullscreen": ["F11"],
+};
+const macWindowKeys: Partial<Record<WindowAction, string[]>> = {
+  "zoom-in": ["⌘", "="], "zoom-out": ["⌘", "-"], "zoom-reset": ["⌘", "0"], "fullscreen": ["⌃", "⌘", "F"],
 };
 
 type KeyFacts = Pick<KeyboardEvent, "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">;
@@ -47,6 +56,7 @@ export function windowKeyAction(event: KeyFacts): WindowAction | undefined {
 export type LinkTarget = "docs" | "feedback-desktop" | "feedback-dsh";
 export type MenuAction =
   | {kind: "settings"; section: SettingsSection} | {kind: "window"; action: WindowAction} | {kind: "link"; target: LinkTarget}
+  | {kind: "appearance-mode"; mode: AppearanceModeChoice}
   | {kind: "pet"} | {kind: "refresh"} | {kind: "restart"} | {kind: "quit"}
   | {kind: "update"} | {kind: "about"} | {kind: "diagnostics"} | {kind: "devtools"} | {kind: "dsh"; id: string};
 export interface MenuItem { type: "item"; key: string; label: string; enabled: boolean; checked?: boolean; keys?: string[]; hint?: string; action: MenuAction }
@@ -65,6 +75,8 @@ function updateLabelKey(phase: string): string {
 }
 
 export function buildMenus(state: MenuState, t: (key: string) => string): Menu[] {
+  const mac = state.platform === "darwin";
+  const activeKeys = mac ? macWindowKeys : windowKeys;
   const restartable = !state.busy && state.lifecycle !== "Starting" && state.lifecycle !== "Stopping";
   const quittable = !state.busy && state.lifecycle !== "Stopping";
   const host = (key: string, action: MenuAction, enabled = true): MenuItem => ({type: "item", key, label: t(`shell.menu.${key}`), enabled, action});
@@ -72,7 +84,12 @@ export function buildMenus(state: MenuState, t: (key: string) => string): Menu[]
     type: "item", key: `settings.${section}`, label: t(`manager.${label}`), enabled: true,
     action: {kind: "settings", section},
   });
-  const windowItem = (key: string, action: WindowAction, enabled = true): MenuItem => ({...host(key, {kind: "window", action}, enabled), keys: windowKeys[action]});
+  const appearanceMode = (mode: AppearanceModeChoice): MenuItem => ({
+    type: "item", key: `appearance.${mode}`, label: t(`appearance.${mode}`), enabled: true,
+    checked: state.appearanceMode === mode,
+    action: {kind: "appearance-mode", mode},
+  });
+  const windowItem = (key: string, action: WindowAction, enabled = true): MenuItem => ({...host(key, {kind: "window", action}, enabled), keys: activeKeys[action]});
   const dsh = (id: string): MenuItem => {
     const command = state.dsh?.get(id);
     const ready = command?.state === "ready";
@@ -105,15 +122,12 @@ export function buildMenus(state: MenuState, t: (key: string) => string): Menu[]
       windowItem("zoomReset", "zoom-reset", state.window.zoom !== 1),
       {...windowItem("fullscreen", "fullscreen"), checked: state.window.fullscreen},
       separator,
+      appearanceMode("system"), appearanceMode("light"), appearanceMode("dark"),
+      separator,
       {...host("showPet", {kind: "pet"}, !state.busy && state.pet.ready), checked: state.pet.visible},
     ]},
     {id: "settings", label: t("shell.menu.settings"), badge: false, items: [
-      settings("settings", "general"), settings("notifications", "notifications"), settings("browser", "browser"), settings("computer", "computer"), settings("pets", "pets"), settings("splash", "splash"),
-      separator,
-      settings("runtimes", "runtimes"), settings("profiles", "profiles"), settings("plugins", "plugins"),
-      separator,
-      settings("data-directories", "dataDirectories"),
-      settings("diagnostics", "diagnostics"),
+      {...host("openSettings", {kind: "settings", section: "settings"}), key: "settings.settings", keys: mac ? ["⌘", ","] : ["Ctrl", "+", ","]},
       separator,
       dsh("settings.open"),
     ]},

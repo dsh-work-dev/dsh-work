@@ -25,10 +25,10 @@
     radial-gradient(ellipse 70% 60% at 60% 95%, #ffc6e5 0%, transparent 65%),
     linear-gradient(160deg, #eef0fb, #f7f2fb);
 
-  --accent: #7c5cff;
+  --accent: #6a48f5;
   --on-accent: #ffffff;
   --outline: rgb(27 29 42 / 25%);
-  --failed: #e5484d;
+  --failed: #d13438;
   --on-failed: #ffffff;
   --danger: #c9303a;
 
@@ -47,7 +47,9 @@
   --row-pad-y: 14px;
   --row-pad-x: 20px;
 
-  --radius-control: 999px;
+  --radius-control: 12px;
+  --radius-button: 999px;
+  --radius-select: 999px;
   --radius-group: 20px;
   --radius-tag: 999px;
   --radius-switch: 999px;
@@ -78,11 +80,12 @@
   --icon-cap: round;
   --icon-join: round;
   --nav-border: 1px solid var(--line);
+  --surface-blur: blur(22px) saturate(150%);
+  --tab-active-bg: var(--nav-active-bg);
 }
 
 :root[data-theme-id="glass"][data-theme="dark"] {
   color-scheme: dark;
-  --switch-on-thumb: #ffffff;
   --canvas: #0b0d1c;
   --text: #f2f3ff;
   --muted: #b3b6d6;
@@ -130,7 +133,7 @@
 }
 
 :root[data-theme-id="glass"] body { background: var(--aurora) fixed; }
-:root[data-theme-id="glass"] :is(.shell-content, .startup-backdrop) { background: var(--aurora); background-attachment: fixed; }
+:root[data-theme-id="glass"] :is(.shell-content, .startup-backdrop, .overview-shell) { background: var(--aurora); background-attachment: fixed; }
 :root[data-theme-id="glass"] :is(.shell-nav, .group, .notice, dialog, .startup-diagnostics) {
   -webkit-backdrop-filter: var(--surface-blur);
   backdrop-filter: var(--surface-blur);

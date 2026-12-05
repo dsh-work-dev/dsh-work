@@ -3,8 +3,9 @@
 		"file_version": "0.1.0.0"
 	},
 	"info": {
-		"0000": {
+		"0409": {
 			"ProductVersion": "0.1.0",
+			"FileVersion": "0.1.0.0",
 			"CompanyName": "dsh-work",
 			"FileDescription": "DSH Work",
 			"LegalCopyright": "Copyright 2026 DSH Work",

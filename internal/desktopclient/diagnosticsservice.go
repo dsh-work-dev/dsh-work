@@ -8,31 +8,42 @@ import (
 	"github.com/local/dsh-work/internal/diagnostics"
 )
 
-type DiagnosticsService struct { Client *daemon.Client; Local *app.DiagnosticsService }
+type DiagnosticsService struct {
+	Client *daemon.Client
+	Local  *app.DiagnosticsService
+}
 
 func (s *DiagnosticsService) GetProblems(ctx context.Context) ([]diagnostics.Problem, error) {
-	if s.Local != nil { return s.Local.GetProblems(ctx) }
+	if s.Local != nil {
+		return s.Local.GetProblems(ctx)
+	}
 	var value []diagnostics.Problem
 	err := call(ctx, s.Client, "DiagnosticsService", "GetProblems", []any{}, &value)
 	return value, err
 }
 
 func (s *DiagnosticsService) GetReport(ctx context.Context, problemID string) (string, error) {
-	if s.Local != nil { return s.Local.GetReport(ctx, problemID) }
+	if s.Local != nil {
+		return s.Local.GetReport(ctx, problemID)
+	}
 	var value string
 	err := call(ctx, s.Client, "DiagnosticsService", "GetReport", []any{problemID}, &value)
 	return value, err
 }
 
 func (s *DiagnosticsService) ExportBundle(ctx context.Context) (diagnostics.BundleResult, error) {
-	if s.Local != nil { return s.Local.ExportBundle(ctx) }
+	if s.Local != nil {
+		return s.Local.ExportBundle(ctx)
+	}
 	var value diagnostics.BundleResult
 	err := call(ctx, s.Client, "DiagnosticsService", "ExportBundle", []any{}, &value)
 	return value, err
 }
 
 func (s *DiagnosticsService) OpenLogFolder(ctx context.Context) error {
-	if s.Local != nil { return s.Local.OpenLogFolder(ctx) }
+	if s.Local != nil {
+		return s.Local.OpenLogFolder(ctx)
+	}
 	err := call(ctx, s.Client, "DiagnosticsService", "OpenLogFolder", []any{}, nil)
 	return err
 }

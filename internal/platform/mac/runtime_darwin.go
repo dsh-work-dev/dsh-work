@@ -4,8 +4,10 @@ package mac
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,9 +23,12 @@ import (
 	"github.com/local/dsh-work/internal/workeripc"
 )
 
-// Runtime runs verified DSH components through the Mac process owner.
+// Runtime runs DSH components through the signed Mac process owner when a CEF
+// host publication is present, or through macOS process groups in unpackaged
+// and Lite environments without a CEF publication.
 type Runtime struct {
 	owner          *macowner.RestrictedDSHAdapter
+	direct         *directSupervisor
 	node, npm, cli string
 	mu             sync.RWMutex
 	managed        map[string]dshmanager.NodeInstallationInfo
@@ -72,10 +77,6 @@ func newRuntime(fallback []string) (*Runtime, error) {
 	if root := os.Getenv("DSH_WORK_EMBEDDED_ROOT"); os.Getenv("DSH_WORK_EMBEDDED_CHECKPOINT") == "1" && filepath.IsAbs(root) {
 		previewManifest = os.Getenv("DSH_WORK_CEF_MAC_PUBLICATION")
 	}
-	pub, err := macowner.OpenHostPublication(ctx, previewManifest)
-	if err != nil {
-		return nil, err
-	}
 	node, npm := findMacNode(fallback)
 	cli := os.Getenv("DSH_WORK_EXECUTABLE")
 	if cli == "" && previewManifest != "" {
@@ -85,6 +86,26 @@ func newRuntime(fallback []string) (*Runtime, error) {
 		} else if !errors.Is(e, os.ErrNotExist) {
 			return nil, e
 		}
+	}
+	if cli != "" {
+		resolved, err := filepath.EvalSymlinks(cli)
+		if err != nil {
+			return nil, err
+		}
+		cli = resolved
+	}
+	pub, err := macowner.OpenHostPublication(ctx, previewManifest)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) && previewManifest == "" {
+			return &Runtime{
+				direct:  newDirectSupervisor(),
+				node:    node,
+				npm:     npm,
+				cli:     cli,
+				managed: make(map[string]dshmanager.NodeInstallationInfo),
+			}, nil
+		}
+		return nil, err
 	}
 	var ownerRoot string
 	if root := os.Getenv("DSH_WORK_EMBEDDED_ROOT"); os.Getenv("DSH_WORK_EMBEDDED_CHECKPOINT") == "1" && filepath.IsAbs(root) {
@@ -100,10 +121,7 @@ func newRuntime(fallback []string) (*Runtime, error) {
 	if cli == "" {
 		owner, err = macowner.NewManagedDSHAdapter(pub, ownerRoot)
 	} else {
-		cli, err = filepath.EvalSymlinks(cli)
-		if err == nil {
-			owner, err = macowner.NewRestrictedDSHAdapter(pub, node, cli, ownerRoot)
-		}
+		owner, err = macowner.NewRestrictedDSHAdapter(pub, node, cli, ownerRoot)
 	}
 	if err != nil {
 		return nil, err
@@ -111,6 +129,9 @@ func newRuntime(fallback []string) (*Runtime, error) {
 	return &Runtime{owner: owner, node: node, npm: npm, cli: cli, managed: make(map[string]dshmanager.NodeInstallationInfo)}, nil
 }
 func (r *Runtime) Start(ctx context.Context, p supervisor.LaunchPlan, raw supervisor.RawOutputHandler) (supervisor.Worker, error) {
+	if r.owner == nil {
+		return r.startDirect(ctx, p, raw)
+	}
 	node, err := r.nodeForEnvironment(p.Env)
 	if err != nil {
 		return nil, err
@@ -141,6 +162,9 @@ func (r *Runtime) Start(ctx context.Context, p supervisor.LaunchPlan, raw superv
 	return r.owner.StartWithComponent(ctx, node, cli, p, raw)
 }
 func (r *Runtime) Run(ctx context.Context, executable string, args []string, env map[string]string, dir string) (dshadapter.CommandResult, error) {
+	if r.owner == nil {
+		return r.runDirect(ctx, executable, args, env, dir)
+	}
 	actual, err := filepath.EvalSymlinks(executable)
 	if err != nil {
 		return dshadapter.CommandResult{}, err
@@ -165,7 +189,151 @@ func (r *Runtime) Run(ctx context.Context, executable string, args []string, env
 	return r.runRestricted(ctx, node, cli, actual, args, env, dir)
 }
 
+func (r *Runtime) resolveDirectCommand(executable string, args []string, env map[string]string) (string, []string, error) {
+	actual, err := filepath.EvalSymlinks(executable)
+	if err != nil {
+		return "", nil, err
+	}
+	switch strings.ToLower(filepath.Ext(actual)) {
+	case ".js", ".mjs", ".cjs":
+		node, err := r.nodeForEnvironment(env)
+		if err != nil {
+			return "", nil, err
+		}
+		return node, append([]string{actual}, args...), nil
+	default:
+		return actual, append([]string(nil), args...), nil
+	}
+}
+
+func (r *Runtime) startDirect(ctx context.Context, p supervisor.LaunchPlan, raw supervisor.RawOutputHandler) (supervisor.Worker, error) {
+	if r.direct == nil {
+		return nil, errors.New("Mac direct supervisor is unavailable")
+	}
+	if err := p.Validate(); err != nil {
+		return nil, err
+	}
+	execPath, execArgs, err := r.resolveDirectCommand(p.Executable, p.Args, p.Env)
+	if err != nil {
+		return nil, err
+	}
+	plan := p
+	plan.Executable = execPath
+	plan.Args = execArgs
+	if p.Env != nil {
+		plan.Env = maps.Clone(p.Env)
+	}
+	return r.direct.Start(ctx, plan, raw)
+}
+
+func (r *Runtime) runDirect(ctx context.Context, executable string, args []string, env map[string]string, dir string) (dshadapter.CommandResult, error) {
+	if err := ctx.Err(); err != nil {
+		return dshadapter.CommandResult{}, err
+	}
+	if r.direct == nil {
+		return dshadapter.CommandResult{}, errors.New("Mac direct supervisor is unavailable")
+	}
+	var err error
+	if dir == "" {
+		dir, err = os.Getwd()
+		if err != nil {
+			return dshadapter.CommandResult{}, err
+		}
+	}
+	environment := map[string]string{}
+	for _, item := range os.Environ() {
+		if k, v, ok := strings.Cut(item, "="); ok {
+			environment[k] = v
+		}
+	}
+	for k, v := range env {
+		environment[k] = v
+	}
+	execPath, execArgs, err := r.resolveDirectCommand(executable, args, environment)
+	if err != nil {
+		return dshadapter.CommandResult{}, err
+	}
+	return r.execDirectCommand(ctx, execPath, execArgs, environment, dir)
+}
+
+func (r *Runtime) execDirectCommand(ctx context.Context, execPath string, execArgs []string, environment map[string]string, dir string) (dshadapter.CommandResult, error) {
+	var outputMu sync.Mutex
+	var stdout, stderr limitedNPMOutput
+	w, err := r.direct.Start(ctx, supervisor.LaunchPlan{
+		GenerationID:     "command-" + rand.Text(),
+		Executable:       execPath,
+		Args:             execArgs,
+		Env:              environment,
+		WorkingDirectory: filepath.Clean(dir),
+		ExpectedOrigin:   workeripc.Origin,
+	}, func(stream supervisor.OutputStream, line string) {
+		dshadapter.ReportCommandOutput(ctx, line)
+		outputMu.Lock()
+		defer outputMu.Unlock()
+		buffer := &stdout
+		if stream == supervisor.StreamStderr {
+			buffer = &stderr
+		}
+		_, _ = buffer.Write([]byte(redact.Secrets(line) + "\n"))
+	})
+	if err != nil {
+		return dshadapter.CommandResult{}, err
+	}
+	select {
+	case <-ctx.Done():
+		err = ctx.Err()
+	case <-w.Exited():
+	}
+	cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err != nil {
+		err = errors.Join(err, w.ForceStop(cleanup))
+	} else {
+		grace, stopGrace := context.WithTimeout(cleanup, 250*time.Millisecond)
+		joined := w.WaitEmpty(grace)
+		stopGrace()
+		if joined != nil {
+			err = errors.Join(err, w.ForceStop(cleanup))
+		}
+	}
+	err = errors.Join(err, w.WaitEmpty(cleanup), w.Close())
+	if result := w.ExitResult(); err == nil && (!result.Started || result.Code != 0 || result.Err != "") {
+		err = fmt.Errorf("Mac DSH command failed (exit code %d, %s)", result.Code, result.Err)
+	}
+	outputMu.Lock()
+	defer outputMu.Unlock()
+	return dshadapter.CommandResult{Stdout: string(stdout), Stderr: string(stderr)}, err
+}
+
 func (r *Runtime) runRestricted(ctx context.Context, node, cli, executable string, args []string, env map[string]string, dir string) (dshadapter.CommandResult, error) {
+	if r.owner == nil {
+		if err := ctx.Err(); err != nil {
+			return dshadapter.CommandResult{}, err
+		}
+		var err error
+		if dir == "" {
+			dir, err = os.Getwd()
+			if err != nil {
+				return dshadapter.CommandResult{}, err
+			}
+		}
+		environment := map[string]string{}
+		for _, item := range os.Environ() {
+			if k, v, ok := strings.Cut(item, "="); ok {
+				environment[k] = v
+			}
+		}
+		for k, v := range env {
+			environment[k] = v
+		}
+		execPath := executable
+		execArgs := append([]string(nil), args...)
+		if executable == cli && node != "" {
+			execPath = node
+			execArgs = append([]string{executable}, args...)
+		}
+		return r.execDirectCommand(ctx, execPath, execArgs, environment, dir)
+	}
 	var err error
 	if dir == "" {
 		dir, err = os.Getwd()

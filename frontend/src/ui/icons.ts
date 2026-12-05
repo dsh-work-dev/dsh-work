@@ -1,4 +1,4 @@
-import {Bell, Blocks, FolderOpen, Image, Info, LayoutDashboard, PawPrint, Settings, SlidersHorizontal, SquareTerminal, Stethoscope, Globe, Monitor, Check, ChevronLeft, ChevronRight, Copy, createElement, LoaderCircle, Minus, Power, ScrollText, Square, TriangleAlert, X, type IconNode} from "lucide";
+import {Bell, Blocks, FolderOpen, Image, Info, LayoutDashboard, Lock, PawPrint, Search, Settings, ShieldCheck, SlidersHorizontal, Sparkles, SquareTerminal, Stethoscope, Globe, Monitor, Check, ChevronLeft, ChevronRight, Copy, createElement, LoaderCircle, Minus, Power, ScrollText, Square, TriangleAlert, X, type IconNode} from "lucide";
 
 // One maintained icon family (lucide). Only icons in use are imported so the
 // bundle stays small; add names here rather than drawing ad-hoc glyphs.
@@ -8,10 +8,14 @@ const icons = {
   "folder-open": FolderOpen,
   info: Info,
   "layout-dashboard": LayoutDashboard,
+  lock: Lock,
   "paw-print": PawPrint,
   image: Image,
+  search: Search,
   settings: Settings,
+  "shield-check": ShieldCheck,
   "sliders-horizontal": SlidersHorizontal,
+  sparkles: Sparkles,
   "square-terminal": SquareTerminal,
   stethoscope: Stethoscope,
   globe: Globe,

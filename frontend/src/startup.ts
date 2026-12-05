@@ -10,6 +10,7 @@ import {applyLocale, subscribeLocale, t} from "./i18n";
 import {latestProblem, reportOnGitHub} from "./diagnostics";
 import {currentStep, publicSteps, startupAttention, stepStates, type StepInput} from "./splash/steps";
 import {splashContainer} from "./splash/container";
+import {fetchCapabilities, subscribeCapabilities, type Capabilities} from "./core/capabilities";
 
 export function mountHost() {
   const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -31,6 +32,7 @@ export function mountHost() {
   const panels = {node: element("startup-node-progress"), dsh: element("startup-dsh-progress")};
   const logs = {node: mountOperationLog(panels.node), dsh: mountOperationLog(panels.dsh)};
   let snapshot: Snapshot | undefined;
+  let capabilities: Capabilities | undefined;
   let status: LifecycleStatus = {state: "Starting", phase: "configuration", canRetry: false, canCancel: true};
   let connectionFailed = false;
   let busy = false;
@@ -192,14 +194,21 @@ export function mountHost() {
     logToggle.hidden = needsAttention;
     logToggle.setAttribute("aria-expanded", String(!diagnostics.hidden));
     if (connectionFailed) output.textContent = lastError || t("startup.readError");
+    const canInstallRuntime = capabilities?.runtimeInstall.available !== false;
     element("node-controls").hidden = !(snapshot && !installedNode() && !active() && !busy);
     element("dsh-controls").hidden = !(snapshot && installedNode() && (!installedRuntime()) && !active() && !busy);
-    element("status-message").textContent = t(code.includes("PROFILE") && status.error?.detail?.includes("ERR_MODULE_NOT_FOUND") ? "startup.moduleFailure" : code.includes("PROFILE") ? "startup.profileFailure" : code === "DSH_READINESS_TIMEOUT" ? "startup.timeoutFailure" : "startup.failureMessage");
-    element("status-message").hidden = !failed || !!missing || !!lastError;
+    const statusMessage = element("status-message");
+    if (!canInstallRuntime && !!missing && !active() && !busy && !lastError) {
+      statusMessage.textContent = capabilities?.runtimeInstall.remediation || t("startup.runtimeInstallUnavailable");
+      statusMessage.hidden = false;
+    } else {
+      statusMessage.textContent = t(code.includes("PROFILE") && status.error?.detail?.includes("ERR_MODULE_NOT_FOUND") ? "startup.moduleFailure" : code.includes("PROFILE") ? "startup.profileFailure" : code === "DSH_READINESS_TIMEOUT" ? "startup.timeoutFailure" : "startup.failureMessage");
+      statusMessage.hidden = !failed || !!missing || !!lastError;
+    }
     renderPluginFault(failed && !missing ? status.pluginFault?.plugins ?? [] : []);
     node.disabled = dsh.disabled = releases.disabled = busy || active() || !snapshot;
-    downloadNode.disabled = busy || active() || !snapshot;
-    downloadDsh.disabled = busy || active() || !downloadableVersion() || !!installedRuntime();
+    downloadNode.disabled = busy || active() || !snapshot || !canInstallRuntime;
+    downloadDsh.disabled = busy || active() || !downloadableVersion() || !!installedRuntime() || !canInstallRuntime;
     const restoring = snapshot?.restorePoints?.operation?.status === "running";
     restoreButton.hidden = !failed && !stopped && !restoring;
     restoreButton.disabled = !snapshot || busy || (active() && !restoring);
@@ -341,6 +350,7 @@ export function mountHost() {
   }
   function prepareInitialEnvironment() {
     if (disposed || busy || active() || !snapshot) return;
+    if (capabilities?.runtimeInstall.available === false) return;
     const version = snapshot.bootstrapDshVersion;
     if (version && !snapshot.configured && !snapshot.current && !snapshot.knownGood && status.error?.code === "PROFILE_REQUIRED") {
       if (!bootstrapAttempted) {
@@ -512,9 +522,13 @@ export function mountHost() {
     } catch (error) { console.error("Startup output unavailable", error); }
     finally { polling = false; }
   }
+  const offCapabilities = subscribeCapabilities(next => {
+    capabilities = next;
+    render();
+  });
   const timer = window.setInterval(() => void poll(), 500);
   const offLocale = subscribeLocale(() => { renderEnvironment(); Object.values(logs).forEach(log => log.labels()); });
-  window.addEventListener("pagehide", () => { disposed = true; splash.dispose(); clearInterval(timer); offAcquisition(); offLifecycle(); offLocale(); }, {once: true});
+  window.addEventListener("pagehide", () => { disposed = true; splash.dispose(); clearInterval(timer); offAcquisition(); offLifecycle(); offCapabilities(); offLocale(); }, {once: true});
   window.addEventListener("focus", () => void refreshEnvironment().catch(showError));
   render();
   async function initialize() {
@@ -526,6 +540,7 @@ export function mountHost() {
       // Lifecycle feedback must not wait for the environment inventory, nor may
       // a delayed initial read overwrite a newer event.
       render();
+      capabilities = await fetchCapabilities().catch(() => undefined);
       await refreshEnvironment();
       connectionFailed = false; lastError = ""; render();
       prepareInitialEnvironment();

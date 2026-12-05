@@ -46,6 +46,7 @@ input[type="search"] {
   min-width: 0;
   max-width: 100%;
   padding: 0 var(--space-2);
+  padding-inline-start: var(--input-padding-start, var(--space-2));
   border: var(--input-border);
   border-radius: var(--radius-control);
   background: var(--input-bg);

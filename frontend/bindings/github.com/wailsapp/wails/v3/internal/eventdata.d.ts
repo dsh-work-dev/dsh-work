@@ -39,6 +39,7 @@ declare module "@wailsio/runtime" {
             "background-stopping": boolean;
             "browser-display-changed": {};
             "builtin-components": desktopclient$0.BuiltinComponentStatus[] | null;
+            "capabilities": lifecycle$0.Capabilities;
             "dsh-answer-approval": desktopapp$0.AnswerApprovalCommand;
             "dsh-open-session": desktopapp$0.OpenSessionCommand;
             "lifecycle": lifecycle$0.Status;

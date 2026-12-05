@@ -77,10 +77,11 @@ func TestRealDaemonLifecycle(t *testing.T) {
 	defer directTCPServer.Close()
 	t.Setenv("DSH_WORK_DIRECT_TCP_ORIGIN", directTCPServer.URL)
 	report := filepath.Join(root, "webview.json")
-	writeLifecyclePet(t, root)
+	appRoot := filepath.Join(root, "app")
+	writeLifecyclePet(t, appRoot)
 	t.Setenv("DSH_WORK_DESKTOP_ROOT", root)
 	t.Setenv("DSH_WORK_DESKTOP_REPORT", report)
-	if err := os.WriteFile(filepath.Join(root, "settings.json"), []byte(`{"version":2,"closeToTray":false,"locale":"zh-CN"}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(appRoot, "settings.json"), []byte(`{"version":2,"closeToTray":false,"locale":"zh-CN","backgroundNoticeAcknowledged":true}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	binary := os.Getenv("DSH_WORK_TEST_BINARY")
@@ -303,10 +304,10 @@ func TestRealDaemonLifecycle(t *testing.T) {
 	// Reuse the hidden UI for the in-workbench Settings panel. The UI singleton
 	// keeps this process alive, so a second --ui invocation is not expected to replace it.
 	uiPID := uiPIDs[0]
-	if err := uiClient.JSON(context.Background(), "/open", "", nil); err != nil {
+	if err := uiClient.JSON(context.Background(), "/open", map[string]string{"window": "workspace"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := uiClient.JSON(context.Background(), "/open", "settings", nil); err != nil {
+	if err := uiClient.JSON(context.Background(), "/open", map[string]string{"section": "settings", "window": "workspace"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, 5*time.Second, func() bool {
@@ -340,7 +341,7 @@ func TestRealDaemonLifecycle(t *testing.T) {
 	waitUntil(t, 30*time.Second, func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
-		return crashClient.JSON(ctx, "/open", "", nil) == nil
+		return crashClient.JSON(ctx, "/open", map[string]string{"window": "workspace"}, nil) == nil
 	})
 	if err := crash.Process.Kill(); err != nil {
 		t.Fatal(err)
@@ -421,12 +422,12 @@ func TestRealDaemonLifecycle(t *testing.T) {
 	waitUntil(t, 20*time.Second, func() bool {
 		return !processAlive(baseline.PID) && !processAlive(int(baseline.Diagnostics.PID)) && !processAlive(firstTask.Child) && !processAlive(finalUI.PID) && !processAlive(int(restarted.Diagnostics.PID))
 	})
-	lock, err := app.AcquireManagerProcessLock(filepath.Join(root, "settings.json"))
+	lock, err := app.AcquireManagerProcessLock(filepath.Join(appRoot, "settings.json"))
 	if err != nil {
 		t.Fatalf("manager lock retained: %v", err)
 	}
 	_ = lock.Close()
-	data, err := os.ReadFile(filepath.Join(root, "settings.json"))
+	data, err := os.ReadFile(filepath.Join(appRoot, "settings.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -582,7 +583,7 @@ func writeLifecyclePet(t *testing.T, root string) {
 // window. Wails keeps WS_CAPTION and drops the frame in WM_NCCALCSIZE.
 func workbenchVisible(pid int) bool {
 	dll := windows.NewLazySystemDLL("user32.dll")
-	return visibleWindow(pid, "dsh-work", func(hwnd uintptr) bool {
+	return visibleWindow(pid, "DSH Work", func(hwnd uintptr) bool {
 		var window, client windows.Rect
 		menu, _, _ := dll.NewProc("GetMenu").Call(hwnd)
 		dll.NewProc("GetWindowRect").Call(hwnd, uintptr(unsafe.Pointer(&window)))

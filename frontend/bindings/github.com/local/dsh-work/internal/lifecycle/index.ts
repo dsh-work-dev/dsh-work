@@ -11,6 +11,8 @@ export {
 } from "./models.js";
 
 export type {
+    Capabilities,
+    CapabilityStatus,
     Failure,
     FaultPlugin,
     LaunchSelection,

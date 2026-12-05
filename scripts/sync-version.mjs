@@ -8,7 +8,7 @@
 //   node scripts/sync-version.mjs --release-version 0.3.0-nightly.20261013.123456789
 //
 // Windows file metadata needs four numeric fields, so fixed.file_version
-// receives X.Y.Z.0 while info["0000"].ProductVersion keeps the full semantic
+// receives X.Y.Z.0 while info["0409"].ProductVersion keeps the full semantic
 // version. nfpm and the macOS plists carry the SemVer identifier and its build
 // metadata only, which is the part a package manager is allowed to see.
 //
@@ -78,9 +78,10 @@ await writeIfChanged(lockPath, `${JSON.stringify(lockJSON, null, 2)}\n`);
 
 const infoPath = resolve(root, "build/windows/info.json");
 const infoJSON = JSON.parse(await read(infoPath));
-if (!infoJSON.fixed || !infoJSON.info?.["0000"]) throw new Error("build/windows/info.json has an unexpected shape");
+if (!infoJSON.fixed || !infoJSON.info?.["0409"]) throw new Error("build/windows/info.json has an unexpected shape");
 infoJSON.fixed.file_version = fileVersion;
-infoJSON.info["0000"].ProductVersion = version;
+infoJSON.info["0409"].ProductVersion = version;
+infoJSON.info["0409"].FileVersion = fileVersion;
 await writeIfChanged(infoPath, `${JSON.stringify(infoJSON, null, "\t")}\n`);
 
 const manifestPath = resolve(root, "build/windows/wails.exe.manifest");

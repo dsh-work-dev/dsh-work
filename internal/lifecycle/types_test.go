@@ -1,6 +1,7 @@
 package lifecycle
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -140,5 +141,42 @@ func TestMachineFailureCanBeRetriedAndCarriesCorrelation(t *testing.T) {
 	}
 	if newGeneration == generation || status.Error != nil || status.State != StateStarting {
 		t.Fatalf("unexpected retry status: %+v", status)
+	}
+}
+
+func TestCapabilitiesJSONWireContract(t *testing.T) {
+	caps := Capabilities{
+		RuntimeInstall:  CapabilityStatus{Available: true},
+		EmbeddedBrowser: CapabilityStatus{Available: false, Reason: "CEF_INSTALL_MISSING", Remediation: "Install the built-in browser component."},
+		ExternalBrowser: CapabilityStatus{Available: true},
+		ComputerControl: CapabilityStatus{Available: false, Reason: "PLATFORM_UNSUPPORTED"},
+		Notifications:   CapabilityStatus{Available: true},
+		Pet:             CapabilityStatus{Available: true},
+	}
+	raw, err := json.Marshal(caps)
+	if err != nil {
+		t.Fatalf("Marshal(Capabilities) error = %v", err)
+	}
+	var wire map[string]map[string]any
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		t.Fatalf("Unmarshal(wire) error = %v", err)
+	}
+	for _, key := range []string{"runtimeInstall", "embeddedBrowser", "externalBrowser", "computerControl", "notifications", "pet"} {
+		if _, ok := wire[key]; !ok {
+			t.Fatalf("missing camelCase key %q in %s", key, raw)
+		}
+	}
+	if _, hasReason := wire["runtimeInstall"]["reason"]; hasReason {
+		t.Fatalf("available capability should omit empty reason: %s", raw)
+	}
+	if wire["embeddedBrowser"]["reason"] != "CEF_INSTALL_MISSING" || wire["embeddedBrowser"]["remediation"] == "" {
+		t.Fatalf("unavailable capability missing reason/remediation: %s", raw)
+	}
+	var roundTrip Capabilities
+	if err := json.Unmarshal(raw, &roundTrip); err != nil {
+		t.Fatalf("Unmarshal(Capabilities) error = %v", err)
+	}
+	if roundTrip != caps {
+		t.Fatalf("roundTrip = %+v, want %+v", roundTrip, caps)
 	}
 }

@@ -39,6 +39,7 @@
   --nav-active-bar: 0;
 
   --group-bg: #ffffff;
+  --tab-active-bg: var(--selection);
   --group-border: 2px solid #121212;
   --group-foot-bg: #f1ede4;
   --row-divider: 1px solid #121212;
@@ -81,6 +82,7 @@
   bottom: 10px;
   width: 120px;
   height: 44px;
+  pointer-events: none;
   background:
     radial-gradient(circle at 22px 22px, #d62828 21px, transparent 22px),
     linear-gradient(#1d4e89, #1d4e89) 52px 0 / 34px 44px no-repeat,

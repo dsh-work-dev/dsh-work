@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { VERSION_PATTERN } from './release-version.mjs';
 import { stageMacEmbeddedCEF } from './stage-mac-embedded-cef.mjs';
-import { macPackageSigning, signMacApplication, signMacDiskImage, verifyMacDiskImage } from './sign-macos-package.mjs';
+import { createMacDiskImage, macPackageSigning, signMacApplication, signMacDiskImage, verifyMacDiskImage } from './sign-macos-package.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const minimumOS = '15.0';
@@ -15,19 +15,23 @@ const appName = 'DSH Work.app';
 const args = new Map();
 for (let index = 2; index < process.argv.length; index += 2) {
   const [key, value] = process.argv.slice(index, index + 2);
-  if (!['--cef-root', '--output-dir', '--node-include'].includes(key) || !value || args.has(key)) {
-    throw Error('Usage: node scripts/package-macos.mjs --cef-root SDK --output-dir DIR [--node-include HEADERS]');
+  if (!['--cef-root', '--output-dir', '--node-include', '--edition'].includes(key) || !value || args.has(key)) {
+    throw Error('Usage: node scripts/package-macos.mjs [--edition full|lite] [--cef-root SDK] --output-dir DIR [--node-include HEADERS]');
   }
-  args.set(key, resolve(value));
+  args.set(key, key === '--edition' ? value : resolve(value));
 }
 if (process.platform !== 'darwin' || process.arch !== 'arm64') throw Error('Requires native macOS arm64');
-if (!args.has('--cef-root') || !args.has('--output-dir')) throw Error('CEF SDK and output paths are required');
+const edition = args.get('--edition') ?? 'full';
+if (edition !== 'full' && edition !== 'lite') throw Error('--edition must be "full" or "lite"');
+if (!args.has('--output-dir')) throw Error('Output path is required');
+if (edition === 'full' && !args.has('--cef-root')) throw Error('CEF SDK path is required for full edition');
 if (!existsSync(join(repo, 'frontend/dist/index.html'))) throw Error('Build the frontend before packaging');
 const signing = macPackageSigning();
 
-const run = (command, parameters, { env = process.env, capture = false } = {}) =>
+const run = (command, parameters, { env = process.env, capture = false, captureErrors = false } = {}) =>
   execFileSync(command, parameters, {
-    cwd: repo, env, encoding: 'utf8', stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit',
+    cwd: repo, env, encoding: 'utf8',
+    stdio: capture || captureErrors ? ['ignore', capture ? 'pipe' : 'inherit', captureErrors ? 'pipe' : 'inherit'] : 'inherit',
   });
 const output = args.get('--output-dir');
 mkdirSync(output, { recursive: true });
@@ -46,7 +50,9 @@ const cli = join(executables, 'dsh-work-cli');
 let published = false;
 try {
   run(process.execPath, ['scripts/sync-version.mjs', '--check']);
-  run(process.execPath, ['scripts/build-embedded-cef-mac.mjs', '--cef-root', args.get('--cef-root'), '--output-dir', cef]);
+  if (edition === 'full') {
+    run(process.execPath, ['scripts/build-embedded-cef-mac.mjs', '--cef-root', args.get('--cef-root'), '--output-dir', cef]);
+  }
   run(process.execPath, ['scripts/build-workeripc-mac.mjs', '--output-dir', addons, ...includes]);
   run(process.execPath, ['scripts/build-mac-preview-sandbox.mjs', '--output-dir', addons, ...includes]);
 
@@ -77,12 +83,16 @@ try {
   for (const name of ['workeripc-mac.node', 'dsh-preview-sandbox.node']) {
     copyFileSync(join(addons, name), join(executables, name));
   }
-  stageMacEmbeddedCEF(app, join(cef, 'publication.json'), {installedOwner: 'dsh-work'});
+  if (edition === 'full') {
+    stageMacEmbeddedCEF(app, join(cef, 'publication.json'), {installedOwner: 'dsh-work'});
+  }
   signMacApplication(run, app, signing, join(repo, 'build/darwin/cef-helper-jit.plist'));
   const verifyApplication = candidate => {
     const bin = join(candidate, 'Contents', 'MacOS');
-    for (const executable of ['dsh-work', 'dsh-work-cli']) {
-      run(join(bin, executable), ['cef-package-verify']);
+    if (edition === 'full') {
+      for (const executable of ['dsh-work', 'dsh-work-cli']) {
+        run(join(bin, executable), ['cef-package-verify']);
+      }
     }
     if (execFileSync(join(bin, 'dsh-work-cli'), ['version'], { encoding: 'utf8' }).trim() !== version) {
       throw Error('The packaged CLI version differs from the application plist');
@@ -93,13 +103,15 @@ try {
   mkdirSync(imageRoot);
   run('/usr/bin/ditto', [app, join(imageRoot, appName)]);
   symlinkSync('/Applications', join(imageRoot, 'Applications'));
-  run('/usr/bin/hdiutil', ['create', '-srcfolder', imageRoot, '-volname', 'DSH Work', '-format', 'UDZO', image]);
+  await createMacDiskImage(run, imageRoot, image);
   verifyMacDiskImage(run, image, appName, verifyApplication);
   signMacDiskImage(run, app, image, signing);
   run('/usr/bin/hdiutil', ['verify', image]);
   rmSync(imageRoot, { recursive: true });
   rmSync(addons, { recursive: true });
-  rmSync(cef, { recursive: true });
+  if (edition === 'full') {
+    rmSync(cef, { recursive: true });
+  }
   const destination = join(output, basename(work).replace('.package-', 'build-'));
   renameSync(work, destination);
   published = true;

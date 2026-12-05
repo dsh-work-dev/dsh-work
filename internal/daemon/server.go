@@ -34,6 +34,7 @@ type Snapshot struct {
 	Protocol, PID int
 	Root, URL     string
 	Status        lifecycle.Status
+	Capabilities  lifecycle.Capabilities
 	Preferences   settings.Values
 	Update        UpdateSnapshot
 	Diagnostics   supervisor.Diagnostics
@@ -43,15 +44,16 @@ type Snapshot struct {
 	AccountCallback string
 }
 type Server struct {
-	Services        map[string]any
-	Host            *app.Host
-	Channel         *workerchannel.Adapter
-	AccountCallback *accountcallback.AccountCallbackServer
-	Settings        *settings.Manager
-	Root            string
-	PID             int
-	OpenUI          func(string) error
-	PrepareQuit     func(context.Context) error
+	Services          map[string]any
+	Host              *app.Host
+	Channel           *workerchannel.Adapter
+	AccountCallback   *accountcallback.AccountCallbackServer
+	Settings          *settings.Manager
+	Root              string
+	PID               int
+	OpenUI            func(string) error
+	PrepareQuit       func(context.Context) error
+	CapabilitiesState func(context.Context) lifecycle.Capabilities
 	// UpdateState and UpdateCommand expose the daemon-owned updater to trusted
 	// local clients. The UI renders UpdateState and sends explicit actions;
 	// provider and staging details remain inside the daemon process.
@@ -111,6 +113,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if s.UpdateState != nil {
 			state.Update = s.UpdateState()
+		}
+		if s.CapabilitiesState != nil {
+			state.Capabilities = s.CapabilitiesState(r.Context())
 		}
 		writeJSON(w, state)
 	case "/control":
@@ -246,7 +251,7 @@ func (s *Server) trackCall(cancel context.CancelFunc) func() {
 func maintenanceCallAllowed(call Call) bool {
 	if call.Service == "HostService" {
 		switch call.Method {
-		case "GetStatus", "GetWorkspaceStatus", "GetAppearance", "GetLocale", "GetStartupOutput", "Quit", "ReportWebBoot":
+		case "GetStatus", "GetWorkspaceStatus", "GetAppearance", "GetCapabilities", "GetLocale", "GetStartupOutput", "Quit", "ReportWebBoot":
 			return true
 		}
 	}

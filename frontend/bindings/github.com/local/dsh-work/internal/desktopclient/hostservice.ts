@@ -41,6 +41,10 @@ export function GetAppearance(): $CancellablePromise<settings$0.Appearance> {
     return $Call.ByID(652882904);
 }
 
+export function GetCapabilities(): $CancellablePromise<lifecycle$0.Capabilities> {
+    return $Call.ByID(859403340);
+}
+
 export function GetLocale(): $CancellablePromise<settings$0.Locale> {
     return $Call.ByID(3068536916);
 }

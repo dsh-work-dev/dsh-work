@@ -1,66 +1,51 @@
+English | [简体中文](README.zh-CN.md) | [日本語](README.ja-JP.md)
+
 # DSH Work
 
-DSH Work is a local-first desktop host for
-[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness). It
-turns a separately managed DSH runtime into a dependable desktop application
-while leaving agents, plugins, conversations and Workspaces under DSH ownership.
+DSH Work is a local-first desktop host for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness). It runs a versioned DSH runtime as a managed desktop application while leaving agents, conversations, plugins, and Workspaces under DSH ownership.
 
-The managed DSH Work profile keeps personal agent data under the user's
-control. It disables product analytics, desktop and feedback telemetry,
-Session-log contribution and plugin-inventory reporting. Functional network
-traffic follows the model provider, web capability or browser integration the
-user chooses to use.
+## Core capabilities
 
-## What it provides
+- **Local-first privacy**: The managed `dsh-work` profile disables product analytics, desktop and feedback telemetry, session-log contribution, and plugin-inventory reporting. Functional traffic goes only to the model provider, web tools, or browser integrations you enable.
+- **Process isolation**: A per-user background daemon owns the DSH Worker, tray, Desktop Pet, notifications, and automation leases. Closing or crashing the UI window leaves background tasks running.
+- **Runtime and profile management**: Manage DSH and Node runtimes, profiles, third-party and official plugins, version snapshots, and automatic or manual recovery.
+- **Desktop and browser automation**: Control Chrome/Edge via the unpacked extension, use the embedded CEF browser, or run scoped computer control (Cua Driver on Windows, AUV on Windows/macOS) gated by an independent permission window.
+- **Unified workbench**: Custom top bar, replaceable startup splash, multi-theme appearance engine with DSH synchronization, Desktop Pet overlay, and an Overview dashboard that stays usable even when DSH is stopped.
 
-- a trusted desktop shell and Settings surface;
-- a local-first managed profile with optional reporting pinned off;
-- explicit DSH runtime, data-directory and profile management;
-- serialized Run-context switching with configurable recovery;
-- automatic and manual version snapshots for DSH and profile plugins;
-- supervised Worker startup, readiness and shutdown;
-- authenticated local IPC and binary WebView streams to the DSH Workspace;
-- a per-user background daemon shared by the desktop UI and online manager CLI;
-- background tasks that survive desktop window closure and UI process crashes;
-- persistent locale, recovery, Pet and desktop-notification preferences;
-- a remembered workbench window size and maximised state, with Settings as a panel inside it;
-- Windows Job Object ownership for the Worker process tree.
+## Quick start
 
-Closing a desktop window hides it and keeps its WebView in the UI client, so
-reopening returns to the same page state. The tray, Worker, Pet and
-notifications remain with the background daemon. Use 文件 → 退出 in the
-workbench menu, or “停止后台并退出” in the tray, to stop background work and exit.
+Check `toolchain.lock.json` for pinned tool versions (Go 1.25.14, Wails v3.0.0-beta.16, Node.js >= 24.9.0, npm >= 11).
 
-## Project boundary
+```bash
+wails3 task frontend:install
+wails3 task dev
+```
 
-DSH Work owns desktop lifecycle, native integration, trusted settings and the
-boundary through which DSH reaches the desktop. DSH owns agent behaviour,
-profiles and plugin composition, Workspace identity, sessions and conversation
-state. DSH Work does not rewrite those systems or inject Host UI into the DSH
-Workspace.
+Run the local verification suite:
 
-## Status
+```bash
+wails3 task verify
+```
 
-The Windows foundation and per-user NSIS installer are implemented. Shared
-contracts compile on Windows, macOS and Linux, while production process
-supervision and packaging are still Windows-first. Application self-update,
-release signing and update-feed publication remain in the next delivery stage.
+Build the desktop app and manager CLI:
 
-See the [project documentation](docs/README.md) for the accepted product and
-architecture baseline. Build, test and contribution instructions are in
-[CONTRIBUTING.md](CONTRIBUTING.md).
+```bash
+wails3 task build
+wails3 task build:dsh-work
+```
 
-## License
+## Documentation
 
-Except where a file or component specifies another license, DSH Work is
-licensed under the [GNU Affero General Public License, version 3 only](LICENSE)
-(`AGPL-3.0-only`). Commercial use is permitted under that license.
+Read the full specification in [docs/README.md](docs/README.md):
 
-A [separate written exception](COMMERCIAL.md) may be granted at the relevant
-copyright holders' discretion for uses requiring different terms, including
-proprietary integration. Third-party components retain their own licenses.
-See [Licensing](docs/licensing.md) for scope, contributions and release guidance.
-Rights not granted by the applicable licenses are reserved; see the
-[reservation of rights and legal remedies](COMMERCIAL.md#copyright-and-legal-remedies).
-The product name is **DSH Work**; `dsh-work` remains the technical identifier.
-See [Name and brand use](docs/branding.md) for logos and third-party distributions.
+- [Product specification](docs/product.md) — purpose, glossary, ownership boundaries, and platform status
+- [Architecture](docs/architecture.md) — process topology, IPC, host plugins, storage, and runtime invariants
+- [UI specification](docs/ui-spec.md) — multi-surface layout, design system, themes, Settings, Overview, and Desktop Pet
+- [Automation](docs/automation.md) — browser control, embedded browser, computer control, and component management
+- [Recovery and releases](docs/recovery-and-releases.md) — version snapshots, recovery policy, release channels, and update feeds
+- [Verification and safety](docs/verification.md) — security boundaries, local verification, and CDP UI checks
+- [Contributing](CONTRIBUTING.md) — toolchain, workflow, CLI usage, and engineering rules
+
+## License and brand
+
+DSH Work is licensed under [AGPL-3.0-only](LICENSE), except where a component declares another license (such as the Apache-2.0 `browser-extension/`). Commercial use is permitted under AGPL-3.0-only. Discretionary written exceptions are described in [COMMERCIAL.md](COMMERCIAL.md). See [docs/licensing.md](docs/licensing.md) and [docs/branding.md](docs/branding.md) for licensing, attribution, and brand rules.

@@ -1,5 +1,6 @@
 {
   "compilerOptions": {
+    "target": "ESNext",
     "allowJs": true,
     "noEmit": true,
     "skipLibCheck": true,
@@ -8,6 +9,8 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
+    "jsx": "preserve",
+    "jsxImportSource": "@solidjs/web",
     "lib": ["DOM", "DOM.Iterable", "ESNext"],
     "strict": true,
     "noUnusedLocals": true,

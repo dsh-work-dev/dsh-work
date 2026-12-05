@@ -44,6 +44,8 @@
   --nav-active-bar: 0;
 
   --group-bg: transparent;
+  --popup-bg: var(--canvas);
+  --tab-active-bg: var(--nav-active-bg);
   --group-border: 1px solid #243024;
   --group-shadow: none;
   --group-foot-bg: #101610;

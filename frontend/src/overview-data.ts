@@ -7,6 +7,7 @@ import type {
   ShellService,
 } from "../bindings/github.com/local/dsh-work/internal/desktopclient";
 import type {Snapshot as ManagerSnapshot, PluginInfo, RunContext} from "../bindings/github.com/local/dsh-work/internal/dshmanager";
+import type {Capabilities} from "./core/capabilities";
 import {parseDashboardDSH} from "./dashboard-dsh";
 import type {DashboardCapability, DashboardData, DashboardEvent, DashboardHealth, DashboardHost, DashboardPeriod} from "./dashboard-model";
 import {t} from "./i18n";
@@ -28,6 +29,7 @@ export interface OverviewSources {
   problems?: Result<typeof DiagnosticsService.GetProblems>;
   pet?: Result<typeof ShellService.GetPet>;
   plugins?: PluginInfo[];
+  capabilities?: Capabilities;
 }
 
 /** Identity of a Run context, matching the daemon's ProfileKey encoding. */
@@ -70,6 +72,43 @@ export function capability(
   if (slot.dependency !== "prepared") return {id, state: "unknown", detail: t("overview.cap.notInstalled")};
   if (slot.availability === "available") return {id, state: "ready"};
   return {id, state: "ready", detail: t(id === "browser" ? "overview.cap.browserIdle" : "overview.cap.computerIdle")};
+}
+
+function hostCapabilities(s: OverviewSources): DashboardCapability[] {
+  const caps = s.capabilities;
+  const browserCap: DashboardCapability =
+    caps && !caps.embeddedBrowser.available && !caps.externalBrowser.available
+      ? {
+          id: "browser",
+          state: "disabled",
+          detail: caps.externalBrowser.remediation || caps.embeddedBrowser.remediation || t("capabilities.externalBrowserUnavailable"),
+        }
+      : capability("browser", s.automation?.browser);
+  const computerCap: DashboardCapability =
+    caps && !caps.computerControl.available
+      ? {
+          id: "computer",
+          state: "disabled",
+          detail: caps.computerControl.remediation || t("capabilities.computerControlUnavailable"),
+        }
+      : capability("computer", s.automation?.computer);
+  const petCap: DashboardCapability =
+    caps && !caps.pet.available
+      ? {
+          id: "pet",
+          state: "disabled",
+          detail: caps.pet.remediation || t("capabilities.petUnavailable"),
+        }
+      : {id: "pet", state: s.pet ? (s.pet.ready ? "ready" : "disabled") : "unknown"};
+  const notificationCap: DashboardCapability =
+    caps && !caps.notifications.available
+      ? {
+          id: "notification",
+          state: "disabled",
+          detail: caps.notifications.remediation || t("capabilities.notificationsUnavailable"),
+        }
+      : {id: "notification", state: s.preferences ? (s.preferences.notifications.enabled ? "ready" : "disabled") : "unknown"};
+  return [browserCap, computerCap, petCap, notificationCap];
 }
 
 const hostStates: Record<string, DashboardHost["state"]> = {Ready: "running", Starting: "starting", Stopping: "starting", Failed: "failed"};
@@ -185,12 +224,7 @@ export function buildDashboardData(s: OverviewSources): DashboardData {
       environmentBusy,
       failure: s.host?.error?.summary,
       suspectPluginId: failedProfilePlugin(s, target),
-      capabilities: [
-        capability("browser", s.automation?.browser),
-        capability("computer", s.automation?.computer),
-        {id: "pet", state: s.pet ? (s.pet.ready ? "ready" : "disabled") : "unknown"},
-        {id: "notification", state: s.preferences ? (s.preferences.notifications.enabled ? "ready" : "disabled") : "unknown"},
-      ],
+      capabilities: hostCapabilities(s),
     },
     runtime: {
       ...dsh.runtime,

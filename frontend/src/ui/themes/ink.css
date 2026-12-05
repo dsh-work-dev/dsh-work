@@ -67,7 +67,7 @@
 }
 :root[data-theme-id="ink"] .page {
   min-height: 100%;
-  border-right: 2px solid #000000;
+  border-inline: 2px solid #000000;
   background: #ffffff;
 }
 

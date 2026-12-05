@@ -1,4 +1,5 @@
-/* Stylesheet entry for every surface. Order: tokens → base → components → layout → pages. */
+/* Stylesheet entry for every surface. Order: layers -> tokens -> base -> components -> layout -> pages -> themes. */
+@import "../design-system/styles/tokens-ext.css";
 @import "./tokens.css";
 @import "./base.css";
 @import "./components.css";

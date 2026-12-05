@@ -2,54 +2,40 @@
 
 ## Toolchain and sandbox
 
-- Do not proactively set or relocate `GOPROXY`, `GOCACHE`, `GOMODCACHE`, `PNPM_HOME`, pnpm store, npm cache, or equivalent tool caches.
-- When a command must run in the sandbox, use the machine's already-resolved Go, Node, npm/pnpm, Wails, and related toolchain with its native environment.
-- If sandbox restrictions block a required command, preserve the exact evidence and either use a safe non-path-changing alternative or request the required escalation; do not work around the restriction by changing cache/store paths.
+- Do not relocate `GOPROXY`, `GOCACHE`, `GOMODCACHE`, `PNPM_HOME`, pnpm store, npm cache, or equivalent tool caches.
+- Use the machine's resolved Go, Node, npm, and Wails toolchain with its native environment.
+- If sandbox restrictions block a command, preserve the exact error and use a safe non-path-changing alternative or request escalation.
 
 ## Dependency-first implementation
 
-- Prefer mature, actively maintained community libraries for general-purpose functionality before writing infrastructure code from scratch.
-- Before replacing a library with custom code, compare its API, maintenance, security, platform coverage, and lifecycle guarantees against the required contract.
-- Custom implementation is justified only when the available library cannot provide a required capability, boundary, or safety guarantee; record that evaluation near the affected architecture or dependency decision.
+- Prefer mature, maintained community libraries for general-purpose functionality before writing custom infrastructure.
+- Compare API, maintenance, security, platform coverage, and lifecycle guarantees before replacing a library with custom code; record the justification in the governing doc section.
 
-## UI copy and content
+## Documentation and RED
 
-- User-facing UI copy must describe only an action, state, result, or decision the user needs.
-- Do not expose agent guidance, implementation instructions, product rules, architecture constraints, acceptance criteria, security policy, or internal notes as UI copy.
-- Prefer concise labels and one short sentence where context is needed. Remove explanations that repeat information already visible in the same view.
-- Put detailed rationale, constraints, and operating guidance in project documentation, not in the product UI.
+- `red.toml` maps Research (`.research/records/`), Evolve (`.evolve/`), and Document (`README*.md`, `CONTRIBUTING.md`, `COMMERCIAL.md`, `AGENTS.md`, `docs/**`).
+- Keep `.research/` and `.evolve/` local and out of Git. Keep `.agents/skills/` and `red.toml` tracked.
+- Follow `.agents/skills/technical-writing/SKILL.md` for all documentation: plain engineering English as the canonical source, end-state specs only, exact symbols and paths, and 1:1 trilingual sync (`en`, `zh-CN`, `ja-JP`) for formal docs.
+- Investigate and report code-vs-doc conflicts instead of silently picking one side.
+- Run `red check --json` and `wails3 task docs:check` after changing docs or RED configuration.
 
-## RED project knowledge
+## UI and frontend architecture
 
-- Use `red.toml` as the authoritative mapping of Research, Evolve and Document.
-- Put decision-blocking unknowns and evidence in `.research/`.
-- Put proposed or active changes in `.evolve/`; Document contains accepted
-  project knowledge and truthful as-built records.
-- Code, tests, configuration and runtime output are implementation evidence. A
-  conflict with Document must be investigated instead of silently choosing one.
-- This repository keeps `.research/` and `.evolve/` local and out of Git. Keep the
-  repository RED Skill and `red.toml` tracked.
-- Run `red check --json` after changing RED configuration or artifacts.
+- Follow `docs/ui-spec.md` and `.agents/skills/ui-architecture/SKILL.md`.
+- User-facing copy describes only an action, state, result, or decision the user needs. Never expose agent rules, architecture constraints, internal enum names, or storage keys in UI copy.
+- Keep core logic (`core/ipc`, `core/i18n`, `core/theme`, CSS `@layer` tokens) framework-agnostic.
+- Never add hardcoded hex/RGB colors or `!important` outside `tokens.css` / explicit transparent-surface resets. Never mutate `.shell-bar` DOM from outside `features/shell/`.
+- Keep `en`, `zh-CN`, and `ja-JP` frontend locales 100% key-aligned.
 
-## Design decisions
+## Testing discipline
 
-- There is no separate ADR register. Write a key technical decision (boundary,
-  transport, persistence contract, justified dependency, dsh-work/DSH
-  ownership) in the `docs/` section for the feature or architecture it
-  governs, with the reason, rejected options and revisit conditions that still
-  apply.
-- Describe only the current decision. When it changes, rewrite that section in
-  place; do not keep the old wording or a "superseded" note. Git keeps the
-  history.
+- Follow `.agents/skills/testing-discipline/SKILL.md`.
+- Prefer contract and end-to-end tests at real boundaries over brittle white-box unit tests coupled to private internals.
+- Do not add tautological tests, mock-only assertions, or one-off debugging fragments.
 
 ## Verifying the running app
 
-- Check UI behavior through the dev build's WebView2 DevTools port
-  (`DSH_WORK_WEBVIEW_DEBUG_PORT`) and `scripts/dev-cdp.mjs`, as described in
-  `docs/agent-verification.md`. Do not take over the user's mouse, keyboard or
-  screen; screen-driving tools cannot see the workbench anyway.
-- Start `wails3 task dev` from an ordinary terminal, not from inside an MSIX
-  app's package context (such as the Codex desktop app), whose registry and
-  AppData are virtualized.
-- Restore any appearance, Pet, Run context or draft changes you make while
-  checking.
+- Verify UI behavior over CDP (`DSH_WORK_WEBVIEW_DEBUG_PORT` and `scripts/dev-cdp.mjs`) per `docs/verification.md`. Never take over the user's mouse, keyboard, or screen.
+- Start `wails3 task dev` from an ordinary terminal, not from inside an MSIX package context.
+- Restore any appearance, Pet, Run context, or draft changes made while checking.
+- Run `wails3 task verify` before finishing substantive changes.

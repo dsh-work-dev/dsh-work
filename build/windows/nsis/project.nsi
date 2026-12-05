@@ -224,7 +224,10 @@ ManifestDPIAware true
 !insertmacro MUI_LANGUAGE "English"
 
 Name "${DSH_WORK_DISPLAY_NAME}"
-OutFile "..\..\..\bin\${INFO_PROJECTNAME}-${INFO_RELEASE_VERSION}-windows-${ARCH}-installer.exe"
+!ifndef DSH_WORK_INSTALLER_EDITION_SUFFIX
+    !define DSH_WORK_INSTALLER_EDITION_SUFFIX ""
+!endif
+OutFile "..\..\..\bin\${INFO_PROJECTNAME}-${INFO_RELEASE_VERSION}-windows-${ARCH}${DSH_WORK_INSTALLER_EDITION_SUFFIX}-installer.exe"
 !if "${WAILS_INSTALL_SCOPE}" != "user"
     !error "${DSH_WORK_DISPLAY_NAME} requires a per-user installer"
 !endif
