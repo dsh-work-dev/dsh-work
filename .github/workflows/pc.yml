@@ -2,8 +2,13 @@ name: dsh-work PC
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: pc-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   # Keep these job names stable: main branch protection requires these contexts.
@@ -47,9 +52,11 @@ jobs:
         if: runner.os == 'Linux'
         run: node scripts/verify-node.mjs
 
-      - name: Check public content
+      - name: Check public content and trilingual docs
         if: runner.os == 'Linux'
-        run: node scripts/check-public-content.mjs
+        run: |
+          node scripts/check-public-content.mjs
+          node scripts/check-docs.mjs
 
       - name: Test release feed promotion
         if: runner.os == 'Linux'
