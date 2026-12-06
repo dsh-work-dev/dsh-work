@@ -142,6 +142,48 @@ jobs:
       - name: Run macOS application and command Go tests
         run: node scripts/test-macos.mjs . ./cmd/...
 
+  linux-build:
+    name: Linux amd64 Wails build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: 1.25.14
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Install Wails Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev libsoup-3.0-dev
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: '>=24'
+          check-latest: true
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+          package-manager-cache: false
+
+      - name: Install and build frontend assets
+        run: |
+          npm ci --prefix frontend
+          npm run --prefix frontend build
+
+      - name: Build Linux Wails application and CLI
+        run: |
+          go build -trimpath -buildvcs=false -o bin/dsh-work .
+          go build -trimpath -buildvcs=false -o bin/dsh-work-cli ./cmd/dsh-work
+
+      - name: Run Linux application and command Go tests
+        run: go test . ./cmd/...
+
   windows-build:
     name: Windows Wails build
     runs-on: windows-latest

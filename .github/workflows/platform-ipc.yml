@@ -1,4 +1,4 @@
-name: Platform IPC
+name: Platform IPC & Live CEF
 
 on:
   pull_request:
@@ -7,6 +7,7 @@ on:
       - 'internal/localipc/**'
       - 'internal/workeripc/**'
       - 'internal/daemon/**'
+      - 'internal/platform/windows/**'
       - 'internal/platform/linux/**'
       - 'internal/platform/mac/**'
       - 'bootstrap_linux.go'
@@ -17,6 +18,10 @@ on:
       - '.github/workflows/platform-ipc.yml'
   workflow_dispatch:
     inputs:
+      run_windows_cef:
+        description: Run live Windows embedded CEF verification
+        type: boolean
+        default: true
       run_mac_cef:
         description: Run live macOS embedded CEF & Wails slot verification
         type: boolean
@@ -38,8 +43,9 @@ jobs:
   changes:
     runs-on: ubuntu-24.04
     outputs:
-      linux_peer: ${{ steps.paths.outputs.linux_peer }}
-      mac_product: ${{ steps.paths.outputs.mac_product }}
+      windows_ipc: ${{ steps.paths.outputs.windows_ipc }}
+      linux_ipc: ${{ steps.paths.outputs.linux_ipc }}
+      mac_ipc: ${{ steps.paths.outputs.mac_ipc }}
     steps:
       - uses: actions/checkout@v5
       - uses: dorny/paths-filter@v4.0.3
@@ -47,7 +53,14 @@ jobs:
         with:
           base: ${{ github.ref }}
           filters: |
-            linux_peer:
+            windows_ipc:
+              - '.github/workflows/platform-ipc.yml'
+              - 'go.{mod,sum}'
+              - 'internal/localipc/**'
+              - 'internal/workeripc/**'
+              - 'internal/daemon/**'
+              - 'internal/platform/windows/**'
+            linux_ipc:
               - '.github/workflows/platform-ipc.yml'
               - 'go.{mod,sum}'
               - 'internal/localipc/**'
@@ -55,7 +68,7 @@ jobs:
               - 'internal/daemon/**'
               - 'internal/platform/linux/**'
               - 'bootstrap_linux.go'
-            mac_product:
+            mac_ipc:
               - '.github/workflows/platform-ipc.yml'
               - 'go.{mod,sum}'
               - 'internal/localipc/**'
@@ -66,7 +79,38 @@ jobs:
               - 'scripts/with-workeripc-mac.mjs'
               - 'tools/posix-ipc-probe/mach_reply_right_darwin.c'
 
-  mac-private-cef:
+  windows-live-cef:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_windows_cef
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: 1.25.14
+          cache: true
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '>=24'
+          check-latest: true
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+          package-manager-cache: false
+      - name: Build frontend and Windows application with bundled CEF
+        run: |
+          npm ci --prefix frontend
+          npm run --prefix frontend build
+          node scripts/sync-version.mjs
+          ./scripts/build-windows.ps1 -Arch amd64
+      - name: Run live Windows embedded CEF verification
+        timeout-minutes: 15
+        run: |
+          npm ci --prefix tools/dsh --ignore-scripts --no-audit --no-fund
+          go test -v ./internal/desktopbridge -run '^TestPinned.*CompositionProjection$' -count=1
+          ./scripts/test-windows-embedded-cef.ps1
+
+  mac-live-cef:
     if: github.event_name == 'workflow_dispatch' && inputs.run_mac_cef
     runs-on: macos-15
     timeout-minutes: 30
@@ -177,7 +221,7 @@ jobs:
             ${{ runner.temp }}/embedded-mac-private-results/*.json
             ${{ runner.temp }}/embedded-mac-private-results/*.png
 
-  linux-managed-cef:
+  linux-live-cef:
     if: github.event_name == 'workflow_dispatch' && inputs.run_linux_cef
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -355,9 +399,24 @@ jobs:
             results/embedded-linux-fault/**/*.json
             results/embedded-linux-fault/**/*.png
 
-  linux-peer:
+  windows-product-ipc:
     needs: changes
-    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.linux_peer == 'true'
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.windows_ipc == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: 1.25.14
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Verify Windows named-pipe IPC and Job Object process admission
+        run: go test -count=1 -v -timeout=60s ./internal/localipc ./internal/workeripc ./internal/daemon ./internal/platform/windows
+
+  linux-product-ipc:
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.linux_ipc == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -386,7 +445,7 @@ jobs:
 
   mac-product-ipc:
     needs: changes
-    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.mac_product == 'true'
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.mac_ipc == 'true'
     runs-on: macos-15
     timeout-minutes: 10
     steps:
