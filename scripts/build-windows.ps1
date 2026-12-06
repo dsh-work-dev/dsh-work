@@ -18,7 +18,7 @@ param(
     # release is distributed unsigned.
     [string]$Publisher,
     [string]$CefSdkRoot,
-    [ValidateSet('full', 'lite')]
+    [ValidateSet('full', 'base', 'lite')]
     [string]$Edition = 'full',
     # Authenticode-sign the CEF runtime before publication, then the GUI and
     # CLI as -Publisher. The certificate is read
@@ -31,6 +31,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows-signing.ps1')
 . (Join-Path $PSScriptRoot 'windows-build-layout.ps1')
 $layout = Get-WindowsBuildLayout -Arch $Arch -Edition $Edition
+$Edition = $layout.Edition
 if (-not $AppOutput) { $AppOutput = "$($layout.Directory)/dsh-work.exe" }
 if (-not $CliOutput) { $CliOutput = "$($layout.Directory)/dsh-work-cli.exe" }
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
@@ -49,10 +50,10 @@ if ($Arch -eq 'amd64' -and $Edition -eq 'full' -and -not [string]::Equals($appDi
 $release = Resolve-ReleaseVersion -ReleaseVersion $ReleaseVersion
 $version = $release.Version
 $cefPublication = Join-Path $appDirectory 'embedded-cef'
-if ($Edition -eq 'lite') {
+if ($Edition -eq 'base') {
     foreach ($directory in @($appDirectory, $cliDirectory) | Select-Object -Unique) {
         if (Test-Path -LiteralPath (Join-Path $directory 'embedded-cef')) {
-            throw "Lite output directory already contains a CEF publication: $directory. Use a separate output directory."
+            throw "Base output directory already contains a CEF publication: $directory. Use a separate output directory."
         }
     }
 }

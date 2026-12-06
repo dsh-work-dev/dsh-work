@@ -19,6 +19,18 @@ import (
 	"github.com/local/dsh-work/internal/settings"
 )
 
+const (
+	officialNPMRegistry = "https://registry.npmjs.org/"
+	mirrorNPMRegistry   = "https://registry.npmmirror.com/"
+)
+
+func registryCandidates() []acquisition.SourceCandidate {
+	return []acquisition.SourceCandidate{
+		{Route: acquisition.RouteOfficial, Location: officialNPMRegistry},
+		{Route: acquisition.RouteMirror, Location: mirrorNPMRegistry},
+	}
+}
+
 type Failure struct {
 	Code  string
 	Cause error
@@ -159,7 +171,7 @@ func (i *Installer) Prepare(ctx context.Context, c automation.Capability, report
 	}
 	adapter := automationPackageAdapter{executor: i.Executor, files: files, command: command, args: args, environment: env}
 	report(automation.Progress{Step: "download"})
-	result, err := acquisition.Acquire(ctx, acquisition.Request{OperationID: "automation-" + string(c), Identity: acquisition.ArtifactIdentity{Kind: acquisition.ArtifactPlugin, Name: "dsh-work-" + string(c), Version: automation.PackageRevision(c)}, Candidates: []acquisition.SourceCandidate{{Route: acquisition.RouteOfficial, Location: "https://registry.npmjs.org/"}}, StagingRoot: stageRoot, StagePrefix: "automation-"}, adapter, nil)
+	result, err := acquisition.Acquire(ctx, acquisition.Request{OperationID: "automation-" + string(c), Identity: acquisition.ArtifactIdentity{Kind: acquisition.ArtifactPlugin, Name: "dsh-work-" + string(c), Version: automation.PackageRevision(c)}, Candidates: registryCandidates(), StagingRoot: stageRoot, StagePrefix: "automation-"}, adapter, nil)
 	if err != nil {
 		return PreparationError(err)
 	}
@@ -227,14 +239,32 @@ type automationPackageAdapter struct {
 }
 
 func (a automationPackageAdapter) Attempt(ctx context.Context, r acquisition.AttemptRequest) (acquisition.AttemptResult, error) {
+	registry := strings.TrimSpace(r.Candidate.Location)
+	if registry != "" {
+		registry = strings.TrimRight(registry, "/") + "/"
+	}
+	rewriteLockfile := registry != "" && !strings.EqualFold(registry, officialNPMRegistry)
 	for name, data := range a.files {
-		if err := os.WriteFile(filepath.Join(r.StagingPath, name), data, 0600); err != nil {
+		content := data
+		if rewriteLockfile && name == "package-lock.json" {
+			content = []byte(strings.ReplaceAll(string(data), `"`+officialNPMRegistry, `"`+registry))
+		}
+		if err := os.WriteFile(filepath.Join(r.StagingPath, name), content, 0600); err != nil {
 			return acquisition.AttemptResult{}, err
 		}
 	}
 	command := a.command
 	args := append(append([]string{}, a.args...), "ci", "--ignore-scripts", "--no-audit", "--no-fund")
-	result, err := a.executor.Run(ctx, command, args, a.environment, r.StagingPath)
+	env := a.environment
+	if registry != "" {
+		cloned := make(map[string]string, len(a.environment)+1)
+		for k, v := range a.environment {
+			cloned[k] = v
+		}
+		cloned["npm_config_registry"] = registry
+		env = cloned
+	}
+	result, err := a.executor.Run(ctx, command, args, env, r.StagingPath)
 	if err != nil {
 		var failure acquisition.Failure
 		if errors.As(err, &failure) {
@@ -249,6 +279,13 @@ func (a automationPackageAdapter) Attempt(ctx context.Context, r acquisition.Att
 	for _, name := range []string{"package.json", "package-lock.json", "node_modules"} {
 		if err := os.Rename(filepath.Join(r.StagingPath, name), filepath.Join(payload, name)); err != nil {
 			return acquisition.AttemptResult{}, err
+		}
+	}
+	if rewriteLockfile {
+		if canonical, ok := a.files["package-lock.json"]; ok {
+			if err := os.WriteFile(filepath.Join(payload, "package-lock.json"), canonical, 0600); err != nil {
+				return acquisition.AttemptResult{}, err
+			}
 		}
 	}
 	return acquisition.AttemptResult{ResolvedIdentity: r.Identity, PayloadPath: payload}, nil
