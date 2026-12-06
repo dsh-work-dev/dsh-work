@@ -183,7 +183,7 @@ jobs:
               args+=(--last-stable "$last_stable")
             fi
             node scripts/release-version.mjs "${args[@]}" --json > release-identity.json
-            # Match the tag shape in E-38; the product version stays unprefixed.
+            # Release tags use a v prefix; the product version stays unprefixed.
             release_tag="v$(jq -r .version release-identity.json)"
           else
             # A release tag goes in unchanged; the preflight refuses a tag that

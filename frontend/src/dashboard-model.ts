@@ -1,4 +1,4 @@
-/** E-68 presentation contract. Null/absent means uncollected, never zero. All sizes are bytes, durations seconds, timestamps ISO-8601. */
+/** Overview dashboard presentation contract. Null/absent means uncollected, never zero. All sizes are bytes, durations seconds, timestamps ISO-8601. */
 export type DashboardPeriod = "today" | "week" | "month";
 export type DashboardLocale = "zh-CN" | "en" | "ja-JP";
 export type DashboardState = "running" | "waiting" | "completed" | "interrupted" | "scheduled";
