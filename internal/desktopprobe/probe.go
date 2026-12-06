@@ -176,7 +176,7 @@ try{
    clearTimeout(timer);uploadWorker.terminate();
    if(frame.kind==='complete')resolve(frame);else reject(new Error(frame.message||'DSH upload adapter failed'));
   };
-  const target=new URL('/api/session/uploadFileBinary',location.href);target.search=new URLSearchParams({sessionId,name:'E-32-probe.bin'});
+  const target=new URL('/api/session/uploadFileBinary',location.href);target.search=new URLSearchParams({sessionId,name:'desktop-probe.bin'});
   uploadWorker.postMessage({url:target.href,headers:{'content-type':'application/octet-stream'},body:new Blob([input])});
  });
  const uploadedBody=JSON.parse(uploaded.body);

@@ -1,4 +1,4 @@
-//go:build linux && cgo && e67presenter
+//go:build linux && cgo && embeddedpresenter
 
 #include "../../native/embeddedbrowser/presentation_linux.h"
 extern "C" int dsh_x11_parent(unsigned long window, unsigned int pid,

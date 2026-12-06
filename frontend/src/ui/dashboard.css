@@ -1,4 +1,4 @@
-/* E-68 common geometry; colors/surfaces inherit source themes. */
+/* Overview dashboard common geometry; colors/surfaces inherit source themes. */
 .dashboard-host {
   container-type: inline-size;
   container-name: dashboard;

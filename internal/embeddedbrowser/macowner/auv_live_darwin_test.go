@@ -1,4 +1,4 @@
-//go:build darwin && arm64 && cgo && e67nativefixture
+//go:build darwin && arm64 && cgo && nativefixture
 
 package macowner
 

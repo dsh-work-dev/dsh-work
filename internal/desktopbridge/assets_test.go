@@ -6,6 +6,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -139,4 +143,85 @@ func TestProxyHTTPUsesNormalRequestAndResponseBodies(t *testing.T) {
 
 func upstreamOrigin(r *http.Request) string {
 	return "http://" + r.Host
+}
+
+func TestPinnedArtifactCompositionProjection(t *testing.T) {
+	path := filepath.Join("..", "..", "tools", "dsh", "node_modules", "@deepseek-ai", "dsh-client-ui-sidebar-documentpreview", "lib", "client.js")
+	fixture := os.Getenv("DSH_WORK_ARTIFACT_PROJECTION_FIXTURE")
+	if fixture != "" {
+		path = fixture
+	}
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) && fixture == "" {
+		t.Skip("installed pinned runtime not supplied")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(data)
+	projected, err := projectEmbeddedArtifact(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
+		if source != projected {
+			t.Fatal("unsupported platform preview changed")
+		}
+		return
+	}
+	if source == projected || !strings.Contains(projected, "createArtifactPage(sessionId,tab.id,tab.signal)") || strings.Contains(projected, "openArtifact(resourceAddress)") {
+		t.Fatal("real document occurrence or authority seam wrong")
+	}
+	if _, err = projectEmbeddedArtifact(strings.Replace(source, "function HtmlBody({", "function ChangedBody({", 1)); err == nil {
+		t.Fatal("pinned seam drift admitted")
+	}
+	body := projected[strings.Index(projected, "function HtmlBody("):strings.Index(projected, "function LegacyHtmlBody(")]
+	if strings.Count(body, "_deepseek_ai_dsh_client_ui_primitives.Button") != 2 || !strings.Contains(body, "var(--dsh-work-control-gap-size)") || strings.Contains(body, `jsx)("button"`) || strings.Contains(body, "gap:8") {
+		t.Fatal("artifact controls bypass public primitive or semantic spacing")
+	}
+	file := filepath.Join(t.TempDir(), "artifact.js")
+	if err = os.WriteFile(file, []byte(projected), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := exec.Command("node", "--check", file).CombinedOutput(); err != nil {
+		t.Fatal(err, string(output))
+	}
+}
+
+func TestPinnedBrowserCompositionProjection(t *testing.T) {
+	root := os.Getenv("DSH_WORK_BROWSER_RUNTIME_SOURCE")
+	if root == "" {
+		root = filepath.Join("..", "..", "tools", "dsh", "node_modules", "@deepseek-ai", "dsh-client-ui-sidebar-browser")
+		if _, err := os.Stat(root); os.IsNotExist(err) {
+			t.Skip("installed pinned runtime not supplied")
+		}
+	}
+	data, e := os.ReadFile(filepath.Join(root, "lib", "client.js"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	original := string(data)
+	projected, e := projectEmbeddedBrowser(original)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if !strings.Contains(projected, `"aria-label":"Use for this conversation"`) || !strings.Contains(projected, "controlSelection") || projected == original || !strings.Contains(projected, "provider.createPage(sessionId, options)") || !strings.Contains(projected, "else if(desktop===void 0)installFrames(ctx,()=>createIframePage);") {
+		t.Fatal("factory/default branches not preserved")
+	}
+	if strings.Contains(projected, `children:controlSelection.busy?"Selecting…":controlSelection.message`) || strings.Contains(projected, "4000") || !strings.Contains(projected, `className:Browser_module_css_default.tool, "aria-label":"Use for this conversation"`) || !strings.Contains(projected, `"aria-busy":controlSelection.busy`) || !strings.Contains(projected, `label:"Use for this conversation",side:"bottom"`) || !strings.Contains(projected, `role:controlSelection.error?"alert":"status"`) || !strings.Contains(projected, `whiteSpace:"normal",overflowWrap:"anywhere"`) {
+		t.Fatal("feedback must wrap outside the short action and persist until retry")
+	}
+	if !strings.Contains(projected, "children:controlPaused?'Browser control is paused.'") || !strings.Contains(projected, "disabled:controlSelection.busy||controlPaused") || !strings.Contains(projected, "disabled:controlPaused||target===void 0") || !strings.Contains(projected, "\"aria-label\":t(`address.placeholder`),disabled:controlPaused") {
+		t.Fatal("paused page controls or status missing")
+	}
+	syntaxFile := filepath.Join(t.TempDir(), "projected-client.js")
+	if err := os.WriteFile(syntaxFile, []byte(projected), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := exec.Command("node", "--check", syntaxFile).CombinedOutput(); err != nil {
+		t.Fatal("invalid projected JavaScript", err, string(output))
+	}
+	if _, e := projectEmbeddedBrowser(strings.Replace(original, "this.page=options.createPage({", "this.page=changed({", 1)); e == nil {
+		t.Fatal("changed runtime accepted")
+	}
 }

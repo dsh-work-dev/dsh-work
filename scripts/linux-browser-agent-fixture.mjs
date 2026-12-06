@@ -10,9 +10,9 @@ import {isDeepStrictEqual} from 'node:util';
 export async function runLinuxBrowserAgent({inspector,shell,dsh,visible,fixture,out,save,call,click}) {
  const wait=async(label,fn,ms=30000)=>{const deadline=Date.now()+ms;while(Date.now()<deadline){const value=await fn();if(value)return value;await new Promise(r=>setTimeout(r,100))}throw Error(label+': bounded deadline')};
  const origin=new URL(fixture).origin,session=visible.slot.slice(0,visible.slot.lastIndexOf('/'));
- const model='e67-linux-snapshot',route='e67-linux-local',credential='E67_LINUX_LOCAL_API_KEY';
- const prompt=`E67 local Linux validation: call my_browser_snapshot exactly once for the selected ${fixture} page. Do not type, submit, navigate or call another tool. Then finish.`;
- const callId='e67_snapshot_'+randomUUID();
+ const model='embedded-linux-snapshot',route='embedded-linux-local',credential='DSH_WORK_TEST_LINUX_LOCAL_API_KEY';
+ const prompt=`Embedded local Linux validation: call my_browser_snapshot exactly once for the selected ${fixture} page. Do not type, submit, navigate or call another tool. Then finish.`;
+ const callId='snapshot_'+randomUUID();
  let requests=0,emitted=0,finished=false,toolResult,rejected,port;
  const events=[];
  const stream=(res,delta,finish)=>{
@@ -22,13 +22,13 @@ export async function runLinuxBrowserAgent({inspector,shell,dsh,visible,fixture,
  };
  const server=http.createServer(async(req,res)=>{
   try {
-   if(req.method!=='POST'||req.url!=='/v1/chat/completions'||req.headers.host!==`127.0.0.1:${port}`||req.headers.authorization!=='Bearer e67-local-fixture-only')throw Error('Unexpected model endpoint or identity');
+   if(req.method!=='POST'||req.url!=='/v1/chat/completions'||req.headers.host!==`127.0.0.1:${port}`||req.headers.authorization!=='Bearer embedded-local-fixture-only')throw Error('Unexpected model endpoint or identity');
    if(++requests>6)throw Error('Local model request budget exceeded');
    let size=0;const chunks=[];for await(const b of req){size+=b.length;if(size>8*1024*1024)throw Error('Model body limit');chunks.push(b)}
    const value=JSON.parse(Buffer.concat(chunks).toString());
    if(value.model!==model||value.stream!==true||!Array.isArray(value.messages))throw Error('Unknown model request');
    const serialized=JSON.stringify(value.messages);
-   if(serialized.includes('Create a concise title for an AI coding-assistant session')){events.push('local-title');stream(res,{content:'E67 local Linux snapshot'},'stop');return}
+   if(serialized.includes('Create a concise title for an AI coding-assistant session')){events.push('local-title');stream(res,{content:'Embedded local Linux snapshot'},'stop');return}
    if(!serialized.includes(prompt))throw Error('Not the dedicated test prompt');
    const result=value.messages.find(m=>m.role==='tool'&&m.tool_call_id===callId);
    if(result){toolResult=result.content;if(!JSON.stringify(toolResult).includes('Real DSH Linux CEF slot')||!JSON.stringify(toolResult).includes('linux-dsh-original'))throw Error('Actual tool result did not contain the own fixture');finished=true;events.push('actual-tool-result');stream(res,{content:'Local Linux snapshot finished.'},'stop');return}
@@ -56,9 +56,9 @@ export async function runLinuxBrowserAgent({inspector,shell,dsh,visible,fixture,
   const prepared=await wait('actual Browser component prepared',async()=>{const s=await call('GetAutomation');if(s.browser.failure)throw Error(s.browser.failure);return s.browser.dependency==='prepared'&&s.components.some(c=>c.id==='browser-mcp'&&c.state==='installed')&&s},60000);
   save('agent-prepared',{browser:prepared.browser,components:prepared.components});
   await call('SetAutomationEnabled','browser',true);await call('SetDefaultBrowserEnabled',true);
-  credentialStored=true;await rpc('credentials/set',{ref:credential,value:'e67-local-fixture-only'});
+  credentialStored=true;await rpc('credentials/set',{ref:credential,value:'embedded-local-fixture-only'});
   configured=true;
-  await mutate('llm-pi-ai',[{op:'set',path:['providers',route],value:{displayName:'E67 local Linux',api:'openai-completions',apiKeyEnv:credential,baseURL:`http://127.0.0.1:${port}/v1`,models:[{id:model,name:'E67 local Linux snapshot',reasoning:false,input:['text'],contextWindow:32768,maxTokens:1024}]}}]);
+  await mutate('llm-pi-ai',[{op:'set',path:['providers',route],value:{displayName:'Embedded local Linux',api:'openai-completions',apiKeyEnv:credential,baseURL:`http://127.0.0.1:${port}/v1`,models:[{id:model,name:'Embedded local Linux snapshot',reasoning:false,input:['text'],contextWindow:32768,maxTokens:1024}]}}]);
   await mutate('agent-default-model',[{op:'set',path:['provider'],value:route},{op:'set',path:['model'],value:model},{op:'unset',path:['reasoningEffort']}]);
   for(const ns of titleNamespaces)await mutate(ns.ns,[{op:'set',path:['provider'],value:route},{op:'set',path:['model'],value:model}]);
   const catalog=await rpc('session/modelCatalog',{});if(catalog.default?.provider!==route||catalog.default?.model!==model)throw Error('Actual default model is not the local-only route');save('agent-local-model',{model,provider:route,baseURL:`http://127.0.0.1:${port}/v1`,defaultSelection:catalog.defaultSelection??catalog.default});

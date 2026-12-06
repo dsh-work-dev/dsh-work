@@ -1,4 +1,4 @@
-//go:build darwin && cgo && e67presenter && e67nativefixture && !server
+//go:build darwin && cgo && embeddedpresenter && nativefixture && !server
 
 package desktopapp
 

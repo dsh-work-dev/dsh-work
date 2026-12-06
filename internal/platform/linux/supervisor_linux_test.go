@@ -28,18 +28,18 @@ func TestMain(m *testing.M) {
 }
 
 func TestSystemdOwnedHelper(t *testing.T) {
-	role := os.Getenv("E67_SYSTEMD_HELPER")
+	role := os.Getenv("TEST_SYSTEMD_HELPER")
 	if role == "" {
 		return
 	}
-	root := os.Getenv("E67_SYSTEMD_DIRECTORY")
+	root := os.Getenv("TEST_SYSTEMD_DIRECTORY")
 	if os.Getenv("HOME") != "" || os.Getenv("PATH") != "" {
 		os.Exit(77)
 	}
 	if role == "root" {
 		exe, _ := os.Executable()
 		child := exec.Command(exe, "-test.run=^TestSystemdOwnedHelper$")
-		child.Env = []string{"E67_SYSTEMD_HELPER=child", "E67_SYSTEMD_DIRECTORY=" + root}
+		child.Env = []string{"TEST_SYSTEMD_HELPER=child", "TEST_SYSTEMD_DIRECTORY=" + root}
 		child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		child.Stdout = os.Stdout
 		child.Stderr = os.Stderr
@@ -82,8 +82,8 @@ func TestLiveSystemdAtomicCgroupOwner(t *testing.T) {
 			adapter := &SystemdAdapter{}
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
-			w, err := adapter.Start(ctx, supervisor.LaunchPlan{GenerationID: "e67-actual-unit", Executable: exe, Args: []string{"-test.run=^TestSystemdOwnedHelper$"}, WorkingDirectory: root, ExpectedOrigin: workeripc.Origin,
-				Env: map[string]string{"E67_SYSTEMD_HELPER": "root", "E67_SYSTEMD_DIRECTORY": root}}, nil)
+			w, err := adapter.Start(ctx, supervisor.LaunchPlan{GenerationID: "test-actual-unit", Executable: exe, Args: []string{"-test.run=^TestSystemdOwnedHelper$"}, WorkingDirectory: root, ExpectedOrigin: workeripc.Origin,
+				Env: map[string]string{"TEST_SYSTEMD_HELPER": "root", "TEST_SYSTEMD_DIRECTORY": root}}, nil)
 			if err != nil {
 				t.Fatal("actual adapter start", err)
 			}
@@ -172,7 +172,7 @@ func TestLiveSystemdFailedLaunchCleanup(t *testing.T) {
 	a := &SystemdAdapter{}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	w, e := a.Start(ctx, supervisor.LaunchPlan{GenerationID: "e67-launch-failure", Executable: "/nonexistent/e67-not-a-program", WorkingDirectory: t.TempDir(), ExpectedOrigin: workeripc.Origin}, nil)
+	w, e := a.Start(ctx, supervisor.LaunchPlan{GenerationID: "test-launch-failure", Executable: "/nonexistent/test-not-a-program", WorkingDirectory: t.TempDir(), ExpectedOrigin: workeripc.Origin}, nil)
 	if e == nil || w != nil {
 		t.Fatal("nonexistent launch accepted", e)
 	}
@@ -208,7 +208,7 @@ func TestLiveSystemdCancelBeforeAdoption(t *testing.T) {
 		}
 		cancel()
 	}}
-	w, e := a.Start(ctx, supervisor.LaunchPlan{GenerationID: "e67-cancel", Executable: exe, Args: []string{"-test.run=^TestSystemdOwnedHelper$"}, WorkingDirectory: root, ExpectedOrigin: workeripc.Origin, Env: map[string]string{"E67_SYSTEMD_HELPER": "root", "E67_SYSTEMD_DIRECTORY": root}}, nil)
+	w, e := a.Start(ctx, supervisor.LaunchPlan{GenerationID: "test-cancel", Executable: exe, Args: []string{"-test.run=^TestSystemdOwnedHelper$"}, WorkingDirectory: root, ExpectedOrigin: workeripc.Origin, Env: map[string]string{"TEST_SYSTEMD_HELPER": "root", "TEST_SYSTEMD_DIRECTORY": root}}, nil)
 	if held < 0 {
 		t.Fatal("actual application handshake not reached", e)
 	}

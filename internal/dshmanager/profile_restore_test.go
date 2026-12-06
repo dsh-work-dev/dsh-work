@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -314,5 +315,334 @@ func TestDeleteProfileBackupOnlyRemovesSelectedArchive(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(m.config.DataDirectories[0].Path, "profiles", "web")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestProfilePreparationPreservesUnavailableUserHomeAndExistingFile(t *testing.T) {
+	root := t.TempDir()
+	missing := filepath.Join(root, "user-home")
+	if err := prepareProfileWorkingDirectory(DataDirectoryInfo{Path: missing, Ownership: DataDirectoryOwnershipUser}); err == nil {
+		t.Fatal("missing user directory was accepted")
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Fatalf("user directory was created: %v", err)
+	}
+	file := filepath.Join(root, "file")
+	if err := os.WriteFile(file, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareProfileWorkingDirectory(DataDirectoryInfo{Path: file, Ownership: DataDirectoryOwnershipDSHWork}); err == nil {
+		t.Fatal("file was accepted as working directory")
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != "keep" {
+		t.Fatalf("existing file changed: %q, %v", data, err)
+	}
+}
+
+type testAppProfileProvider struct {
+	paths []string
+	err   error
+}
+
+func (p *testAppProfileProvider) AppProfileBundles() []string {
+	return []string{"@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app"}
+}
+
+func (p *testAppProfileProvider) InitializeAppProfile(profilePath string) error {
+	p.paths = append(p.paths, profilePath)
+	if p.err != nil {
+		return p.err
+	}
+	if err := os.MkdirAll(profilePath, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(profilePath, "package.json"), []byte(`{}`), 0o600)
+}
+
+func appProfileLaunch(directory DataDirectoryInfo) ResolvedLaunch {
+	return ResolvedLaunch{
+		DataDirectory: directory,
+		Target: RunContext{
+			RuntimeID: "dsh-test",
+			Node:      NodeSelection{Kind: NodeSelectionSystem},
+			Profile:   ProfileRef{DataDirectoryID: directory.ID, Name: AppProfileName},
+		},
+	}
+}
+
+func TestPrepareRunContextInitializesManagedAppProfile(t *testing.T) {
+	m := newTestManager(t)
+	provider := &testAppProfileProvider{}
+	m.config.AppProfile = provider
+	directory := m.config.DataDirectories[0]
+	if err := m.PrepareRunContext(context.Background(), appProfileLaunch(directory)); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(directory.Path, "profiles", AppProfileName)
+	if len(provider.paths) != 1 || provider.paths[0] != want {
+		t.Fatalf("initialized paths = %v, want %s", provider.paths, want)
+	}
+}
+
+func TestPrepareRunContextDoesNotInitializeOtherProfiles(t *testing.T) {
+	m := newTestManager(t)
+	provider := &testAppProfileProvider{}
+	m.config.AppProfile = provider
+	directory := m.config.DataDirectories[0]
+	web := ResolvedLaunch{DataDirectory: directory, Target: RunContext{RuntimeID: "dsh-test", Profile: ProfileRef{DataDirectoryID: directory.ID, Name: "web"}}}
+	if err := m.PrepareRunContext(context.Background(), web); err != nil {
+		t.Fatal(err)
+	}
+
+	userPath := filepath.Join(t.TempDir(), "user-home")
+	if err := os.MkdirAll(userPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	user := DataDirectoryInfo{ID: "user-home", Path: userPath, Ownership: DataDirectoryOwnershipUser}
+	userProfile := ResolvedLaunch{DataDirectory: user, Target: RunContext{RuntimeID: "dsh-test", Profile: ProfileRef{DataDirectoryID: user.ID, Name: AppProfileName}}}
+	if err := m.PrepareRunContext(context.Background(), userProfile); err != nil {
+		t.Fatal(err)
+	}
+	if len(provider.paths) != 0 {
+		t.Fatalf("initialized non-app profiles: %v", provider.paths)
+	}
+}
+
+func TestResolveStartupLaunchInitializesManagedAppProfile(t *testing.T) {
+	m := newTestManager(t)
+	provider := &testAppProfileProvider{}
+	m.config.AppProfile = provider
+	launch, err := m.ResolveStartupLaunch(context.Background(), LaunchRequest{RuntimeID: "dsh-test", Profile: ProfileRef{DataDirectoryID: "dsh-work", Name: AppProfileName}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(m.config.DataDirectories[0].Path, "profiles", AppProfileName)
+	if len(provider.paths) != 1 || provider.paths[0] != want || launch.Target.Profile.Name != AppProfileName {
+		t.Fatalf("launch=%+v initialized=%v, want path %s", launch, provider.paths, want)
+	}
+}
+
+func TestPrepareRunContextRequiresAppProfileProvider(t *testing.T) {
+	m := newTestManager(t)
+	err := m.PrepareRunContext(context.Background(), appProfileLaunch(m.config.DataDirectories[0]))
+	if err == nil {
+		t.Fatal("PrepareRunContext succeeded without an app profile provider")
+	}
+	assertFailureCode(t, err, lifecycle.ErrorProfilePreparationFailed)
+}
+
+func TestSnapshotListsManagedAppProfileAsProtected(t *testing.T) {
+	m := newTestManager(t)
+	snapshot, err := m.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, profile := range snapshot.Profiles {
+		if profile.Ref != (ProfileRef{DataDirectoryID: "dsh-work", Name: AppProfileName}) {
+			continue
+		}
+		if profile.Exists || profile.Kind != ProfileKindApp || profile.Renamable || profile.Deletable || !profile.AutoInitialize {
+			t.Fatalf("app profile info = %+v", profile)
+		}
+		return
+	}
+	t.Fatal("managed app profile was not listed")
+}
+
+func TestRenameProfileRejectsReservedAppProfileName(t *testing.T) {
+	for _, name := range []string{AppProfileName, "DSH-Work"} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestManager(t)
+			_, err := m.RenameProfile(context.Background(), ProfileRenameRequest{
+				Profile: ProfileRef{DataDirectoryID: "dsh-work", Name: "web-clean"}, NewName: name,
+			})
+			if err == nil {
+				t.Fatal("RenameProfile accepted a reserved app profile name")
+			}
+			assertFailureCode(t, err, lifecycle.ErrorProfileInvalid)
+		})
+	}
+}
+
+func TestCloneProfileInitializesMissingManagedAppProfile(t *testing.T) {
+	m := newTestManager(t)
+	provider := &testAppProfileProvider{}
+	m.config.AppProfile = provider
+	result, err := m.CloneProfile(context.Background(), ProfileCloneRequest{Profile: ProfileRef{DataDirectoryID: "dsh-work", Name: AppProfileName}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(m.config.DataDirectories[0].Path, "profiles", AppProfileName)
+	if len(provider.paths) != 1 || provider.paths[0] != want {
+		t.Fatalf("initialized paths = %v, want %s", provider.paths, want)
+	}
+	if result.Profile.Name != AppProfileName+" 1" {
+		t.Fatalf("clone name = %q", result.Profile.Name)
+	}
+}
+
+func TestResolveImportSourceListsProfilesFromChosenHome(t *testing.T) {
+	root := t.TempDir()
+	managed := DataDirectoryInfo{ID: "dsh-work", Path: filepath.Join(root, "managed")}
+	chosen := filepath.Join(root, "chosen")
+	profiles := filepath.Join(chosen, "profiles")
+	for _, name := range []string{"zeta", "alpha", ".private", "node_modules"} {
+		if err := os.MkdirAll(filepath.Join(profiles, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(profiles, "not-a-profile"), []byte("file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.MkdirAll(filepath.Join(profiles, ".linked-target"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(profiles, ".linked-target"), filepath.Join(profiles, "linked-profile")); err != nil {
+		t.Logf("symlink creation unavailable; continuing without the symlink case: %v", err)
+	}
+
+	source, err := resolveImportSource("  "+chosen+"  ", managed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantHome := canonicalImportPath(chosen)
+	if source.Home != wantHome {
+		t.Fatalf("Home = %q, want %q", source.Home, wantHome)
+	}
+	if !reflect.DeepEqual(source.Profiles, []string{"alpha", "zeta"}) {
+		t.Fatalf("Profiles = %#v, want [alpha zeta]", source.Profiles)
+	}
+}
+
+func TestResolveImportSourceFindsLegacyEnvironmentHome(t *testing.T) {
+	root := t.TempDir()
+	managed := DataDirectoryInfo{ID: "dsh-work", Path: filepath.Join(root, "managed")}
+	chosen := filepath.Join(root, "legacy")
+	home := filepath.Join(chosen, "environment")
+	if err := os.MkdirAll(filepath.Join(home, "profiles", "web"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	source, err := resolveImportSource(chosen, managed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantHome := canonicalImportPath(home)
+	if source.Home != wantHome || !reflect.DeepEqual(source.Profiles, []string{"web"}) {
+		t.Fatalf("resolved source = %#v, want Home %q and [web]", source, wantHome)
+	}
+}
+
+func TestResolveImportSourceRejectsNonDSHFolders(t *testing.T) {
+	root := t.TempDir()
+	managed := DataDirectoryInfo{ID: "dsh-work", Path: filepath.Join(root, "managed")}
+	cases := []struct {
+		name string
+		path string
+	}{
+		{name: "relative", path: "relative"},
+		{name: "missing", path: filepath.Join(root, "missing")},
+		{name: "no profiles", path: root},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := resolveImportSource(tc.path, managed)
+			assertFailureCode(t, err, lifecycle.ErrorProfileNotFound)
+		})
+	}
+}
+
+func TestResolveImportSourceRejectsPathsOverlappingManagedData(t *testing.T) {
+	root := t.TempDir()
+	managedPath := filepath.Join(root, "managed")
+	cases := []struct {
+		name string
+		home string
+	}{
+		{name: "same", home: managedPath},
+		{name: "inside", home: filepath.Join(managedPath, "profiles", "nested")},
+		{name: "contains", home: root},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.MkdirAll(filepath.Join(tc.home, "profiles", "source"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			managed := DataDirectoryInfo{ID: "dsh-work", Path: managedPath}
+			_, err := resolveImportSource(tc.home, managed)
+			assertFailureCode(t, err, lifecycle.ErrorProfileInvalid)
+		})
+	}
+}
+
+func TestResolveImportSourceAppliesLegacyUserDataRedirects(t *testing.T) {
+	root := t.TempDir()
+	managed := DataDirectoryInfo{ID: "dsh-work", Path: filepath.Join(root, "managed")}
+	home := filepath.Join(root, "legacy", "environment")
+	if err := os.MkdirAll(filepath.Join(home, "profiles", "web"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	userData := filepath.Join(root, "legacy", "user-data")
+	redirects := []map[string]any{
+		{"id": "session-persistence-jsonl", "config": map[string]string{"root": filepath.Join(userData, "sessions")}},
+		{"id": "storage-json", "config": map[string]string{"root": filepath.Join(userData, "storages")}},
+		{"id": "attachment-local", "config": map[string]string{"dshHome": userData}},
+		{"id": "credentials", "config": map[string]string{"path": filepath.Join(userData, ".credentials.yaml")}},
+	}
+	data, err := json.Marshal(redirects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "user-data.patch.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	source, err := resolveImportSource(filepath.Dir(home), managed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source.Sessions != filepath.Join(userData, "sessions") ||
+		source.Storages != filepath.Join(userData, "storages") ||
+		source.Attachments != filepath.Join(userData, "attachments", "v1") ||
+		source.Credentials != filepath.Join(userData, ".credentials.yaml") {
+		t.Fatalf("redirected source paths = %#v", source)
+	}
+}
+
+func TestResolveImportSourceIgnoresMalformedAndRelativeRedirects(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data string
+	}{
+		{name: "malformed", data: "[broken"},
+		{name: "relative", data: `[{"id":"session-persistence-jsonl","config":{"root":"relative/sessions"}},{"id":"storage-json","config":{"root":"relative/storages"}},{"id":"attachment-local","config":{"dshHome":"relative/home"}},{"id":"credentials","config":{"path":"relative/.credentials.yaml"}}]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			managed := DataDirectoryInfo{ID: "dsh-work", Path: filepath.Join(root, "managed")}
+			home := filepath.Join(root, "home")
+			if err := os.MkdirAll(filepath.Join(home, "profiles"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(home, "user-data.patch.json"), []byte(tc.data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			source, err := resolveImportSource(home, managed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantHome := canonicalImportPath(home)
+			want := importSource{
+				Home: wantHome, Profiles: []string{},
+				Sessions:    filepath.Join(wantHome, "sessions"),
+				Storages:    filepath.Join(wantHome, "storages"),
+				Attachments: filepath.Join(wantHome, "attachments", "v1"),
+				Credentials: filepath.Join(wantHome, ".credentials.yaml"),
+			}
+			if !reflect.DeepEqual(source, want) {
+				t.Fatalf("source = %#v, want %#v", source, want)
+			}
+		})
 	}
 }

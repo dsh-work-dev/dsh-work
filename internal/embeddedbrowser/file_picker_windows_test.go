@@ -42,9 +42,9 @@ func TestLiveWindowsFilePickerBoundary(t *testing.T) {
 	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/bytes" {
 			downloadRequests.Add(1)
-			w.Header().Set("Content-Disposition", `attachment; filename="e67-fixed.txt"`)
+			w.Header().Set("Content-Disposition", `attachment; filename="fixture-fixed.txt"`)
 			w.Header().Set("Content-Type", "application/octet-stream")
-			fmt.Fprint(w, "e67 fixed harmless bytes\n")
+			fmt.Fprint(w, "fixture fixed harmless bytes\n")
 			return
 		}
 		w.Header().Set("Content-Type", "text/html")

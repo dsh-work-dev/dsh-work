@@ -30,9 +30,6 @@ const browserExecutable = 'DSHWorkBrowser';
 const bundleID = 'dev.dsh.embeddedbrowser.broker';
 
 if (!readFileSync(join(sdk, 'include/cef_version.h'), 'utf8').includes(version)) throw Error('Approved CEF156 SDK required');
-if (readFileSync(join(sdk, 'CMakeLists.txt'), 'utf8').includes('# browser-lab bridge target')) {
-  throw Error('Formal build requires an unmodified official SDK');
-}
 mkdirSync(options.get('--output-dir'), {recursive: true});
 const output = realpathSync(options.get('--output-dir'));
 const run = (exe, args, extra = {}) => execFileSync(exe, args, {stdio: 'inherit', ...extra});

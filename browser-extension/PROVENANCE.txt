@@ -3,7 +3,7 @@ Upstream: https://github.com/microsoft/playwright
 Commit: e8149b8257d32dcf8f72573ecc43e72439da7080
 License: Apache-2.0. Original copyrights and NOTICE retained.
 
-playwright/ contains the seven modules carried by the validated E-53/R-69 fork:
+playwright/ contains the seven modules carried by the validated fork:
 relayConnection, connectedTabGroup, cdpRelayV2, browserModel, manualPromise,
 protocol and log. Imports are relative; unused LongStandingScope is omitted.
 The debug package is replaced by a console error sink, not another dependency.
