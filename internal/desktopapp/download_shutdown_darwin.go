@@ -4,7 +4,7 @@ package desktopapp
 
 /*
 #cgo LDFLAGS: -framework Cocoa
-#cgo e67presenter,e67previewfixture,!production CFLAGS: -DDSH_MAC_PREVIEW_SHUTDOWN=1
+#cgo embeddedpresenter,previewfixture,!production CFLAGS: -DDSH_MAC_PREVIEW_SHUTDOWN=1
 #include <stdint.h>
 #include <stdlib.h>
 int dsh_mac_download_shutdown(uintptr_t, const char*, const char*, const char*, const char*, int);

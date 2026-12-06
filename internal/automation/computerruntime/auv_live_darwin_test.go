@@ -1,4 +1,4 @@
-//go:build darwin && arm64 && e67nativefixture
+//go:build darwin && arm64 && nativefixture
 
 package computerruntime
 

@@ -28,7 +28,7 @@ type Metadata struct {
 	Workspace  string `json:"workspace"`
 }
 
-func identity(root string) string     { return filepath.Join(root, "bin", "e67-dev-runner") }
+func identity(root string) string     { return filepath.Join(root, "bin", "embedded-dev-runner") }
 func metadataPath(root string) string { return filepath.Join(identity(root), "runner.json") }
 func Run(args []string) error {
 	if len(args) == 0 {
@@ -139,7 +139,7 @@ func serve(root string) error {
 	defer server.Close()
 	serveErrors := make(chan error, 1)
 	go func() { serveErrors <- server.Serve(listener) }()
-	fmt.Printf("E-67 ordinary-terminal runner ready (PID %d). Keep this terminal open. Controller: %s status\n", os.Getpid(), filepath.Join(root, "bin", "e67-dev-runner.exe"))
+	fmt.Printf("Embedded ordinary-terminal runner ready (PID %d). Keep this terminal open. Controller: %s status\n", os.Getpid(), filepath.Join(root, "bin", "embedded-dev-runner.exe"))
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt)
 	defer signal.Stop(interrupts)

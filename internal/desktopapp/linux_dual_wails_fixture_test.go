@@ -1,4 +1,4 @@
-//go:build linux && cgo && e67presenter && e67nativefixture && !server
+//go:build linux && cgo && embeddedpresenter && nativefixture && !server
 
 package desktopapp
 
@@ -577,7 +577,7 @@ func exerciseLinuxDualLifecycle(t *testing.T, ctx context.Context, repo, root, o
 		}
 		return false
 	})
-	if recoveredReport.Marker != first.Marker || recoveredReport.StorageBefore != first.Marker || !strings.Contains(recoveredReport.CookieBefore, "e67="+first.Marker) || recoveredReport.Nonce == first.Nonce || recoveredReport.Input == first.Input || !recoveredReport.Dirty {
+	if recoveredReport.Marker != first.Marker || recoveredReport.StorageBefore != first.Marker || !strings.Contains(recoveredReport.CookieBefore, "fixture="+first.Marker) || recoveredReport.Nonce == first.Nonce || recoveredReport.Input == first.Input || !recoveredReport.Dirty {
 		t.Fatal("A persistent storage/clean document recovery failed", first, recoveredReport)
 	}
 	save(reopened.dir, "document", recoveredReport)

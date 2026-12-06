@@ -6,9 +6,9 @@ import {execFileSync} from 'node:child_process';
 export function normalizeCandidateFlags(raw,modfile){
  const canonical=value=>resolve(value.replaceAll('\\','/')).replaceAll('\\','/').toLowerCase();
  let removed=0;
- const flags=raw.replace(/(^|\s)("-modfile=[^"]*"|'-modfile=[^']*'|-modfile=\S+|-tags=e67presenter)(?=\s|$)/g,(match,space,token)=>{
+ const flags=raw.replace(/(^|\s)("-modfile=[^"]*"|'-modfile=[^']*'|-modfile=\S+|-tags=embeddedpresenter)(?=\s|$)/g,(match,space,token)=>{
   const unquoted=/^["']/.test(token)?token.slice(1,-1):token;
-  if(unquoted==='-tags=e67presenter'||canonical(unquoted.slice('-modfile='.length))===canonical(modfile)){removed++;return space}
+  if(unquoted==='-tags=embeddedpresenter'||canonical(unquoted.slice('-modfile='.length))===canonical(modfile)){removed++;return space}
   return match;
  });
  // A foreign modfile is not ours to discard. Fail before launching Wails rather

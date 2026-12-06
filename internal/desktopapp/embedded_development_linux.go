@@ -1,4 +1,4 @@
-//go:build linux && cgo && e67presenter && !production && !server
+//go:build linux && cgo && embeddedpresenter && !production && !server
 
 package desktopapp
 

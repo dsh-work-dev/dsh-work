@@ -18,7 +18,7 @@ const bridge=resolve(options.get('--bridge'));if(!statSync(bridge).isFile())thro
 const app=join(output,'DSH Work Preview.app'),contents=join(app,'Contents'),bin=join(contents,'MacOS'),executable=join(bin,'dsh-work');mkdirSync(bin,{recursive:true});mkdirSync(join(contents,'Resources'),{recursive:true});
 const run=(exe,args,extra={})=>execFileSync(exe,args,{stdio:'inherit',...extra});
 const env={...process.env,CGO_ENABLED:'1',MACOSX_DEPLOYMENT_TARGET:'12.0',CGO_CFLAGS:`${process.env.CGO_CFLAGS||''} -mmacosx-version-min=12.0`,CGO_CXXFLAGS:`${process.env.CGO_CXXFLAGS||''} -mmacosx-version-min=12.0`,CGO_LDFLAGS:`${process.env.CGO_LDFLAGS||''} -mmacosx-version-min=12.0`};
-run('go',['build','-trimpath','-buildvcs=false',options.get('--fixture')==='1'?'-tags=e67presenter,e67previewfixture':'-tags=e67presenter','-o',executable,'.'],{cwd:repo,env});
+run('go',['build','-trimpath','-buildvcs=false',options.get('--fixture')==='1'?'-tags=embeddedpresenter,previewfixture':'-tags=embeddedpresenter','-o',executable,'.'],{cwd:repo,env});
 copyFileSync(bridge,join(bin,'workeripc-mac.node'));
 copyFileSync(join(repo,'build/darwin/icons.icns'),join(contents,'Resources','icons.icns'));
 if(options.has('--sandbox')){const sandbox=resolve(options.get('--sandbox'));if(!statSync(sandbox).isFile())throw Error('Built restricted runtime sandbox addon is required');copyFileSync(sandbox,join(bin,'dsh-preview-sandbox.node'))}

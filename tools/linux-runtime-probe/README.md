@@ -10,14 +10,14 @@ The CI dependency step can reuse the existing browser-lab packages plus
 `libxres-dev`. No systemd/global policy configuration is changed by this probe.
 
 ```bash
-mkdir -p "$RUNNER_TEMP/e67-linux-probe"
+mkdir -p "$RUNNER_TEMP/platform-linux-probe"
 cc -Wall -Wextra -Werror tools/linux-runtime-probe/xres.c \
-  -o "$RUNNER_TEMP/e67-linux-probe/xres" \
+  -o "$RUNNER_TEMP/platform-linux-probe/xres" \
   $(pkg-config --cflags --libs gtk4 xres)
 GDK_BACKEND=x11 dbus-run-session -- xvfb-run -a \
   python3 tools/linux-runtime-probe/probe.py \
-  --xres-probe "$RUNNER_TEMP/e67-linux-probe/xres" \
-  --output results/e67-linux-runtime/facilities.json
+  --xres-probe "$RUNNER_TEMP/platform-linux-probe/xres" \
+  --output results/platform-linux-runtime/facilities.json
 ```
 
 `dbus-run-session` supplies GTK's test session bus. The supervisor probe instead

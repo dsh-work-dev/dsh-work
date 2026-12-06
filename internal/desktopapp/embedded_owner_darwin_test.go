@@ -1,4 +1,4 @@
-//go:build darwin && cgo && e67presenter && !production && !server
+//go:build darwin && cgo && embeddedpresenter && !production && !server
 
 package desktopapp
 

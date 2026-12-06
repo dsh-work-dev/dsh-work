@@ -1,4 +1,4 @@
-//go:build linux && cgo && e67presenter && e67nativefixture && !server
+//go:build linux && cgo && embeddedpresenter && nativefixture && !server
 
 package desktopapp
 
@@ -140,7 +140,7 @@ func TestLiveLinuxWailsDSHSlot(t *testing.T) {
 			pageLoads++
 			sequence := pageLoads
 			reportMu.Unlock()
-			fmt.Fprintf(w, `<!doctype html><title>Linux DSH slot fixture</title><style>body{background:#ddf4e4;color:#143324;font:22px system-ui;padding:24px}input{font:inherit}</style><h1>Real DSH Linux CEF slot</h1><input aria-label="Unsubmitted fixture input" value=""><script>const nonce=crypto.randomUUID(),storageBefore=localStorage.getItem("e67-marker")||"",cookieBefore=document.cookie,marker=storageBefore||crypto.randomUUID();localStorage.setItem("e67-marker",marker);document.cookie="e67="+marker+"; Path=/; SameSite=Strict; Max-Age=3600";const input=document.querySelector("input");input.value=%d===1?"linux-dsh-original":"linux-dsh-dirty-"+nonce;let tick=0;setInterval(()=>fetch("/report",{method:"POST",body:JSON.stringify({nonce,input:input.value,dirty:input.value!==input.defaultValue,tick:++tick,marker,storageBefore,cookieBefore})}),250)</script>`, sequence)
+			fmt.Fprintf(w, `<!doctype html><title>Linux DSH slot fixture</title><style>body{background:#ddf4e4;color:#143324;font:22px system-ui;padding:24px}input{font:inherit}</style><h1>Real DSH Linux CEF slot</h1><input aria-label="Unsubmitted fixture input" value=""><script>const nonce=crypto.randomUUID(),storageBefore=localStorage.getItem("fixture-marker")||"",cookieBefore=document.cookie,marker=storageBefore||crypto.randomUUID();localStorage.setItem("fixture-marker",marker);document.cookie="fixture="+marker+"; Path=/; SameSite=Strict; Max-Age=3600";const input=document.querySelector("input");input.value=%d===1?"linux-dsh-original":"linux-dsh-dirty-"+nonce;let tick=0;setInterval(()=>fetch("/report",{method:"POST",body:JSON.stringify({nonce,input:input.value,dirty:input.value!==input.defaultValue,tick:++tick,marker,storageBefore,cookieBefore})}),250)</script>`, sequence)
 			return
 		}
 		fmt.Fprint(w, `<!doctype html><title>Linux DSH slot fixture</title><style>body{background:#ddf4e4;color:#143324;font:22px system-ui;padding:24px}input{font:inherit}</style><h1>Real DSH Linux CEF slot</h1><input aria-label="Unsubmitted fixture input" value="linux-dsh-original"><script>const nonce=crypto.randomUUID();let tick=0;setInterval(()=>fetch('/report',{method:'POST',body:JSON.stringify({nonce,input:document.querySelector('input').value,tick:++tick})}),250)</script>`)
@@ -215,7 +215,7 @@ func TestLiveLinuxWailsDSHSlot(t *testing.T) {
 		}
 	}()
 	start := func(label string, args []string, environment map[string]string) supervisor.Worker {
-		w, e := owner.Start(ctx, supervisor.LaunchPlan{GenerationID: "e67-real-ui-" + label, Executable: app, Args: args, Env: environment, WorkingDirectory: repo, ExpectedOrigin: workeripc.Origin}, nil)
+		w, e := owner.Start(ctx, supervisor.LaunchPlan{GenerationID: "embedded-real-ui-" + label, Executable: app, Args: args, Env: environment, WorkingDirectory: repo, ExpectedOrigin: workeripc.Origin}, nil)
 		if e != nil {
 			t.Fatal(label, e)
 		}

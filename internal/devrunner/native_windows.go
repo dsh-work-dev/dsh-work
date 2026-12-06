@@ -62,7 +62,7 @@ func NewNative(c Config) (*Native, error) {
 	if err != nil || !strings.HasPrefix(string(module), "module github.com/local/dsh-work\r\n") && !strings.HasPrefix(string(module), "module github.com/local/dsh-work\n") {
 		return nil, errors.New("runner must be scoped to the dsh-work workspace")
 	}
-	state := filepath.Join(root, "bin", "e67-ui-state")
+	state := filepath.Join(root, "bin", "embedded-ui-state")
 	if os.Getenv("DSH_WORK_EMBEDDED_CHECKPOINT") != "1" || !strings.EqualFold(filepath.Clean(os.Getenv("DSH_WORK_EMBEDDED_ROOT")), state) {
 		return nil, errors.New("start the runner using start-embedded-development.ps1 -Runner from an ordinary terminal")
 	}
@@ -87,7 +87,9 @@ func NewNative(c Config) (*Native, error) {
 	n := &Native{config: c, env: env, tools: tools, children: map[int]*owned{}, build: "not-built", adapter: win.NewJobObjectAdapter()}
 	return n, nil
 }
-func (n *Native) identity() string { return filepath.Join(n.config.Workspace, "bin", "e67-ui-state") }
+func (n *Native) identity() string {
+	return filepath.Join(n.config.Workspace, "bin", "embedded-ui-state")
+}
 func (n *Native) uiIdentity(instance int) string {
 	v := n.identity() + "-ui"
 	if instance == 2 {
@@ -211,7 +213,7 @@ func (n *Native) launch(ctx context.Context, role int, exe string, args []string
 		env["DSH_WORK_EMBEDDED_UI_INSTANCE"] = "2"
 		env["DSH_WORK_WEBVIEW_DEBUG_PORT"] = "9343"
 	}
-	w, err := n.adapter.Start(ctx, supervisor.LaunchPlan{GenerationID: fmt.Sprintf("e67-runner-%d-%d", role, time.Now().UnixNano()), Executable: exe, Args: args, Env: env, WorkingDirectory: n.config.Workspace, ExpectedOrigin: "http://127.0.0.1:1"}, nil)
+	w, err := n.adapter.Start(ctx, supervisor.LaunchPlan{GenerationID: fmt.Sprintf("dev-runner-%d-%d", role, time.Now().UnixNano()), Executable: exe, Args: args, Env: env, WorkingDirectory: n.config.Workspace, ExpectedOrigin: "http://127.0.0.1:1"}, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +285,7 @@ func (n *Native) buildCandidate(ctx context.Context) error {
 	}
 	n.mu.Lock()
 	n.build = "building"
-	n.buildLog = filepath.Join(n.config.Workspace, "bin", "e67-dev-runner", "runner.log")
+	n.buildLog = filepath.Join(n.config.Workspace, "bin", "embedded-dev-runner", "runner.log")
 	n.mu.Unlock()
 	commands := []struct {
 		exe  string

@@ -49,20 +49,20 @@ def systemd_probe():
     if manager["code"] != 0:
         result["reason"] = "real user-manager connection failed"
         return result
-    unit = f"e67-runtime-probe-{uuid.uuid4().hex}.service"
-    description = f"E67 facility probe {unit}"
+    unit = f"platform-runtime-probe-{uuid.uuid4().hex}.service"
+    description = f"Linux facility probe {unit}"
     attempted = False
     created = False
     pidfd = None
-    with tempfile.TemporaryDirectory(prefix="e67-runtime-probe-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="platform-runtime-probe-") as temporary:
         try:
             # Child deliberately changes session: killpg(root) is not a tree owner.
-            command = 'printf "%s" "$$" > "$E67_PROBE_DIR/root"; setsid sleep 60 & printf "%s" "$!" > "$E67_PROBE_DIR/child"; exit 0'
+            command = 'printf "%s" "$$" > "$DSH_WORK_TEST_PROBE_DIR/root"; setsid sleep 60 & printf "%s" "$!" > "$DSH_WORK_TEST_PROBE_DIR/child"; exit 0'
             attempted = True
             start = run(["systemd-run", "--user", "--quiet", "--collect", f"--unit={unit}", f"--description={description}",
                          "--property=Type=exec", "--property=RemainAfterExit=yes",
                          "--property=KillMode=control-group", "--property=TimeoutStopSec=3s",
-                         f"--setenv=E67_PROBE_DIR={temporary}", "/bin/sh", "-c", command], env)
+                         f"--setenv=DSH_WORK_TEST_PROBE_DIR={temporary}", "/bin/sh", "-c", command], env)
             result["start"] = start
             if start["code"] != 0:
                 result["reason"] = "unprivileged transient service creation failed"
