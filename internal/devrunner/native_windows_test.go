@@ -23,7 +23,7 @@ import (
 
 // This helper is a test-owned process/pipe fixture, never a DSH/CEF replacement.
 func TestMain(m *testing.M) {
-	if os.Getenv("E67_RUNNER_FIXTURE") == "1" {
+	if os.Getenv("DEV_RUNNER_FIXTURE") == "1" {
 		if err := fixtureProcess(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
@@ -33,8 +33,8 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 func fixtureProcess() error {
-	root := os.Getenv("E67_RUNNER_FIXTURE_ROOT")
-	base := filepath.Join(root, "bin", "e67-ui-state")
+	root := os.Getenv("DEV_RUNNER_FIXTURE_ROOT")
+	base := filepath.Join(root, "bin", "embedded-ui-state")
 	role := os.Getenv("DSH_WORK_EMBEDDED_UI_INSTANCE")
 	isDaemon := len(os.Args) > 1 && os.Args[1] == "--daemon"
 	endpoint := base
@@ -58,10 +58,10 @@ func fixtureProcess() error {
 		case "/snapshot":
 			json.NewEncoder(w).Encode(daemon.Snapshot{PID: os.Getpid(), Root: filepath.Join(base, "app"), Status: lifecycle.Status{State: lifecycle.StateReady, GenerationID: "fixture-generation"}})
 		case "/status":
-			json.NewEncoder(w).Encode(map[string]any{"PID": os.Getpid(), "Marker": os.Getenv("E67_ORDINARY_MARKER")})
+			json.NewEncoder(w).Encode(map[string]any{"PID": os.Getpid(), "Marker": os.Getenv("TEST_ORDINARY_MARKER")})
 		case "/stop":
 			json.NewEncoder(w).Encode(true)
-			if role != "1" || os.Getenv("E67_RUNNER_FIXTURE_STALL") != "1" {
+			if role != "1" || os.Getenv("DEV_RUNNER_FIXTURE_STALL") != "1" {
 				stop()
 			}
 		case "/detach":
@@ -93,7 +93,7 @@ func fixtureProcess() error {
 	})
 	_ = server.Serve(listener)
 	server.Close()
-	if !isDaemon && role == "1" && os.Getenv("E67_RUNNER_FIXTURE_HOLD_EXIT") == "1" {
+	if !isDaemon && role == "1" && os.Getenv("DEV_RUNNER_FIXTURE_HOLD_EXIT") == "1" {
 		if err := os.WriteFile(filepath.Join(root, "fixture-ui-exit-held"), nil, 0600); err != nil {
 			return err
 		}
@@ -144,10 +144,10 @@ func fixtureNative(t *testing.T) *Native {
 		k, v, _ := strings.Cut(kv, "=")
 		env[k] = v
 	}
-	env["E67_RUNNER_FIXTURE"] = "1"
-	env["E67_RUNNER_FIXTURE_ROOT"] = root
-	env["E67_ORDINARY_MARKER"] = "ordinary-terminal-value"
-	env["E67_RUNNER_FIXTURE_STALL"] = "1"
+	env["DEV_RUNNER_FIXTURE"] = "1"
+	env["DEV_RUNNER_FIXTURE_ROOT"] = root
+	env["TEST_ORDINARY_MARKER"] = "ordinary-terminal-value"
+	env["DEV_RUNNER_FIXTURE_STALL"] = "1"
 	n := &Native{config: Config{Workspace: root, Runtime: filepath.Join(bin, "dsh-work.exe")}, env: env, tools: map[string]string{}, children: map[int]*owned{}, build: "complete", adapter: win.NewJobObjectAdapter()}
 	n.readyProbe = func(ctx context.Context, instance int) bool {
 		var state struct {
@@ -194,7 +194,7 @@ func cleanupFixture(ctx context.Context, n *Native) error {
 
 func TestFixtureCleanupJoinsReleasedUIBeforeGlobalStop(t *testing.T) {
 	n := fixtureNative(t)
-	n.env["E67_RUNNER_FIXTURE_HOLD_EXIT"] = "1"
+	n.env["DEV_RUNNER_FIXTURE_HOLD_EXIT"] = "1"
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	release := filepath.Join(n.config.Workspace, "release-fixture-ui-exit")
@@ -258,7 +258,7 @@ func TestOwnedLifecycleEnvironmentForeignRefusalAndFailedStop(t *testing.T) {
 	if err = foreign.Close(); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("E67_ORDINARY_MARKER", "controller-must-not-change-runner-env")
+	t.Setenv("TEST_ORDINARY_MARKER", "controller-must-not-change-runner-env")
 	if err = n.startUI(ctx, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +380,7 @@ func TestReplacementPipeCannotReceiveOwnedStop(t *testing.T) {
 func TestBuildInterpreterUsesExplicitLauncherImage(t *testing.T) {
 	// Actual installed pwsh executes a local -File under its existing policy.
 	// No execution-policy argument/environment mutation is supplied.
-	actual := os.Getenv("E67_TEST_LAUNCHER_POWERSHELL")
+	actual := os.Getenv("DSH_WORK_TEST_LAUNCHER_POWERSHELL")
 	if actual == "" {
 		t.Skip("explicit actual launcher interpreter required")
 	}
@@ -411,7 +411,7 @@ func TestBuildInterpreterUsesExplicitLauncherImage(t *testing.T) {
 }
 
 func TestRunnerBuildDescendantHelper(t *testing.T) {
-	if os.Getenv("E67_RUNNER_BUILD_TREE") != "1" {
+	if os.Getenv("DEV_RUNNER_BUILD_TREE") != "1" {
 		t.Skip("process fixture")
 	}
 	if os.Args[len(os.Args)-1] == "child" {
@@ -424,7 +424,7 @@ func TestRunnerBuildDescendantHelper(t *testing.T) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	if os.Getenv("E67_RUNNER_BUILD_FAIL") == "1" {
+	if os.Getenv("DEV_RUNNER_BUILD_FAIL") == "1" {
 		os.Exit(7)
 	}
 	os.Exit(0)
@@ -437,7 +437,7 @@ func TestReapBuildJoinsOwnedDescendantsAfterRootExit(t *testing.T) {
 	}
 	worker, err := win.NewJobObjectAdapter().Start(context.Background(), supervisor.LaunchPlan{
 		GenerationID: "runner-build-descendants", Executable: executable,
-		Args: []string{"-test.run=^TestRunnerBuildDescendantHelper$"}, Env: map[string]string{"E67_RUNNER_BUILD_TREE": "1"},
+		Args: []string{"-test.run=^TestRunnerBuildDescendantHelper$"}, Env: map[string]string{"DEV_RUNNER_BUILD_TREE": "1"},
 		WorkingDirectory: t.TempDir(), ExpectedOrigin: "http://127.0.0.1:1",
 	}, nil)
 	if err != nil {
@@ -483,7 +483,7 @@ func TestBuildCandidateJoinsDescendantsBeforeNextStage(t *testing.T) {
 		t.Fatal(err)
 	}
 	adapter := &buildTreeFixtureAdapter{executable: executable}
-	n := &Native{config: Config{Workspace: t.TempDir()}, children: map[int]*owned{}, env: map[string]string{"E67_RUNNER_BUILD_TREE": "1"}, tools: map[string]string{}, adapter: adapter}
+	n := &Native{config: Config{Workspace: t.TempDir()}, children: map[int]*owned{}, env: map[string]string{"DEV_RUNNER_BUILD_TREE": "1"}, tools: map[string]string{}, adapter: adapter}
 	defer func() {
 		if n.buildOwner != nil {
 			n.buildOwner.Close()
@@ -505,7 +505,7 @@ func TestBuildCandidatePreservesFailedRootAfterDescendantCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	adapter := &buildTreeFixtureAdapter{executable: executable}
-	n := &Native{config: Config{Workspace: t.TempDir()}, children: map[int]*owned{}, env: map[string]string{"E67_RUNNER_BUILD_TREE": "1", "E67_RUNNER_BUILD_FAIL": "1"}, tools: map[string]string{}, adapter: adapter}
+	n := &Native{config: Config{Workspace: t.TempDir()}, children: map[int]*owned{}, env: map[string]string{"DEV_RUNNER_BUILD_TREE": "1", "DEV_RUNNER_BUILD_FAIL": "1"}, tools: map[string]string{}, adapter: adapter}
 	defer func() {
 		if n.buildOwner != nil {
 			n.buildOwner.Close()

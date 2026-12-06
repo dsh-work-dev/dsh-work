@@ -56,7 +56,7 @@ func policyParent(t *testing.T) (uintptr, embeddedbrowser.PresenterPeer, func())
 		defer close(done)
 		user := windows.NewLazySystemDLL("user32.dll")
 		class, _ := windows.UTF16PtrFromString("STATIC")
-		title, _ := windows.UTF16PtrFromString("E67 owned policy fixture")
+		title, _ := windows.UTF16PtrFromString("Embedded owned policy fixture")
 		h, _, _ := user.NewProc("CreateWindowExW").Call(0x08000000, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)), 0x90000000, uintptr(uint32(0xffff8300)), 0, 800, 600, 0, 0, 0, 0)
 		ready <- h
 		if h == 0 {
@@ -115,9 +115,9 @@ func TestLiveManagedMCPFrameDialogDownloadPolicy(t *testing.T) {
 	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/bytes" {
 			downloadRequests.Add(1)
-			w.Header().Set("Content-Disposition", `attachment; filename="e67-fixed.txt"`)
+			w.Header().Set("Content-Disposition", `attachment; filename="fixture-fixed.txt"`)
 			w.Header().Set("Content-Type", "application/octet-stream")
-			fmt.Fprint(w, "e67 fixed harmless bytes\n")
+			fmt.Fprint(w, "fixture fixed harmless bytes\n")
 			return
 		}
 		w.Header().Set("Content-Type", "text/html")
@@ -125,7 +125,7 @@ func TestLiveManagedMCPFrameDialogDownloadPolicy(t *testing.T) {
 			fmt.Fprint(w, "<p>Own child</p>")
 			return
 		}
-		fmt.Fprint(w, `<!doctype html><title>Policy fixture</title><button onclick="document.querySelector('output').textContent=String(confirm('fixed fixture confirm'))">Dialog</button><button onclick="let f=document.createElement('iframe');f.src='/child';document.body.append(f)">Frame</button><a href="/bytes" download="e67-fixed.txt">Download</a><button onclick="alert('fixed alert');document.querySelector('output').textContent='alert done'">Alert</button><button onclick="document.querySelector('output').textContent=String(prompt('fixed prompt','default text'))">Prompt</button><button onclick="alert('x'.repeat(9*1024*1024));document.querySelector('output').textContent='long done'">Long message</button><button onclick="let v=prompt('oversized default','x'.repeat(32769));document.querySelector('output').textContent='default:'+(v===null?'cancel':v.length)">Oversized default</button><button onclick="window.onbeforeunload=e=>{e.preventDefault();e.returnValue=''};document.querySelector('output').textContent='armed'">Arm unload</button><a href='/next'>Leave</a><input value="unchanged"><output>ready</output>`)
+		fmt.Fprint(w, `<!doctype html><title>Policy fixture</title><button onclick="document.querySelector('output').textContent=String(confirm('fixed fixture confirm'))">Dialog</button><button onclick="let f=document.createElement('iframe');f.src='/child';document.body.append(f)">Frame</button><a href="/bytes" download="fixture-fixed.txt">Download</a><button onclick="alert('fixed alert');document.querySelector('output').textContent='alert done'">Alert</button><button onclick="document.querySelector('output').textContent=String(prompt('fixed prompt','default text'))">Prompt</button><button onclick="alert('x'.repeat(9*1024*1024));document.querySelector('output').textContent='long done'">Long message</button><button onclick="let v=prompt('oversized default','x'.repeat(32769));document.querySelector('output').textContent='default:'+(v===null?'cancel':v.length)">Oversized default</button><button onclick="window.onbeforeunload=e=>{e.preventDefault();e.returnValue=''};document.querySelector('output').textContent='armed'">Arm unload</button><a href='/next'>Leave</a><input value="unchanged"><output>ready</output>`)
 	}))
 	defer fixture.Close()
 	acquire := func(dir string) (io.Closer, error) {
@@ -512,7 +512,7 @@ func TestLiveManagedMCPFrameDialogDownloadPolicy(t *testing.T) {
 				}
 				var found []string
 				filepath.WalkDir(root, func(p string, d os.DirEntry, e error) error {
-					if e == nil && !d.IsDir() && (strings.HasSuffix(p, ".crdownload") || d.Name() == "e67-fixed.txt") {
+					if e == nil && !d.IsDir() && (strings.HasSuffix(p, ".crdownload") || d.Name() == "fixture-fixed.txt") {
 						found = append(found, p)
 					}
 					return nil

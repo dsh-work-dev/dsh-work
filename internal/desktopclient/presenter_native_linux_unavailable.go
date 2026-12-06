@@ -1,4 +1,4 @@
-//go:build linux && (!cgo || !e67presenter || server)
+//go:build linux && (!cgo || !embeddedpresenter || server)
 
 package desktopclient
 

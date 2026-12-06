@@ -79,7 +79,7 @@ func TestFixedCommandsRejectUnknownFieldsGenerationAndExpiredQueue(t *testing.T)
 	}
 }
 func TestLiveExistingWebViewReadinessOnly(t *testing.T) {
-	port := os.Getenv("E67_RUNNER_LIVE_PROBE")
+	port := os.Getenv("DEV_RUNNER_LIVE_PROBE")
 	if port == "" {
 		t.Skip("explicit existing candidate CDP port required; does not launch UI")
 	}

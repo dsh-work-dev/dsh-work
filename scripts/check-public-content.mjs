@@ -9,6 +9,28 @@ for (const directory of [".research", ".evolve"]) {
   if (tracked !== "") throw new Error(`Private working material is tracked in ${directory}:\n${tracked}`);
 }
 
+const leakPatterns = [
+  {
+    label: "internal RED E-67 identifier",
+    args: ["grep", "-in", "e67", "--", ".", ":!.agents/skills/red", ":!scripts/check-public-content.mjs"],
+  },
+  {
+    label: "internal RED record reference (E-NN / R-NN)",
+    args: ["grep", "-nE", "(^|[^A-Za-z0-9])[RE]-[0-9]{1,3}([^A-Za-z0-9]|$)", "--", ".", ":!*.json", ":!*.lock", ":!*package-lock*", ":!LICENSE", ":!.agents/skills/red", ":!scripts/check-public-content.mjs"],
+  },
+];
+for (const { label, args } of leakPatterns) {
+  let matches = "";
+  try {
+    matches = git(args).trim();
+  } catch (error) {
+    if (error.status !== 1) throw error;
+  }
+  if (matches !== "") {
+    throw new Error(`Public content contains ${label}:\n${matches}`);
+  }
+}
+
 for (const args of [
   ["diff", "--check"],
   ["diff", "--cached", "--check"],

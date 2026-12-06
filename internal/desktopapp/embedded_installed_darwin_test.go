@@ -412,11 +412,11 @@ func checkIsolatedMacWailsBuild(info *debug.BuildInfo, preview bool) error {
 	}
 	// The production and server builds ignore the fixture storage root.
 	if info.Path != "github.com/local/dsh-work" || osName != "darwin" || cgo != "1" ||
-		!slices.Contains(tags, "e67presenter") || slices.Contains(tags, "production") || slices.Contains(tags, "server") {
+		!slices.Contains(tags, "embeddedpresenter") || slices.Contains(tags, "production") || slices.Contains(tags, "server") {
 		return errors.New("Mac Wails fixture requires a Darwin cgo DSH Work build with isolated presenter storage")
 	}
-	if preview && !slices.Contains(tags, "e67previewfixture") {
-		return errors.New("Mac Wails preview scenario requires the e67previewfixture build tag")
+	if preview && !slices.Contains(tags, "previewfixture") {
+		return errors.New("Mac Wails preview scenario requires the previewfixture build tag")
 	}
 	return nil
 }
@@ -426,14 +426,14 @@ func TestCheckIsolatedMacWailsBuild(t *testing.T) {
 		name, path, goos, cgo, tags string
 		preview, allowed            bool
 	}{
-		{"installed fixture", "github.com/local/dsh-work", "darwin", "1", "e67presenter", false, true},
-		{"preview fixture", "github.com/local/dsh-work", "darwin", "1", "e67presenter,e67previewfixture", true, true},
-		{"production", "github.com/local/dsh-work", "darwin", "1", "e67presenter,production", false, false},
-		{"server", "github.com/local/dsh-work", "darwin", "1", "e67presenter,server", false, false},
-		{"missing isolation", "github.com/local/dsh-work", "darwin", "1", "e67previewfixture", true, false},
-		{"missing preview", "github.com/local/dsh-work", "darwin", "1", "e67presenter", true, false},
-		{"cgo disabled", "github.com/local/dsh-work", "darwin", "0", "e67presenter", false, false},
-		{"foreign program", "example.com/other", "darwin", "1", "e67presenter", false, false},
+		{"installed fixture", "github.com/local/dsh-work", "darwin", "1", "embeddedpresenter", false, true},
+		{"preview fixture", "github.com/local/dsh-work", "darwin", "1", "embeddedpresenter,previewfixture", true, true},
+		{"production", "github.com/local/dsh-work", "darwin", "1", "embeddedpresenter,production", false, false},
+		{"server", "github.com/local/dsh-work", "darwin", "1", "embeddedpresenter,server", false, false},
+		{"missing isolation", "github.com/local/dsh-work", "darwin", "1", "previewfixture", true, false},
+		{"missing preview", "github.com/local/dsh-work", "darwin", "1", "embeddedpresenter", true, false},
+		{"cgo disabled", "github.com/local/dsh-work", "darwin", "0", "embeddedpresenter", false, false},
+		{"foreign program", "example.com/other", "darwin", "1", "embeddedpresenter", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := checkIsolatedMacWailsBuild(&debug.BuildInfo{

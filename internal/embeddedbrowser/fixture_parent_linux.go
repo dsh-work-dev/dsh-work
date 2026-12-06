@@ -1,4 +1,4 @@
-//go:build linux && cgo && e67nativefixture
+//go:build linux && cgo && nativefixture
 
 package embeddedbrowser
 

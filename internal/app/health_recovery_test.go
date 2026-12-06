@@ -2,10 +2,12 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -292,5 +294,312 @@ func TestStartupMissingRuntimePreservesConfiguredEnvironment(t *testing.T) {
 	}
 	if after.Current != nil || after.Configured == nil || *after.Configured != *before.Configured {
 		t.Fatalf("missing runtime changed environment: %#v", after)
+	}
+}
+
+type versionRecoveryFixtureInstaller struct {
+	runtime dshmanager.RuntimeInfo
+	calls   int
+}
+
+func (i *versionRecoveryFixtureInstaller) Install(context.Context, string) (dshmanager.RuntimeInfo, error) {
+	return i.runtime, nil
+}
+func (i *versionRecoveryFixtureInstaller) ForceInstall(context.Context, string, dshmanager.ResolvedNode) (dshmanager.RuntimeInfo, error) {
+	i.calls++
+	if err := os.WriteFile(i.runtime.Path, []byte("test runtime"), 0600); err != nil {
+		return dshmanager.RuntimeInfo{}, err
+	}
+	return i.runtime, nil
+}
+
+type versionRecoveryFixtureRunner struct{ profile string }
+
+func (r versionRecoveryFixtureRunner) Run(_ context.Context, _ string, args []string, _ map[string]string, _ string) (dshmanager.CommandResult, error) {
+	if len(args) > 3 && args[3] == "install" {
+		if err := os.WriteFile(filepath.Join(r.profile, "plugin-state"), []byte("healthy"), 0600); err != nil {
+			return dshmanager.CommandResult{}, err
+		}
+	}
+	return dshmanager.CommandResult{}, nil
+}
+
+func TestVersionRecoveryHostPolicyAndReadyLifetime(t *testing.T) {
+	for _, automatic := range []bool{false, true} {
+		t.Run(map[bool]string{true: "automatic", false: "choose"}[automatic], func(t *testing.T) {
+			installer := &versionRecoveryFixtureInstaller{}
+			var profile string
+			f := newRunContextSwitchFixture(t, func(c *dshmanager.Config) {
+				c.PluginCommands = dshadapter.NewPluginCommands()
+				installer.runtime = c.Runtimes[0]
+				c.RuntimeInstaller = installer
+				profile = filepath.Join(c.DataDirectories[0].Path, "profiles", "alpha")
+				c.CommandRunner = versionRecoveryFixtureRunner{profile: profile}
+				if err := os.WriteFile(filepath.Join(profile, "package.json"), []byte(`{"dependencies":{"plugin":"1.0.0"}}`), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.MkdirAll(filepath.Join(profile, "node_modules", "plugin"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(profile, "node_modules", "plugin", "package.json"), []byte(`{"version":"1.0.0"}`), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(profile, "pnpm-lock.yaml"), []byte("lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      plugin:\n        specifier: 1.0.0\n        version: 1.0.0\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(profile, "plugin-state"), []byte("healthy"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			})
+			defer f.close()
+			f.host.deps.AutomaticRuntimeRollback = func() bool { return automatic }
+			f.host.deps.DSH = &fileHealthDSH{switchTestDSH: f.dsh, path: filepath.Join(profile, "plugin-state")}
+			f.startReady(t)
+			s, err := f.manager.Snapshot(context.Background())
+			if err != nil || s.RestorePoints.LastRunning == "" {
+				t.Fatalf("no startup point: %+v %v", s.RestorePoints, err)
+			}
+			// A candidate that fails readiness uses the saved point despite an identical
+			// runtime/profile selection. Tuple equality is not a recovery shortcut.
+			target := f.target("alpha")
+			var mutate = func(context.Context, dshmanager.ResolvedLaunch) error {
+				return os.WriteFile(filepath.Join(profile, "plugin-state"), []byte("broken"), 0600)
+			}
+			if !automatic {
+				target = f.target("beta")
+				f.dsh.setFailure("beta", true)
+				mutate = nil
+			}
+			_, err = f.host.applyRunContext(context.Background(), target, mutate, nil, false)
+			if err == nil {
+				t.Fatal("candidate failure was lost")
+			}
+			s, _ = f.manager.Snapshot(context.Background())
+			if automatic {
+				if installer.calls != 1 || s.Current == nil || f.host.Status().State != lifecycle.StateReady {
+					t.Fatalf("automatic restore did not complete: calls=%d snapshot=%+v", installer.calls, s)
+				}
+			} else {
+				if installer.calls != 0 || s.Current != nil {
+					t.Fatal("choose mode performed automatic installation")
+				}
+				if _, err = f.host.RestoreKnownGood(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			run := f.host.activeRun()
+			select {
+			case <-run.done:
+				t.Fatal("restored Worker died after request completed")
+			case <-time.After(20 * time.Millisecond):
+			}
+			s, _ = f.manager.Snapshot(context.Background())
+			if s.RestorePoints.Operation == nil || s.RestorePoints.Operation.Status != "completed" {
+				t.Fatal("recovery was not committed")
+			}
+		})
+	}
+}
+
+func TestWebBootMustCompleteBeforeSuccessPoint(t *testing.T) {
+	for _, outcome := range []string{"success", "plugin failure", "timeout", "cancel"} {
+		t.Run(outcome, func(t *testing.T) {
+			f := newRunContextSwitchFixture(t)
+			defer f.dsh.server.Close()
+			f.host.config.RequireWebBoot = true
+			// Leave time for assertions and reporting on a busy CI runner.
+			f.host.config.ReadinessTimeout = 10 * time.Second
+			if outcome == "timeout" {
+				f.host.config.ReadinessTimeout = time.Second
+			}
+			started := f.host.Start()
+			defer f.host.Cancel()
+			waitForWebBootPending(t, f.host)
+			// HTTP readiness must leave the generation in Starting and no success point.
+			if status := f.host.Status(); status.State != lifecycle.StateStarting {
+				t.Fatalf("HTTP shell incorrectly completed startup: %+v", status)
+			}
+			snapshot, err := f.manager.Snapshot(context.Background())
+			if err != nil || snapshot.RestorePoints.LastRunning != "" {
+				t.Fatalf("HTTP shell recorded success: %+v, %v", snapshot.RestorePoints, err)
+			}
+			if err := f.host.ReportWebBoot("old-generation", ""); err == nil {
+				t.Fatal("accepted old WebView result")
+			}
+			switch outcome {
+			case "success", "plugin failure":
+				detail := ""
+				if outcome == "plugin failure" {
+					detail = "web boot: 1 entry did not activate dsh-just-chat: pending (waiting for service: settingsScope)"
+				}
+				if err := f.host.ReportWebBoot(started.GenerationID, detail); err != nil {
+					t.Fatal(err)
+				}
+				if outcome == "success" {
+					f.waitForHostState(t, lifecycle.StateReady)
+					snapshot, err = f.manager.Snapshot(context.Background())
+					if err != nil || snapshot.RestorePoints.LastRunning == "" {
+						t.Fatalf("mount did not record success: %v", err)
+					}
+					return
+				}
+				// A later success cannot override the first terminal failure.
+				_ = f.host.ReportWebBoot(started.GenerationID, "")
+			case "cancel":
+				f.host.Cancel()
+				f.waitForHostState(t, lifecycle.StateStopped)
+			}
+			if outcome != "cancel" {
+				failed := f.waitForHostState(t, lifecycle.StateFailed)
+				if failed.Error == nil {
+					t.Fatal("missing web boot failure")
+				}
+				if outcome == "timeout" && (failed.Error.Code != lifecycle.ErrorDSHReadinessTimeout || failed.Error.Summary != "DSH did not finish loading its workspace.") {
+					t.Fatalf("expected WebView boot timeout, got: %+v", failed.Error)
+				}
+			}
+			snapshot, err = f.manager.Snapshot(context.Background())
+			if err != nil || snapshot.RestorePoints.LastRunning != "" {
+				t.Fatalf("failed boot recorded success: %+v %v", snapshot.RestorePoints, err)
+			}
+		})
+	}
+}
+
+func TestCheckpointPublishSeesWebBootURL(t *testing.T) {
+	f := newRunContextSwitchFixture(t)
+	defer f.close()
+	f.host.config.RequireWebBoot = true
+
+	checkpointURL := make(chan string, 1)
+	f.host.SetPublish(func(status lifecycle.Status) {
+		f.statuses <- status
+		if status.Phase == lifecycle.PhaseCheckpoint {
+			checkpointURL <- f.host.WebBootURL()
+		}
+	})
+	if status := f.host.Start(); status.State != lifecycle.StateStarting {
+		t.Fatalf("Start() status = %+v", status)
+	}
+	waitForWebBootPending(t, f.host)
+	select {
+	case got := <-checkpointURL:
+		if got != "/?generation=test-session" {
+			t.Fatalf("WebBootURL at Checkpoint publish = %q, want %q", got, "/?generation=test-session")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Checkpoint status was not published")
+	}
+}
+
+func waitForWebBootPending(t *testing.T, host *Host) {
+	t.Helper()
+	deadline := time.NewTimer(3 * time.Second)
+	defer deadline.Stop()
+	poll := time.NewTicker(time.Millisecond)
+	defer poll.Stop()
+	// Starting also covers Worker preparation. Wait for the candidate URL,
+	// which is published after HTTP readiness and gates ReportWebBoot.
+	// The deadline only bounds a broken startup; elapsed time is not readiness.
+	for host.WebBootURL() == "" {
+		status := host.Status()
+		if status.State != lifecycle.StateStarting {
+			t.Fatalf("startup ended before web boot became pending: %+v", status)
+		}
+		select {
+		case <-poll.C:
+		case <-deadline.C:
+			t.Fatalf("timed out waiting for pending web boot: %+v", host.Status())
+		}
+	}
+}
+
+type appMigrationTestManager struct {
+	*dshmanager.Manager
+	calls   int
+	launch  dshmanager.ResolvedLaunch
+	request dshmanager.AppProfileMigrationRequest
+	report  dshmanager.AppProfileMigrationReport
+}
+
+func (m *appMigrationTestManager) MigrateIntoAppProfile(_ context.Context, launch dshmanager.ResolvedLaunch, request dshmanager.AppProfileMigrationRequest) (dshmanager.AppProfileMigrationReport, error) {
+	m.calls++
+	m.launch = launch
+	m.request = request
+	return m.report, nil
+}
+
+type hostMigrationAppProfile struct{}
+
+func (hostMigrationAppProfile) AppProfileBundles() []string { return nil }
+
+func (hostMigrationAppProfile) InitializeAppProfile(profilePath string) error {
+	if err := os.MkdirAll(profilePath, 0o700); err != nil {
+		return err
+	}
+	manifest, err := json.Marshal(map[string]any{"name": "dsh-work-profile", "dependencies": map[string]string{}})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(profilePath, "package.json"), manifest, 0o600)
+}
+
+func TestHostMigrationRequiresCurrentAppProfile(t *testing.T) {
+	fixture := newRunContextSwitchFixture(t)
+	defer fixture.close()
+	migrationManager := &appMigrationTestManager{Manager: fixture.manager}
+	fixture.host.deps.Manager = migrationManager
+	fixture.startReady(t)
+
+	_, err := fixture.host.MigrateToAppProfile(context.Background(), dshmanager.AppProfileMigrationRequest{})
+	if err == nil {
+		t.Fatal("MigrateToAppProfile() error = nil, want busy failure outside DSH Work")
+	}
+	var failure *lifecycle.Failure
+	if !errors.As(err, &failure) || failure == nil || failure.Code != lifecycle.ErrorManagerOperationBusy {
+		t.Fatalf("MigrateToAppProfile() error = %v, want MANAGER_OPERATION_BUSY", err)
+	}
+	if migrationManager.calls != 0 {
+		t.Fatalf("migration calls = %d, want 0", migrationManager.calls)
+	}
+}
+
+func TestHostMigrationRunsOnceInsideReadyAppProfileSwitch(t *testing.T) {
+	fixture := newRunContextSwitchFixture(t, func(config *dshmanager.Config) {
+		managed := config.DataDirectories[0]
+		managed.ID = "dsh-work"
+		managed.Name = "DSH Work"
+		config.DataDirectories = []dshmanager.DataDirectoryInfo{managed}
+		config.DefaultRunContext = dshmanager.RunContext{
+			RuntimeID: "dsh-alpha",
+			Node:      dshmanager.NodeSelection{Kind: dshmanager.NodeSelectionSystem},
+			Profile:   dshmanager.ProfileRef{DataDirectoryID: "dsh-work", Name: dshmanager.AppProfileName},
+		}
+		config.AppProfile = hostMigrationAppProfile{}
+	})
+	defer fixture.close()
+	migrationManager := &appMigrationTestManager{
+		Manager: fixture.manager,
+		report:  dshmanager.AppProfileMigrationReport{Applied: []string{"patch"}},
+	}
+	fixture.host.deps.Manager = migrationManager
+	fixture.startReady(t)
+	request := dshmanager.AppProfileMigrationRequest{Source: dshmanager.AppProfileMigrationSource{Home: "source-home", Profile: "src"}, Patch: true}
+
+	result, err := fixture.host.MigrateToAppProfile(context.Background(), request)
+	if err != nil {
+		t.Fatalf("MigrateToAppProfile() error = %v", err)
+	}
+	if migrationManager.calls != 1 || migrationManager.launch.Target.Profile != (dshmanager.ProfileRef{DataDirectoryID: "dsh-work", Name: dshmanager.AppProfileName}) || !reflect.DeepEqual(migrationManager.request, request) {
+		t.Fatalf("migration calls/launch/request = %d / %#v / %#v", migrationManager.calls, migrationManager.launch.Target, migrationManager.request)
+	}
+	if len(result.Report.Applied) != 1 || result.Report.Applied[0] != "patch" {
+		t.Fatalf("report = %#v, want migration result report", result.Report)
+	}
+	if result.Snapshot.Current == nil || result.Snapshot.Current.Profile != migrationManager.launch.Target.Profile {
+		t.Fatalf("post-migration current context = %#v, want app profile", result.Snapshot.Current)
+	}
+	if fixture.supervisor.starts != 2 {
+		t.Fatalf("Worker starts = %d, want one restart (2 total)", fixture.supervisor.starts)
 	}
 }

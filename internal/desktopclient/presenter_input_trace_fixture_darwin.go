@@ -1,4 +1,4 @@
-//go:build darwin && cgo && e67previewfixture && !server
+//go:build darwin && cgo && previewfixture && !server
 
 package desktopclient
 

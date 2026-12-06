@@ -1,4 +1,4 @@
-//go:build windows && e67presenter && !production
+//go:build windows && embeddedpresenter && !production
 
 package desktopapp
 
@@ -82,6 +82,6 @@ func embeddedRunnerPeer(peer daemon.ProcessPeer) bool {
 	if e != nil {
 		return false
 	}
-	expected, e := os.Stat(filepath.Join(filepath.Dir(exe), "e67-dev-runner.exe"))
+	expected, e := os.Stat(filepath.Join(filepath.Dir(exe), "embedded-dev-runner.exe"))
 	return e == nil && os.SameFile(actual, expected)
 }

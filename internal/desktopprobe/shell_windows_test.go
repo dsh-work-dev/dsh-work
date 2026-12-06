@@ -16,7 +16,7 @@ import (
 	"github.com/local/dsh-work/internal/lifecycle"
 )
 
-// TestRealShellFrame runs the real Worker probe inside the R-50 shell: one
+// TestRealShellFrame runs the real Worker probe inside the desktop shell: one
 // frameless window whose shell document frames DSH on its own authority.
 func TestRealShellFrame(t *testing.T) {
 	if os.Getenv("DSH_WORK_SHELL_TEST") != "1" {

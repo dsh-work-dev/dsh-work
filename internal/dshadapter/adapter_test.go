@@ -380,3 +380,72 @@ func asFailure(err error, target *lifecycle.Failure) bool {
 	}
 	return ok
 }
+
+func TestBuildLaunchPlanRequiresAnExplicitBootstrapDirectory(t *testing.T) {
+	adapter := New(nil)
+	_, err := adapter.BuildLaunchPlan(LaunchContext{
+		GenerationID:  "generation",
+		Runtime:       Runtime{Path: `C:\tools\dsh.cmd`, Version: testDSHVersion},
+		DataDirectory: `C:\Users\you\AppData\Local\dsh-work\dsh`,
+		Profile:       "web",
+		Workspace:     workspacecontext.Context{GenerationID: "generation", State: workspacecontext.StateSelectionRequired},
+		HostPatch:     "host.patch.json",
+	})
+	if err == nil || !strings.Contains(err.Error(), "bootstrap directory") {
+		t.Fatalf("BuildLaunchPlan() error = %v, want explicit bootstrap-directory failure", err)
+	}
+}
+
+func TestBuildLaunchPlanCarriesAnExplicitWorkspaceContext(t *testing.T) {
+	adapter := New(nil)
+	bootstrap := t.TempDir()
+	workspacePath := filepath.Join(t.TempDir(), "project")
+	if err := os.Mkdir(workspacePath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// NewSelected stores the real path: macOS temp lives behind /var -> /private/var
+	// and Windows runners report 8.3 short names.
+	if real, err := filepath.EvalSymlinks(workspacePath); err == nil {
+		workspacePath = real
+	}
+	workspace, err := workspacecontext.NewSelected("generation", "workspace-1", workspacePath, "Project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := adapter.BuildLaunchPlan(LaunchContext{
+		GenerationID:       "generation",
+		Runtime:            Runtime{Path: `C:\tools\dsh.cmd`, Version: testDSHVersion},
+		BootstrapDirectory: bootstrap,
+		DataDirectory:      filepath.Join(t.TempDir(), "dsh-data"),
+		Profile:            "web",
+		Workspace:          workspace,
+		HostPatch:          "host.patch.json",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.WorkingDirectory != workspacePath {
+		t.Fatalf("working directory = %q, want selected Workspace path %q", plan.WorkingDirectory, workspacePath)
+	}
+}
+
+func TestCommandOutputRedactsAcrossWritesAndBoundsLongLines(t *testing.T) {
+	var lines []string
+	ctx := WithCommandOutput(context.Background(), func(line string) { lines = append(lines, line) })
+	writer := NewCommandOutputWriter(ctx)
+	for _, part := range []string{"\x1b[32mDownloading\x1b[0m https://user:pass@example.test/pkg\nAuthorization: Bear", "er split-secret\r", "token=", "another-secret\n", strings.Repeat("x", 20*1024), "\nfinished"} {
+		if _, err := writer.Write([]byte(part)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = writer.Close()
+	got := strings.Join(lines, "\n")
+	for _, secret := range []string{"user:pass", "split-secret", "another-secret", "\x1b", strings.Repeat("x", 100)} {
+		if strings.Contains(got, secret) {
+			t.Fatalf("unsafe output retained: %q", got)
+		}
+	}
+	if len(lines) != 5 || lines[4] != "finished" || !strings.Contains(lines[0], "example.test/pkg") {
+		t.Fatalf("output = %#v", lines)
+	}
+}

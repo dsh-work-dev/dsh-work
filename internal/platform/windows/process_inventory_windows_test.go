@@ -15,12 +15,12 @@ import (
 )
 
 func TestProcessInventoryOwnedHelper(t *testing.T) {
-	if os.Getenv("E67_INVENTORY_HELPER") != "1" {
+	if os.Getenv("TEST_INVENTORY_HELPER") != "1" {
 		return
 	}
 	fmt.Println("inventory-owned-ready")
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
-		if _, err := os.Stat(os.Getenv("E67_INVENTORY_STOP")); err == nil {
+		if _, err := os.Stat(os.Getenv("TEST_INVENTORY_STOP")); err == nil {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -38,7 +38,7 @@ func TestJobProcessInventoryRetainsActualOwnedInstance(t *testing.T) {
 	ready := make(chan struct{}, 1)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	worker, err := NewJobObjectAdapter().Start(ctx, supervisor.LaunchPlan{GenerationID: "e67-real-job-inventory", Executable: exe, Args: []string{"-test.run=^TestProcessInventoryOwnedHelper$", "--", "--type=renderer", "--renderer-client-id=73"}, Env: map[string]string{"E67_INVENTORY_HELPER": "1", "E67_INVENTORY_STOP": stop}, WorkingDirectory: root, ExpectedOrigin: "http://127.0.0.1:4321"}, func(_ supervisor.OutputStream, line string) {
+	worker, err := NewJobObjectAdapter().Start(ctx, supervisor.LaunchPlan{GenerationID: "test-real-job-inventory", Executable: exe, Args: []string{"-test.run=^TestProcessInventoryOwnedHelper$", "--", "--type=renderer", "--renderer-client-id=73"}, Env: map[string]string{"TEST_INVENTORY_HELPER": "1", "TEST_INVENTORY_STOP": stop}, WorkingDirectory: root, ExpectedOrigin: "http://127.0.0.1:4321"}, func(_ supervisor.OutputStream, line string) {
 		if line == "inventory-owned-ready" {
 			select {
 			case ready <- struct{}{}:

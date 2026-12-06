@@ -13,12 +13,12 @@ try {
  # Normalize only flags emitted by earlier versions of this exact candidate.
  # The pure helper inspects effective go env (including GOENV fallback), never
  # edits persistent settings, and refuses unrelated modfiles.
- $flagResult=node (Join-Path $PSScriptRoot 'e67-go-flags.mjs') (Join-Path $bin 'e67.mod')
+ $flagResult=node (Join-Path $PSScriptRoot 'embedded-go-flags.mjs') (Join-Path $bin 'embedded.mod')
  if($LASTEXITCODE -ne 0){throw 'Candidate GOFLAGS preflight failed; no development process was started.'}
  $flagState=$flagResult | ConvertFrom-Json
  $env:GOFLAGS=$flagState.flags
- Write-Host "[e67] GOFLAGS source: $($flagState.source); removed historical candidate flags: $($flagState.removed); GOENV: $($flagState.goenv)"
- Write-Host "[e67] Go: $((Get-Command go).Source); Wails: $((Get-Command wails3).Source)"
+ Write-Host "[embedded] GOFLAGS source: $($flagState.source); removed historical candidate flags: $($flagState.removed); GOENV: $($flagState.goenv)"
+ Write-Host "[embedded] Go: $((Get-Command go).Source); Wails: $((Get-Command wails3).Source)"
  if($PrepareOnly){Write-Host 'Candidate GOFLAGS and toolchain preflight complete.';return}
  node (Join-Path $PSScriptRoot 'verify-node.mjs')
  if($LASTEXITCODE -ne 0){throw 'Node/npm preflight failed. Select Node >=24.9.0 in this ordinary terminal before starting the candidate.'}
@@ -30,19 +30,19 @@ try {
  if(!$Runtime){$Runtime=Join-Path $repo 'tools/dsh/run-dsh.cmd'}
  $env:DSH_WORK_EXECUTABLE=(Resolve-Path -LiteralPath $Runtime).Path
  $env:DSH_WORK_EMBEDDED_CHECKPOINT='1'
- $env:DSH_WORK_EMBEDDED_ROOT=Join-Path $bin 'e67-ui-state'
+ $env:DSH_WORK_EMBEDDED_ROOT=Join-Path $bin 'embedded-ui-state'
  $env:DSH_WORK_EMBEDDED_UI_INSTANCE=$UiInstance
  $env:DSH_WORK_CEF_EXECUTABLE=$cef
  $env:DSH_WORK_WEBVIEW_DEBUG_PORT=if($UiInstance -eq '1'){'9333'}else{'9343'}
  if($Runner){
   # Preserve the actual ordinary-terminal interpreter, including its own policy.
   $env:DSH_WORK_EMBEDDED_POWERSHELL=(Get-Process -Id $PID).Path
-  Write-Host "[e67] Runner PowerShell: $env:DSH_WORK_EMBEDDED_POWERSHELL; effective policy: $(Get-ExecutionPolicy)"
-  $runnerExecutable=Join-Path $bin 'e67-dev-runner.exe'
-  go build -o $runnerExecutable ./cmd/e67-dev-runner
+  Write-Host "[embedded] Runner PowerShell: $env:DSH_WORK_EMBEDDED_POWERSHELL; effective policy: $(Get-ExecutionPolicy)"
+  $runnerExecutable=Join-Path $bin 'embedded-dev-runner.exe'
+  go build -o $runnerExecutable ./cmd/embedded-dev-runner
   if($LASTEXITCODE -ne 0){throw "Runner build failed (exit $LASTEXITCODE)"}
   & $runnerExecutable serve
-  if($LASTEXITCODE -ne 0){throw "Development runner exited with a diagnostic failure (exit $LASTEXITCODE); see bin/e67-dev-runner/runner.log"}
+  if($LASTEXITCODE -ne 0){throw "Development runner exited with a diagnostic failure (exit $LASTEXITCODE); see bin/embedded-dev-runner/runner.log"}
   return
  }
  if($BuildOnly){

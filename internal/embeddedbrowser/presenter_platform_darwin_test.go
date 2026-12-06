@@ -5,7 +5,7 @@ package embeddedbrowser
 import "testing"
 
 func TestMacDesktopBuildIncludesPresenter(t *testing.T) {
-	// The normal desktop and production builds do not set e67presenter.
+	// The normal desktop and production builds do not set embeddedpresenter.
 	peer := PresenterPeer{}
 	_, err := presenterBounds(peer, 0, SlotBounds{}, 0)
 	if err == nil || err.Error() != "CEF_ZOOM_REJECTED" {

@@ -1,4 +1,4 @@
-//go:build darwin && cgo && e67presenter && e67previewfixture && !production && !server
+//go:build darwin && cgo && embeddedpresenter && previewfixture && !production && !server
 
 package macowner
 

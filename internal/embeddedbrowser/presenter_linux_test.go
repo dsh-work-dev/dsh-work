@@ -1,4 +1,4 @@
-//go:build linux && cgo && e67presenter
+//go:build linux && cgo && embeddedpresenter
 
 package embeddedbrowser
 
