@@ -270,7 +270,9 @@ export function mountShell() {
   };
   const syncOverview = () => {
     overviewPanel.hidden = !overviewOpen || settingsOpen;
-    overviewPanel.style.left = `${frame.hidden ? 0 : sidebarWidth}px`;
+    const activeSidebarWidth = frame.hidden ? 0 : sidebarWidth;
+    overviewPanel.style.left = `${activeSidebarWidth}px`;
+    document.documentElement.style.setProperty("--shell-sidebar-width", `${activeSidebarWidth}px`);
     overview?.setVisible(overviewOpen && !settingsOpen);
     if (hostSurface) {
       hostSurface.inert = settingsOpen || overviewOpen;
