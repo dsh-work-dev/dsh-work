@@ -75,6 +75,7 @@
 
 - 全窗口可替换启动画面（内置 Character Tide 鲸鱼动画或用户导入的图片/视频），下方为 56 px 状态栏，展示当前步骤标签、4 段进度条（Node、DSH、Profile/插件、启动）以及图标操作（Cancel、Settings、Logs、Quit）。
 - 就绪后等待最多 1.2 s 完成收尾动画，随后在 300 ms 内淡出（在 `prefers-reduced-motion` 下瞬时切换）并释放场景。
+- 在未配置的首次运行（`PROFILE_REQUIRED`）下，`frontend/src/startup.ts`（`frontend/src/first-run-setup.ts`）呈现一键配置流程，提供主操作 **Auto setup & start**、次操作 **Configure manually** 与 **Use existing DSH environment**，以及可选附加项（`CEF_INSTALL_MISSING` 时的内置浏览器按需下载、电脑控制中互斥的标准官方内置 `"official"` 与精细控制 `"auv"` 模式、桌面宠物）。DSH 启动后，`@dsh-work/account`（`globalThis.dshOnboarding = { setActive, hasApiKey }`）直接衔接至 DSH 的桌面登录与引导流程，不重复登录、模型或工作区向导。
 - 启动失败或需要下载时，调暗启动画面并唤起恢复面板，提供重试、版本恢复对话框、故障 Profile 第三方插件禁用/移除（优先列出错误输出提及的插件；启用数 ≥ 2 时提供一键禁用全部）以及自动展开的诊断日志（含复制与报告问题）。
 
 ## Settings 2.0
@@ -101,6 +102,7 @@ Settings 采用 **6 个单一概念分组**，配合由声明式设置注册表�
 - 所有模态框共用 `Dialog` / `ConfirmDialog` 原语，保持一致的页眉、页脚、`Esc` 关闭与焦点恢复。
 - 操作错误显示在触发该操作的控件旁；失败的操作日志自动展开。临时成功提示 5 s 后自动清除，但不清除活跃错误或进度。
 - `features/settings/CapabilityNotice.tsx`（由 `core/capabilities.ts` 驱动）针对不可用能力展示直白的可用性与引导提示，避免在点击时暴露原始平台错误。
+- 当内置浏览器报告 `CEF_INSTALL_MISSING` 时，原位引导卡片（`internal/desktopbridge/embedded_browser.js` + `frontend/src/embedded-browser.ts`）与 Settings -> Browser 中的一键安装行（`frontend/src/features/settings/pages/BrowserPage.tsx`）会调用 `EmbeddedBrowserService.GetComponentInstallState` / `InstallComponent`，流式展示 `"embedded-browser-install"` 进度，并在就绪后刷新 `"capabilities"`。
 - `features/settings/pages/` 下的 Solid 2.0 设置页面（`GeneralPage.tsx`、`NotificationsPage.tsx`、`DiagnosticsPage.tsx`、`AboutPage.tsx`）与 `ThemesPage.tsx`、`PrivacyPage.tsx` 一同经 `mountSettings2.tsx` 挂载。
 
 ## Overview 2.0

@@ -77,11 +77,11 @@ type Adapter struct {
 	executor           CommandExecutor
 	executableOverride string
 	discoveryRoot      string
-	coreOverlayPatch   func(string) (string, error)
+	coreOverlayPatch   func(generation, runtimePath string) (string, error)
 }
 
 // SetCoreOverlayPatch installs a Host-owned, ephemeral overlay for each Worker.
-func (a *Adapter) SetCoreOverlayPatch(prepare func(string) (string, error)) {
+func (a *Adapter) SetCoreOverlayPatch(prepare func(generation, runtimePath string) (string, error)) {
 	a.coreOverlayPatch = prepare
 }
 
@@ -311,7 +311,7 @@ func (a *Adapter) BuildLaunchPlan(launch LaunchContext) (supervisor.LaunchPlan, 
 		ExpectedOrigin:   origin,
 	}
 	if a.coreOverlayPatch != nil {
-		patch, err := a.coreOverlayPatch(launch.GenerationID)
+		patch, err := a.coreOverlayPatch(launch.GenerationID, launch.Runtime.Path)
 		if err != nil {
 			return supervisor.LaunchPlan{}, fmt.Errorf("prepare DSH core overlay: %w", err)
 		}

@@ -75,6 +75,7 @@
 
 - 現在のステップラベル、4 つの進捗セグメント（Node、DSH、プロファイル／プラグイン、起動）、およびアイコンアクション（Cancel、Settings、Logs、Quit）を表示する 56 px 下部ステータスバーの上に、ウィンドウ全面の差し替え可能なスプラッシュ（組み込みの Character Tide クジラアニメーション、またはユーザーインポート画像／動画）を表示します。
 - 準備完了時は終了アニメーションを最大 1.2 秒待機し、300 ms かけてフェードアウト（`prefers-reduced-motion` 環境では即時）してシーンを解放します。
+- 未構成の初回起動（`PROFILE_REQUIRED`）では、`frontend/src/startup.ts`（`frontend/src/first-run-setup.ts`）がワンクリックセットアップフローを表示し、プライマリの **Auto setup & start**、セカンダリの **Configure manually** と **Use existing DSH environment**、および任意アドオン選択（`CEF_INSTALL_MISSING` 時の組み込みブラウザーオンデマンドダウンロード、コンピューター操作における排他的な標準公式組み込み `"official"` モードと細粒度 `"auv"` モード、Desktop Pet）を提供します。DSH が起動すると、`@dsh-work/account`（`globalThis.dshOnboarding = { setActive, hasApiKey }`）がログイン・モデル・ワークスペースのウィザードを重複させずに DSH のデスクトップログインおよびオンボーディングへ直接引き継ぎます。
 - 失敗または必須ダウンロード時はスプラッシュを減光し、Retry、Version Restore ダイアログ、失敗プロファイルのサードパーティプラグインの Disable/Remove（エラー出力に名前の出たプラグインを優先し、2 件以上有効な場合は Disable All を表示）、および Copy と Report Problem を備えた自動展開診断ログを含むリカバリーパネルを表示します。
 
 ## Settings 2.0
@@ -101,6 +102,7 @@ Settings は **6 つの単一概念グループ**と、宣言的な設定レジ�
 - すべてのモーダルは共通の `Dialog` / `ConfirmDialog` プリミティブを使用し、一貫したヘッダー、フッター、`Esc` での閉じる操作、およびフォーカス復元を備えます。
 - 操作エラーはトリガーとなった操作の横に表示し、失敗した操作ログは自動展開します。一時的な成功通知は、アクティブなエラーや進捗を消すことなく 5 秒後にクリアされます。
 - `features/settings/CapabilityNotice.tsx`（`core/capabilities.ts` 駆動）は、クリック時に生のプラットフォームエラーを出す代わりに、利用できない機能に対する平易な可用性および対処ガイダンスを表示します。
+- 組み込みブラウザーが `CEF_INSTALL_MISSING` を報告した場合、インプレースランディングカード（`internal/desktopbridge/embedded_browser.js` + `frontend/src/embedded-browser.ts`）および Settings -> Browser のワンクリックインストール行（`frontend/src/features/settings/pages/BrowserPage.tsx`）が `EmbeddedBrowserService.GetComponentInstallState` / `InstallComponent` を呼び出し、`"embedded-browser-install"` 進捗をストリーム表示して準備完了時に `"capabilities"` を更新します。
 - `features/settings/pages/` 配下の Solid 2.0 設定ページ（`GeneralPage.tsx`、`NotificationsPage.tsx`、`DiagnosticsPage.tsx`、`AboutPage.tsx`）は `ThemesPage.tsx` および `PrivacyPage.tsx` とともに `mountSettings2.tsx` 経由でマウントされます。
 
 ## Overview 2.0

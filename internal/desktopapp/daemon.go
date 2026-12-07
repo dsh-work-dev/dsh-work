@@ -148,33 +148,6 @@ func runDaemon(identity string, resources Resources) {
 	hostPlugins := hostplugins.NewOverlay(filepath.Join(filepath.Dir(config.SettingsPath), "host-plugins"), version.String())
 	automationBridge := automation.NewBridge()
 	defer automationBridge.Stop()
-	coreOverlay := func(generation string) (string, error) {
-		petConfig, err := petActivity.Begin(generation)
-		if err != nil {
-			return "", err
-		}
-		automationConfig, err := automationBridge.Begin(generation)
-		if err != nil {
-			return "", err
-		}
-		return hostPlugins.Prepare(generation, map[string]map[string]string{
-			"automation": automationConfig,
-			"shell":      {"generation": generation},
-			"pet":        petConfig,
-		})
-	}
-	if os.Getenv("DSH_WORK_DESKTOP_REPORT") != "" {
-		probePatch := desktopprobe.Patch(filepath.Join(storage.Root, "probe"), config.DiscoveryRoot)
-		withProbe := coreOverlay
-		coreOverlay = func(generation string) (string, error) {
-			patch, err := withProbe(generation)
-			if err != nil {
-				return "", err
-			}
-			return probePatch(patch)
-		}
-	}
-	dsh.SetCoreOverlayPatch(coreOverlay)
 	managerConfig := dshmanager.Config{
 		StatePath:          statePath,
 		AutomationVersions: automation.CurrentVersionInputs,
@@ -251,6 +224,39 @@ func runDaemon(identity string, resources Resources) {
 		Path:     config.SettingsPath,
 		Replacer: dependencies.FileReplacer,
 	})
+	coreOverlay := func(generation, runtimePath string) (string, error) {
+		petConfig, err := petActivity.Begin(generation)
+		if err != nil {
+			return "", err
+		}
+		automationConfig, err := automationBridge.Begin(generation)
+		if err != nil {
+			return "", err
+		}
+		var extraEntries []map[string]any
+		if settingsManager != nil {
+			if values, err := settingsManager.Snapshot(context.Background()); err == nil && values.Automation.Computer.Enabled && values.Automation.Computer.Engine == "official" {
+				extraEntries = hostplugins.OfficialCUAEntries(runtimePath)
+			}
+		}
+		return hostPlugins.Prepare(generation, map[string]map[string]string{
+			"automation": automationConfig,
+			"shell":      {"generation": generation},
+			"pet":        petConfig,
+		}, extraEntries...)
+	}
+	if os.Getenv("DSH_WORK_DESKTOP_REPORT") != "" {
+		probePatch := desktopprobe.Patch(filepath.Join(storage.Root, "probe"), config.DiscoveryRoot)
+		withProbe := coreOverlay
+		coreOverlay = func(generation, runtimePath string) (string, error) {
+			patch, err := withProbe(generation, runtimePath)
+			if err != nil {
+				return "", err
+			}
+			return probePatch(patch)
+		}
+	}
+	dsh.SetCoreOverlayPatch(coreOverlay)
 	localePreference := dshworksettings.DefaultLocale
 	notificationPreference := dshworknotifications.DefaultPreferences()
 	if settingsErr != nil {

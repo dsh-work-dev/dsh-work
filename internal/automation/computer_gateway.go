@@ -78,6 +78,9 @@ type ComputerGatewayConfig struct {
 }
 
 func (c ComputerGatewayConfig) supports(engine string) bool {
+	if engine == "official" {
+		return false
+	}
 	return c.Factory != nil && c.Inspect != nil && (c.SupportsEngine == nil || c.SupportsEngine(engine))
 }
 
@@ -1152,7 +1155,7 @@ func (s *Service) ComputerTurn(r Request) (map[string]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	g := s.computer
-	if g == nil || r.Generation != s.state.Generation || r.Session == "" || r.Lifetime == "" || r.Turn == "" {
+	if g == nil || s.state.ComputerEngine == "official" || r.Generation != s.state.Generation || r.Session == "" || r.Lifetime == "" || r.Turn == "" {
 		return nil, ErrRevoked
 	}
 	c := g.sessions[r.Session]

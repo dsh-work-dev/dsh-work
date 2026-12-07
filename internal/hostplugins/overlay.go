@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 )
@@ -35,8 +36,9 @@ func NewOverlay(root, version string) *Overlay {
 
 // Prepare installs this application version's plugins and writes the patch
 // that inserts them for generation. configs holds each plugin's per-launch
-// configuration by package name (shell, account, pet).
-func (o *Overlay) Prepare(generation string, configs map[string]map[string]string) (string, error) {
+// configuration by package name (shell, account, pet). extraEntries appends
+// optional runtime-provided Cordis entries to the same launch overlay.
+func (o *Overlay) Prepare(generation string, configs map[string]map[string]string, extraEntries ...map[string]any) (string, error) {
 	if !safeGeneration.MatchString(generation) {
 		return "", errors.New("host plugin overlay needs a safe generation")
 	}
@@ -51,7 +53,7 @@ func (o *Overlay) Prepare(generation string, configs map[string]map[string]strin
 	if err != nil {
 		return "", err
 	}
-	entries := make([]any, 0, len(packageNames))
+	entries := make([]any, 0, len(packageNames)+len(extraEntries))
 	for _, name := range packageNames {
 		pkg, ok := packages[name]
 		if !ok {
@@ -64,6 +66,11 @@ func (o *Overlay) Prepare(generation string, configs map[string]map[string]strin
 		entries = append(entries, map[string]any{
 			"id": pkg.ID, "name": moduleURL(filepath.Join(pkg.Directory, "host.js")), "config": config,
 		})
+	}
+	for _, entry := range extraEntries {
+		if entry != nil {
+			entries = append(entries, entry)
+		}
 	}
 	// JSON is valid YAML; the launcher consumes a patch-list overlay.
 	data, err := json.Marshal([]any{map[string]any{"insert": entries}})
@@ -137,4 +144,75 @@ func moduleURL(path string) string {
 		path = "/" + path
 	}
 	return (&url.URL{Scheme: "file", Path: path}).String()
+}
+
+// OfficialCUAEntries returns the official DSH CUA Cordis overlay entries when
+// running on macOS or Windows and the resolved DSH runtime provides the CUA
+// bundle and platform provider packages. Older DSH runtimes or unsupported
+// platforms return nil so startup never fails.
+func OfficialCUAEntries(runtimePath string) []map[string]any {
+	return officialCUAEntriesForOS(runtimePath, runtime.GOOS)
+}
+
+func officialCUAEntriesForOS(runtimePath, goos string) []map[string]any {
+	var providerID, providerPkg string
+	switch goos {
+	case "darwin":
+		providerID = "cua-macos"
+		providerPkg = "dsh-cua-macos"
+	case "windows":
+		providerID = "cua-windows"
+		providerPkg = "dsh-cua-windows"
+	default:
+		return nil
+	}
+	if !runtimeHasOfficialCUA(runtimePath, providerPkg) {
+		return nil
+	}
+	return []map[string]any{
+		{"id": "cua-provider-registry", "name": "@deepseek-ai/dsh-computer-use"},
+		{"id": providerID, "name": "@deepseek-ai/" + providerPkg, "config": map[string]any{"agentPreset": "ptc"}},
+		{"id": "ui-cua", "name": "@deepseek-ai/dsh-cua"},
+	}
+}
+
+func runtimeHasOfficialCUA(runtimePath, providerPkg string) bool {
+	if strings.TrimSpace(runtimePath) == "" {
+		return false
+	}
+	required := []string{"dsh-cua-bundle", "dsh-computer-use", "dsh-cua", providerPkg}
+	candidates := []string{runtimePath}
+	if resolved, err := filepath.EvalSymlinks(runtimePath); err == nil && resolved != runtimePath {
+		candidates = append(candidates, resolved)
+	}
+	for _, candidate := range candidates {
+		dir := candidate
+		if info, err := os.Stat(dir); err == nil && !info.IsDir() {
+			dir = filepath.Dir(dir)
+		} else if err != nil {
+			dir = filepath.Dir(dir)
+		}
+		for range 8 {
+			if hasDeepSeekPackages(dir, required) {
+				return true
+			}
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				break
+			}
+			dir = parent
+		}
+	}
+	return false
+}
+
+func hasDeepSeekPackages(runtimeDir string, names []string) bool {
+	scope := filepath.Join(runtimeDir, "node_modules", "@deepseek-ai")
+	for _, name := range names {
+		info, err := os.Stat(filepath.Join(scope, name))
+		if err != nil || !info.IsDir() {
+			return false
+		}
+	}
+	return true
 }

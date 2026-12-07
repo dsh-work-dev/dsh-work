@@ -80,18 +80,23 @@ actionlint .github/workflows/*.yml
 
 若 Release 已发布但更新源晋升失败，可下载该 Release 的 manifest 与安装包，运行 `wails3 updater verify -manifest <manifest> -dir <dir>`，再针对线上 `update.json` 执行 `.github/workflows/promote-feed.sh`，仅在返回 `promote` 时上传。
 
-### 打包版本（Lite 与 Full）
+### 打包版本（Base 与 Full）
 
 两个版本共用同一份 Core Host 二进制与受管组件仓库（`<CacheRoot>/components/<component>/current.json`，带摘要与签名校验）：
 
-- **Lite（`lite`）**：仅包含 Core Host，不预打包内置 CEF。首次运行自动引导缺失的 Node 与 DSH 运行时，可选组件按需安装至受管组件仓库，安装后运行时行为与 **Full** 完全一致。
+- **Base（`base`）**：仅包含 Core Host，不预打包内置 CEF（保留 `lite` 作为兼容别名）。首次运行配置与自动引导获取缺失的 Node 与 DSH 运行时，可选组件按需安装至受管组件仓库，安装后运行时行为与 **Full** 完全一致。
 - **Full（`full`）**：随 Core Host 预打包内置 CEF，开箱即用。
 
 打包入口：
-- **macOS**：`scripts/package-macos.mjs --edition full|lite`（Full 使用 `wails3 task package:darwin`，Lite 使用 `wails3 task package:darwin:lite`）。在本地 macOS 开发（`wails3 task dev`）中，`scripts/wrap-macos-dev-app.mjs` 将 `bin/dsh-work` 封装为带 ad-hoc 签名的 `bin/DSH Work Dev.app`（`build/darwin/Info.dev.plist`），使 `UNUserNotificationCenter`、TCC 权限与 Dock 标识无需正式打包即可生效。
-- **Windows**：`scripts/build-windows.ps1 -Edition full|lite` 与 `scripts/package-windows.ps1 -Edition full|lite`。
+- **macOS**：`scripts/package-macos.mjs --edition base|full`（Full 使用 `wails3 task package:darwin`，Base 使用 `wails3 task package:darwin:base`；`lite` 与 `package:darwin:lite` 保留为兼容别名）。在本地 macOS 开发（`wails3 task dev`）中，`scripts/wrap-macos-dev-app.mjs` 将 `bin/dsh-work` 封装为带 ad-hoc 签名的 `bin/DSH Work Dev.app`（`build/darwin/Info.dev.plist`），使 `UNUserNotificationCenter`、TCC 权限与 Dock 标识无需正式打包即可生效。
+- **Windows**：`scripts/build-windows.ps1 -Edition base|full` 与 `scripts/package-windows.ps1 -Edition base|full`（接受 `lite` 作为兼容别名）。
+
+### 断点续传下载与镜像容灾
+
+- **经校验的 HTTP 下载**（`internal/acquisition/verified_download.go`）：`VerifiedHTTPDownloader` 与 `VerifiedArchive` 将数据写入 `<destination>.part` 及 `<destination>.part.json` 伴随文件，通过 HTTP `Range` 与 `If-Range` 续传中断的传输（`206` 追加、`200` 全量重启、`416` 全文件 SHA-256 校验或清理重试）。在原子重命名至最终路径前执行全文件 SHA-256 校验。当传输停滞超过 `StallTimeout`（默认 `20s`）时取消本次尝试，由 `acquisition.Acquire` 切换至镜像候选源并保留 `.part` 数据以供续传。
+- **自动化包源镜像回退**（`internal/platform/automationpackages/installer.go`）：优先使用 `https://registry.npmjs.org/`，失败时回退至 `https://registry.npmmirror.com/`。镜像安装期间临时改写 `package-lock.json` 源地址，并在原子发布前恢复标准 `package-lock.json`。
 
 ### 当前发布限制
-- 自动发布更新源目前仅发布 Windows `amd64` 安装包；macOS 打包（`task package:darwin` / `task package:darwin:lite`）单独构建，尚无应用内更新源。
+- 自动发布更新源目前仅发布 Windows `amd64` 安装包；macOS 打包（`task package:darwin` / `task package:darwin:base`）单独构建，尚无应用内更新源。
 - Nightly 历史版本清理尚未自动化。
 - 更新源直接由 GitHub Releases 提供，未配置镜像。

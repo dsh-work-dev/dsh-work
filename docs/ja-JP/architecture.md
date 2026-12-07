@@ -42,7 +42,7 @@ Per-user daemon (Go + Wails, --daemon)
 | `internal/platform` | OS アダプター（`windows`: Job Objects、名前付きパイプ、アトミック置換、`mac`: Unix ソケット、Mach ピア認証、LaunchAgent、`supervisor_darwin.go` / `runtime_darwin.go` による直接プロセスグループ監視、`linux`: 共通契約） |
 | `internal/dshadapter` | DSH 起動（`MinimumVersion` = `0.2.0-rc.2`）、Node 下限チェック（`0.2.2-rc.1+` では `>= 24.9.0`）、準備完了判定、プロファイル／プラグイン CLI 文法、失敗原因特定 |
 | `internal/dshmanager` | ランタイムカタログ、プロファイル、プラグイン操作、バージョンスナップショット、`state.json` および `.dsh-work/` 永続化 |
-| `internal/acquisition` | ランタイムおよびコンポーネントのダウンロード、ステージング、検証、アトミック公開 |
+| `internal/acquisition` | 再開可能な HTTP `Range`/`If-Range` `.part` ダウンロード（`verified_download.go`）、SHA-256 検証、`StallTimeout` ミラーフェイルオーバー、ステージング、およびアトミック公開 |
 | `internal/workspacecontext` | 世代単位の DSH Workspace コンテキスト |
 | `internal/workerchannel` | 世代単位の Worker パイプチャネル、認証 Cookie ジャー、アクティビティライフタイム |
 | `internal/workeripc` | 上流 HTTP バイト列を運ぶユーザー単位の認証付き OS パイプ（世代ごとの HMAC） |
@@ -88,10 +88,12 @@ Per-user daemon (Go + Wails, --daemon)
 
 5 つの組み込み DSH プラグインがアプリケーションバージョン＋ダイジェストごとに展開され、ユーザープロファイル外で起動ごとに `--patch` 経由でマウントされます。
 - `@dsh-work/shell` — `__DSH_TRANSPORT__`（`ownsHost: true`）を注入し、メニューコマンド、ショートカット、リンクポリシー、モーダルマスク、およびライブ DSH テーマ同期を橋渡しします。
-- `@dsh-work/account` — `dshDesktop` マーカーを注入し、システムブラウザーで OAuth URL を開き、サインアウト状態を報告します。
+- `@dsh-work/account` — DSH のデスクトップログインおよびオンボーディングへシームレスに引き継ぐために `dshDesktop` および `globalThis.dshOnboarding = { setActive, hasApiKey }`（`internal/hostplugins/account/client.js`）を注入し、システムブラウザーで OAuth URL を開き、サインアウト状態を報告します。
 - `@dsh-work/pet` — SSE 経由でセッションアクティビティスナップショットをストリーム配信し、保留中の対話を報告し、対象会話を開き（`dsh-open-session`）、`/__dshwork/quit-inspection` を提供します。
 - `@dsh-work/overview` — Worker チャネル上で `GET /__dshwork/overview` を提供し、`sidebar.panellist` の Overview ボタンを登録します。
 - `@dsh-work/automation` — `exec.agent` をトップレベルセッションへマッピングし、認証済み Host ゲートウェイ経由でツール呼び出しを転送します。
+
+macOS または Windows でコンピューター操作が `"official"` モードで実行され、解決された DSH ランタイムが `@deepseek-ai/dsh-cua-bundle` を提供している場合、`internal/hostplugins/overlay.go`（`OfficialCUAEntries`）が同じ起動オーバーレイに公式 CUA Cordis エントリ（`@deepseek-ai/dsh-computer-use`、`@deepseek-ai/dsh-cua-macos` / `@deepseek-ai/dsh-cua-windows`、`@deepseek-ai/dsh-cua`）を追加します。
 
 ## ストレージ配置
 
@@ -114,8 +116,9 @@ Per-user daemon (Go + Wails, --daemon)
 - **管理下 `dsh-work` プロファイル**: `internal/dshadapter`（`@deepseek-ai/dsh-base`、`@deepseek-ai/dsh-web-app`）によって保守され、カスタム行やコメントを保持しつつ `cordis.patch.yml` でプライバシー契約を強制します。リネームや削除はできません。`Import from DSH` は、競合時に DSH Work 側を優先する追記的かつ非破壊的なマージを実行します。
 - **プラグイン有効化**: Ready 状態でのプラグイン／ローダーエントリの切り替えは DSH の `setBundleEnabled`/`setPluginEnabled` を呼び出します。起動失敗時（Worker 非稼働時）は、Host が失敗プロファイルのサードパーティバンドルを `dsh.profile.bundles` から永続的に無効化または削除できます（破損した DSH セッションデータに起因する失敗を除く）。
 - **初回起動オートブートストラップと機能マトリクス**: `RuntimeInstaller` と `NodeInstaller` の双方が利用可能な場合、デーモンは `BootstrapDSHVersion`（`desktopbridge.EmbeddedBrowserRuntime`）を設定し、全プラットフォームで初回インストール時に不足している Node および DSH ランタイムを自動取得して管理下 `dsh-work` プロファイルを準備します。実行時の機能可用性は `lifecycle.Capabilities`（`runtimeInstall`、`embeddedBrowser`、`externalBrowser`、`computerControl`、`notifications`、`pet`。各項目に `available`、`reason`、`remediation` を保持）として `HostService.GetCapabilities`、`daemon.Snapshot.Capabilities`、および `"capabilities"` ライブイベント経由で公開されます。
-- **macOS Worker 監視**: 署名済み CEF ホストパブリケーションが存在する場合、`internal/platform/mac/runtime_darwin.go` は `macowner.RestrictedDSHAdapter` を使用し、Lite ビルドや非パッケージ開発環境では直接プロセスグループ監視（`internal/platform/mac/supervisor_darwin.go`）にフォールバックします。
-- **組み込み CEF 解決**: 組み込み CEF は 3 段階（`bundled` -> `<CacheRoot>/components/embedded-cef/current.json` の `managed` -> `missing`）で解決され、`distribution.InspectManaged` および `macowner.OpenManagedPublication` によって厳格なダイジェストおよびコード署名検証を行います。
+- **macOS Worker 監視**: 署名済み CEF ホストパブリケーションが存在する場合、`internal/platform/mac/runtime_darwin.go` は `macowner.RestrictedDSHAdapter` を使用し、Base ビルドや非パッケージ開発環境では直接プロセスグループ監視（`internal/platform/mac/supervisor_darwin.go`）にフォールバックします。
+- **組み込み CEF 解決とオンデマンドインストール**: 組み込み CEF は 3 段階（`bundled` -> `<CacheRoot>/components/embedded-cef/current.json` の `managed` -> `missing`）で解決され、`distribution.InspectManaged` および `macowner.OpenManagedPublication` によって厳格なダイジェストおよびコード署名検証を行います。オンデマンドインストールは `internal/embeddedbrowser/distribution/installer.go`（`ManagedInstaller`、`ResolveComponentRelease`、`DSH_WORK_CEF_COMPONENT_MANIFEST`）で実行され、`EmbeddedBrowserService.GetComponentInstallState` および `EmbeddedBrowserService.InstallComponent` を通じて公開され、`"embedded-browser-install"` 進捗イベントをプッシュし、完了時に `"capabilities"` のライブ更新を発火します。
+- **再開可能なダウンロードとミラーフェイルオーバー**: `internal/acquisition/verified_download.go`（`VerifiedHTTPDownloader` / `VerifiedArchive`）は `<destination>.part` と `.part.json` サイドカーへ書き込み、HTTP `Range` / `If-Range`（`206`/`200`/`416`）で再開し、アトミックリネーム前にファイル全体の SHA-256 を検証し、`StallTimeout` 発生時にミラー候補へフェイルオーバーします。`internal/platform/automationpackages/installer.go` は `registry.npmjs.org` から `registry.npmmirror.com` へフォールバックし、公開前に正規の `package-lock.json` を復元します。
 
 ## インストーラー、パッケージング、および通知
 

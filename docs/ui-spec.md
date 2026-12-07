@@ -75,6 +75,7 @@ Under `dsh`, DSH keeps its native look (receiving only light/dark mode) while DS
 
 - Full-window replaceable splash (built-in Character Tide whale animation or user-imported image/video) above a 56 px bottom status bar showing current step label, 4 progress segments (Node, DSH, profile/plugins, start), and icon actions (Cancel, Settings, Logs, Quit).
 - On ready, waits up to 1.2 s for closing animation, fades out over 300 ms (instant under `prefers-reduced-motion`), and releases the scene.
+- On an unconfigured first run (`PROFILE_REQUIRED`), `frontend/src/startup.ts` (`frontend/src/first-run-setup.ts`) presents a One-Click Setup flow with primary **Auto setup & start**, secondary **Configure manually** and **Use existing DSH environment**, and optional add-on selection (Embedded Browser on-demand download when `CEF_INSTALL_MISSING`, Computer Control with mutually exclusive Standard Official built-in `"official"` vs Fine-Grained `"auv"` modes, and Desktop Pet). Once DSH starts, `@dsh-work/account` (`globalThis.dshOnboarding = { setActive, hasApiKey }`) hands off directly to DSH's desktop login and onboarding without duplicating login, model, or workspace wizards.
 - On failure or required download, dims the splash and raises a recovery panel with Retry, Version Restore dialog, failed-profile third-party plugin Disable/Remove (prioritizing plugins named in error output, plus Disable All when >= 2 enabled), and auto-expanded diagnostic log with Copy and Report Problem.
 
 ## Settings 2.0
@@ -101,6 +102,7 @@ Heavy pages (`Browser`, `Computer`, `Plugins`) use in-page sub-tabs (`Setup` / `
 - All modals use the shared `Dialog` / `ConfirmDialog` primitive with consistent header, footer, `Esc` dismissal, and focus restoration.
 - Operation errors appear beside the triggering operation; failed operation logs expand automatically. Transient success notices clear after 5 s without clearing active errors or progress.
 - `features/settings/CapabilityNotice.tsx` (backed by `core/capabilities.ts`) displays plain-language availability and remediation notices for unavailable capabilities instead of surfacing raw platform errors on click.
+- When Embedded Browser reports `CEF_INSTALL_MISSING`, an in-place landing card (`internal/desktopbridge/embedded_browser.js` + `frontend/src/embedded-browser.ts`) and a one-click install row in Settings -> Browser (`frontend/src/features/settings/pages/BrowserPage.tsx`) invoke `EmbeddedBrowserService.GetComponentInstallState` / `InstallComponent`, stream `"embedded-browser-install"` progress, and refresh `"capabilities"` once ready.
 - Solid 2.0 Settings pages under `features/settings/pages/` (`GeneralPage.tsx`, `NotificationsPage.tsx`, `DiagnosticsPage.tsx`, `AboutPage.tsx`) alongside `ThemesPage.tsx` and `PrivacyPage.tsx` mount via `mountSettings2.tsx`.
 
 ## Overview 2.0

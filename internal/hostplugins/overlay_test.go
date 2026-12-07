@@ -122,3 +122,64 @@ func TestOverlayInstallsPluginsOncePerProcess(t *testing.T) {
 		t.Fatalf("launch patches = %v, want only the current one", patches)
 	}
 }
+
+func TestOfficialCUAEntriesDetectionAndOverlayInjection(t *testing.T) {
+	makeRuntime := func(t *testing.T, pkgs ...string) string {
+		t.Helper()
+		dir := t.TempDir()
+		binDir := filepath.Join(dir, "node_modules", ".bin")
+		if err := os.MkdirAll(binDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		exe := filepath.Join(binDir, "dsh")
+		if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, pkg := range pkgs {
+			if err := os.MkdirAll(filepath.Join(dir, "node_modules", "@deepseek-ai", pkg), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return exe
+	}
+
+	darwinExe := makeRuntime(t, "dsh-cua-bundle", "dsh-computer-use", "dsh-cua", "dsh-cua-macos")
+	darwinEntries := officialCUAEntriesForOS(darwinExe, "darwin")
+	if len(darwinEntries) != 3 || darwinEntries[0]["id"] != "cua-provider-registry" || darwinEntries[1]["id"] != "cua-macos" || darwinEntries[2]["id"] != "ui-cua" {
+		t.Fatalf("darwin official CUA entries = %#v", darwinEntries)
+	}
+	if cfg, _ := darwinEntries[1]["config"].(map[string]any); cfg["agentPreset"] != "ptc" {
+		t.Fatalf("darwin provider config = %#v", darwinEntries[1]["config"])
+	}
+
+	winExe := makeRuntime(t, "dsh-cua-bundle", "dsh-computer-use", "dsh-cua", "dsh-cua-windows")
+	winEntries := officialCUAEntriesForOS(winExe, "windows")
+	if len(winEntries) != 3 || winEntries[1]["id"] != "cua-windows" || winEntries[1]["name"] != "@deepseek-ai/dsh-cua-windows" {
+		t.Fatalf("windows official CUA entries = %#v", winEntries)
+	}
+
+	if got := officialCUAEntriesForOS(darwinExe, "linux"); got != nil {
+		t.Fatalf("linux should skip official CUA entries, got %#v", got)
+	}
+	olderExe := makeRuntime(t, "dsh-computer-use")
+	if got := officialCUAEntriesForOS(olderExe, "darwin"); got != nil {
+		t.Fatalf("older DSH without dsh-cua-bundle should skip official CUA entries, got %#v", got)
+	}
+
+	patch, err := NewOverlay(t.TempDir(), "1.2.3").Prepare("g-cua", nil, darwinEntries...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(patch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []map[string]any
+	if err := json.Unmarshal(content, &rows); err != nil || len(rows) != 1 {
+		t.Fatalf("invalid launch patch: %s (%v)", content, err)
+	}
+	insert, _ := rows[0]["insert"].([]any)
+	if len(insert) != 8 {
+		t.Fatalf("launch patch entries = %d, want 8 (5 host plugins + 3 official CUA)", len(insert))
+	}
+}

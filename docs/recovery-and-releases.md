@@ -80,18 +80,23 @@ actionlint .github/workflows/*.yml
 
 If a release published but feed promotion failed, download the release manifest and installer, run `wails3 updater verify -manifest <manifest> -dir <dir>`, run `.github/workflows/promote-feed.sh` against live `update.json`, and upload only on `promote`.
 
-### Packaging editions (Lite vs Full)
+### Packaging editions (Base vs Full)
 
 Both editions ship the same Core Host binary and Managed Component Store (`<CacheRoot>/components/<component>/current.json` with digest and signature verification):
 
-- **Lite (`lite`)**: Ships the Core Host only without bundled embedded CEF. First-run auto-bootstrap acquires missing Node and DSH runtimes, and optional components install on demand into the Managed Component Store, reaching full runtime parity with **Full**.
+- **Base (`base`)**: Ships the Core Host only without bundled embedded CEF (`lite` is kept as a compatibility alias). First-run setup and auto-bootstrap acquire missing Node and DSH runtimes, and optional components install on demand into the Managed Component Store, reaching full runtime parity with **Full**.
 - **Full (`full`)**: Pre-packages embedded CEF alongside the Core Host for immediate availability.
 
 Packaging entrypoints:
-- **macOS**: `scripts/package-macos.mjs --edition full|lite` (`wails3 task package:darwin` for Full, `wails3 task package:darwin:lite` for Lite). For local macOS development (`wails3 task dev`), `scripts/wrap-macos-dev-app.mjs` wraps `bin/dsh-work` into an ad-hoc signed `bin/DSH Work Dev.app` bundle (`build/darwin/Info.dev.plist`) so `UNUserNotificationCenter`, TCC permissions, and Dock identity work without a release bundle.
-- **Windows**: `scripts/build-windows.ps1 -Edition full|lite` and `scripts/package-windows.ps1 -Edition full|lite`.
+- **macOS**: `scripts/package-macos.mjs --edition base|full` (`wails3 task package:darwin` for Full, `wails3 task package:darwin:base` for Base; `lite` and `package:darwin:lite` remain compatibility aliases). For local macOS development (`wails3 task dev`), `scripts/wrap-macos-dev-app.mjs` wraps `bin/dsh-work` into an ad-hoc signed `bin/DSH Work Dev.app` bundle (`build/darwin/Info.dev.plist`) so `UNUserNotificationCenter`, TCC permissions, and Dock identity work without a release bundle.
+- **Windows**: `scripts/build-windows.ps1 -Edition base|full` and `scripts/package-windows.ps1 -Edition base|full` (`lite` accepted as a compatibility alias).
+
+### Resumable downloads and mirror failover
+
+- **Verified HTTP downloads** (`internal/acquisition/verified_download.go`): `VerifiedHTTPDownloader` and `VerifiedArchive` write into `<destination>.part` alongside `<destination>.part.json`, resuming interrupted transfers via HTTP `Range` and `If-Range` (`206` append, `200` full restart, `416` full-file SHA-256 check or clean retry). Full-file SHA-256 verification runs before atomic rename to the final path. When a transfer stalls past `StallTimeout` (default `20s`), the attempt is canceled so `acquisition.Acquire` fails over to mirror candidates while retaining `.part` data for resume.
+- **Automation package registry fallback** (`internal/platform/automationpackages/installer.go`): Tries `https://registry.npmjs.org/` first and falls back to `https://registry.npmmirror.com/`. During mirror installation, `package-lock.json` URLs are rewritten temporarily and restored to the canonical `package-lock.json` before atomic publication.
 
 ### Current release limits
-- Automated release feeds publish Windows `amd64` installers only; macOS packaging (`task package:darwin` / `task package:darwin:lite`) is built separately without an in-app updater feed yet.
+- Automated release feeds publish Windows `amd64` installers only; macOS packaging (`task package:darwin` / `task package:darwin:base`) is built separately without an in-app updater feed yet.
 - Nightly retention cleanup is not automated.
 - Feeds are served directly from GitHub Releases with no mirror configured.

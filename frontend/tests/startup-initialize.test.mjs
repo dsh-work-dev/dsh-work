@@ -15,43 +15,41 @@ test('initial lifecycle renders before inventory and cannot overwrite a newer ev
  assert.deepEqual(rendered,['Failed']);inventory.resolve();await running;assert.equal(context.status.state,'Failed');
 });
 
-test('fresh Mac startup prepares the pinned runtime once and preserves existing contexts', async () => {
+test('fresh unconfigured startup waits for explicit setup instead of auto-bootstrapping', async () => {
  const source = readFileSync(new URL('../src/startup.ts', import.meta.url), 'utf8');
- const body = source.slice(source.indexOf('  function prepareInitialEnvironment()'), source.indexOf('  releases.addEventListener('));
+ const body = source.slice(source.indexOf('  function prepareInitialEnvironment()'), source.indexOf('  function formatEmbeddedBrowserProgress('));
  const calls = [];
  const context = vm.createContext({
-   busy: false, disposed: false, bootstrapAttempted: false,
+   busy: false, disposed: false, customizeMode: false, connectionFailed: false,
    capabilities: {runtimeInstall: {available: true}},
    snapshot: {bootstrapDshVersion: '0.2.2-rc.1', configured: {runtimeId: 'existing'}},
    status: {error: {code: 'PROFILE_REQUIRED'}},
    active: () => false,
-   installedNode: () => false,
+   shouldShowFirstRunSetup: ({snapshot, status, customizeMode, active, busy, connectionFailed}) =>
+     Boolean(snapshot && !snapshot.configured && !snapshot.current && !snapshot.knownGood && status.error?.code === 'PROFILE_REQUIRED' && !customizeMode && !active && !busy && !connectionFailed),
    refreshStartupReleases: () => calls.push('refresh'),
-   prepareAndStart: version => calls.push(version),
-   action: (work, kind) => { calls.push(kind); work(); },
  });
  vm.runInContext(ts.transpileModule(body, {compilerOptions: {target: ts.ScriptTarget.ES2022}}).outputText, context);
  context.prepareInitialEnvironment();
  context.snapshot.configured = undefined;
  context.prepareInitialEnvironment();
+ context.customizeMode = true;
  context.prepareInitialEnvironment();
- assert.deepEqual(calls, ['refresh', 'node', '0.2.2-rc.1']);
+ assert.deepEqual(calls, ['refresh', 'refresh']);
 });
 
-test('startup skips auto-bootstrap when runtime installation capability is unavailable', async () => {
+test('startup skips release discovery when runtime installation capability is unavailable', async () => {
  const source = readFileSync(new URL('../src/startup.ts', import.meta.url), 'utf8');
- const body = source.slice(source.indexOf('  function prepareInitialEnvironment()'), source.indexOf('  releases.addEventListener('));
+ const body = source.slice(source.indexOf('  function prepareInitialEnvironment()'), source.indexOf('  function formatEmbeddedBrowserProgress('));
  const calls = [];
  const context = vm.createContext({
-   busy: false, disposed: false, bootstrapAttempted: false,
+   busy: false, disposed: false, customizeMode: false, connectionFailed: false,
    capabilities: {runtimeInstall: {available: false, reason: 'PLATFORM_UNSUPPORTED'}},
    snapshot: {bootstrapDshVersion: '0.2.2-rc.1'},
    status: {error: {code: 'PROFILE_REQUIRED'}},
    active: () => false,
-   installedNode: () => false,
+   shouldShowFirstRunSetup: () => false,
    refreshStartupReleases: () => calls.push('refresh'),
-   prepareAndStart: version => calls.push(version),
-   action: (work, kind) => { calls.push(kind); work(); },
  });
  vm.runInContext(ts.transpileModule(body, {compilerOptions: {target: ts.ScriptTarget.ES2022}}).outputText, context);
  context.prepareInitialEnvironment();
@@ -60,7 +58,7 @@ test('startup skips auto-bootstrap when runtime installation capability is unava
 
 test('startup release discovery waits for Node installation and skips an available DSH selection', () => {
  const source = readFileSync(new URL('../src/startup.ts', import.meta.url), 'utf8');
- const body = source.slice(source.indexOf('  function refreshStartupReleases()'), source.indexOf('  releases.addEventListener('));
+ const body = source.slice(source.indexOf('  function refreshStartupReleases()'), source.indexOf('  function prepareInitialEnvironment()'));
  const refreshReleases = () => {};
  const actions = [];
  const context = vm.createContext({

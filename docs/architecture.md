@@ -42,7 +42,7 @@ The daemon owns Host authority, manager state, Worker lifetime, tray, Pet, notif
 | `internal/platform` | OS adapters (`windows`: Job Objects, named pipes, atomic replace; `mac`: Unix sockets, Mach peer auth, LaunchAgent, direct process-group supervision via `supervisor_darwin.go` / `runtime_darwin.go`; `linux`: shared contract) |
 | `internal/dshadapter` | DSH launch (`MinimumVersion` = `0.2.0-rc.2`), Node floor checks (`>= 24.9.0` for `0.2.2-rc.1+`), readiness, profile/plugin CLI grammar, failure attribution |
 | `internal/dshmanager` | Runtime catalog, profiles, plugin operations, version snapshots, `state.json` & `.dsh-work/` persistence |
-| `internal/acquisition` | Download, staging, verification, and atomic publication of runtimes and components |
+| `internal/acquisition` | Resumable HTTP `Range`/`If-Range` `.part` downloads (`verified_download.go`), SHA-256 verification, `StallTimeout` mirror failover, staging, and atomic publication |
 | `internal/workspacecontext` | Per-generation DSH Workspace context |
 | `internal/workerchannel` | Per-generation Worker pipe channel, auth cookie jar, and activity lifetime |
 | `internal/workeripc` | Current-user authenticated OS pipe carrying upstream HTTP bytes (HMAC per generation) |
@@ -88,10 +88,12 @@ Domain and policy packages depend only on values and narrow interfaces. Wails, D
 
 Five embedded DSH plugins are unpacked per application version+digest and mounted per launch via `--patch` outside user profiles:
 - `@dsh-work/shell` — injects `__DSH_TRANSPORT__` (`ownsHost: true`), bridges menu commands, shortcuts, link policy, modal mask, and live DSH theme sync.
-- `@dsh-work/account` — injects `dshDesktop` marker, opens OAuth URLs in system browser, reports sign-out status.
+- `@dsh-work/account` — injects `dshDesktop` and `globalThis.dshOnboarding = { setActive, hasApiKey }` (`internal/hostplugins/account/client.js`) for seamless handoff to DSH's desktop login and onboarding, opens OAuth URLs in the system browser, and reports sign-out status.
 - `@dsh-work/pet` — streams session activity snapshots over SSE, reports pending interactions, opens target conversations (`dsh-open-session`), serves `/__dshwork/quit-inspection`.
 - `@dsh-work/overview` — serves `GET /__dshwork/overview` on the Worker channel and registers the `sidebar.panellist` Overview button.
 - `@dsh-work/automation` — maps `exec.agent` to top-level sessions and forwards tool calls through the authenticated Host gateway.
+
+When Computer Control runs in `"official"` mode on macOS or Windows and the resolved DSH runtime provides `@deepseek-ai/dsh-cua-bundle`, `internal/hostplugins/overlay.go` (`OfficialCUAEntries`) appends the official CUA Cordis entries (`@deepseek-ai/dsh-computer-use`, `@deepseek-ai/dsh-cua-macos` / `@deepseek-ai/dsh-cua-windows`, `@deepseek-ai/dsh-cua`) to the same launch overlay.
 
 ## Storage layout
 
@@ -114,8 +116,9 @@ Five embedded DSH plugins are unpacked per application version+digest and mounte
 - **Managed `dsh-work` profile**: Maintained by `internal/dshadapter` (`@deepseek-ai/dsh-base`, `@deepseek-ai/dsh-web-app`), enforcing the privacy contract in `cordis.patch.yml` while preserving custom rows/comments. Cannot be renamed or deleted. `Import from DSH` performs additive, non-destructive merges where DSH Work wins conflicts.
 - **Plugin activation**: While Ready, toggling plugins/loader entries calls DSH's `setBundleEnabled`/`setPluginEnabled`. On startup failure (no Worker running), the Host may persistently disable or remove third-party bundles of the failed profile from `dsh.profile.bundles` (except when failure is caused by damaged DSH session data).
 - **First-run auto-bootstrap and capability matrix**: Whenever `RuntimeInstaller` and `NodeInstaller` are both available, the daemon sets `BootstrapDSHVersion` (`desktopbridge.EmbeddedBrowserRuntime`) so fresh installs acquire missing Node and DSH runtimes and prepare the managed `dsh-work` profile across platforms. Runtime feature availability is published as `lifecycle.Capabilities` (`runtimeInstall`, `embeddedBrowser`, `externalBrowser`, `computerControl`, `notifications`, `pet`, each reporting `available`, `reason`, and `remediation`) through `HostService.GetCapabilities`, `daemon.Snapshot.Capabilities`, and the `"capabilities"` live event.
-- **macOS Worker supervision**: `internal/platform/mac/runtime_darwin.go` uses `macowner.RestrictedDSHAdapter` when a signed CEF host publication is present, and falls back to direct process-group supervision (`internal/platform/mac/supervisor_darwin.go`) in Lite builds and unpackaged development environments.
-- **Embedded CEF resolution**: Embedded CEF resolves in three tiers (`bundled` -> `managed` at `<CacheRoot>/components/embedded-cef/current.json` -> `missing`) via `distribution.InspectManaged` and `macowner.OpenManagedPublication` with strict digest and code-signature checks.
+- **macOS Worker supervision**: `internal/platform/mac/runtime_darwin.go` uses `macowner.RestrictedDSHAdapter` when a signed CEF host publication is present, and falls back to direct process-group supervision (`internal/platform/mac/supervisor_darwin.go`) in Base builds and unpackaged development environments.
+- **Embedded CEF resolution and on-demand installation**: Embedded CEF resolves in three tiers (`bundled` -> `managed` at `<CacheRoot>/components/embedded-cef/current.json` -> `missing`) via `distribution.InspectManaged` and `macowner.OpenManagedPublication` with strict digest and code-signature checks. On-demand installation runs through `internal/embeddedbrowser/distribution/installer.go` (`ManagedInstaller`, `ResolveComponentRelease`, `DSH_WORK_CEF_COMPONENT_MANIFEST`), exposed via `EmbeddedBrowserService.GetComponentInstallState` and `EmbeddedBrowserService.InstallComponent`, pushing `"embedded-browser-install"` progress events and triggering a live `"capabilities"` refresh on completion.
+- **Resumable downloads and mirror failover**: `internal/acquisition/verified_download.go` (`VerifiedHTTPDownloader` / `VerifiedArchive`) downloads into `<destination>.part` with a `.part.json` sidecar, resuming via HTTP `Range` / `If-Range` (`206`/`200`/`416`), verifying full-file SHA-256 before atomic rename, and failing over to mirror candidates on `StallTimeout`. `internal/platform/automationpackages/installer.go` falls back from `registry.npmjs.org` to `registry.npmmirror.com` and restores the canonical `package-lock.json` before publication.
 
 ## Installers, packaging, and notifications
 

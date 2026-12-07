@@ -157,6 +157,7 @@ export function ComputerPage(props: ComputerPageProps) {
   );
 
   const computerComponents = () => (snapshot()?.components ?? []).filter((c) => c.capability !== "browser");
+  const isOfficialEngine = () => snapshot()?.computerEngine === "official";
 
   const engineDisabled = () => {
     const current = snapshot();
@@ -170,12 +171,14 @@ export function ComputerPage(props: ComputerPageProps) {
     const current = snapshot();
     if (current?.computerAccess?.failure) return t("automation.computerAccess.cleanupFailed");
     if (current?.computer.availability === "available") return t("automation.computerAccess.ready");
+    if (isOfficialEngine()) return t("automation.computerAccess.ready");
     if (current?.computer.dependency === "preparing") return t("components.state.preparing");
     if (current?.computer.dependency !== "prepared") return t("components.engineNeedsInstall");
     return t("components.backendPending");
   };
 
   const componentsStatusText = () => {
+    if (isOfficialEngine()) return "";
     if (checkError()) return checkError();
     const rows = computerComponents();
     if (rows.some((c) => c.checkFailure)) return t("components.checkFailed");
@@ -313,7 +316,13 @@ export function ComputerPage(props: ComputerPageProps) {
               {engineStatusText()}
             </span>
             <span id="automation-computer-engine-capabilities" class="setting-detail">
-              {t(snapshot()?.computerEngine === "auv" ? "components.auvCapabilities" : "components.cuaCapabilities")}
+              {t(
+                isOfficialEngine()
+                  ? "components.officialCapabilities"
+                  : snapshot()?.computerEngine === "auv"
+                    ? "components.auvCapabilities"
+                    : "components.cuaCapabilities",
+              )}
             </span>
           </div>
           <div class="row-trail">
@@ -323,86 +332,89 @@ export function ComputerPage(props: ComputerPageProps) {
               disabled={engineDisabled()}
               onChange={(e) => void onEngineChange(e.currentTarget.value)}
             >
-              <option value="cua-driver">Cua Driver</option>
-              <option value="auv">AUV</option>
+              <option value="official">{t("components.engine.official")}</option>
+              <option value="auv">{t("components.engine.auv")}</option>
+              <option value="cua-driver">{t("components.engine.cuaDriver")}</option>
             </select>
           </div>
         </div>
 
-        <div class="row">
-          <div class="row-main">
-            <strong>{t("automation.components")}</strong>
+        <Show when={!isOfficialEngine()}>
+          <div class="row">
+            <div class="row-main">
+              <strong>{t("automation.components")}</strong>
+            </div>
+            <div class="row-trail">
+              <Button
+                id="automation-computer-check-components"
+                disabled={checking() || !snapshot()}
+                onClick={() => void checkComponents(true)}
+              >
+                {t(checking() ? "components.checking" : "components.check")}
+              </Button>
+            </div>
           </div>
-          <div class="row-trail">
-            <Button
-              id="automation-computer-check-components"
-              disabled={checking() || !snapshot()}
-              onClick={() => void checkComponents(true)}
-            >
-              {t(checking() ? "components.checking" : "components.check")}
-            </Button>
-          </div>
-        </div>
 
-        <div id="automation-computer-components">
-          <For each={computerComponents()}>
-            {(component) => {
-              const action = () =>
-                component.state === "missing" ? "install" : component.state === "update" ? "update" : "repair";
-              const isBusy = () => Boolean(busyComponents()[component.id]);
-              const serviceText = () =>
-                snapshot()?.computerAccess?.use?.engine === (component.id === "cua-driver" ? "cua-driver" : "auv")
-                  ? t("automation.computerAccess.using")
-                  : t("components.serviceNotStarted");
-              return (
-                <div class="row component-row" data-component={component.id}>
-                  <div class="row-main">
-                    <strong>{component.name}</strong>
-                    <span class="setting-detail">{componentVersionText(component)}</span>
-                    <span class="setting-detail" role="status">
-                      {componentStateText(component)}
-                    </span>
-                    <details>
-                      <summary class="setting-detail">{t("components.details")}</summary>
-                      <p class="setting-detail component-location">{component.location}</p>
-                      <Show when={component.source}>
-                        <p class="setting-detail component-location">{component.source}</p>
-                      </Show>
-                      <Show when={component.loadedSource}>
-                        <p class="setting-detail component-location">{component.loadedSource}</p>
-                      </Show>
-                      <Show when={component.adapter}>
-                        <p class="setting-detail">
-                          {t("components.compatibleAdapter", {adapter: component.adapter!})}
-                        </p>
-                      </Show>
-                      <Show when={component.managedWithApp}>
-                        <p class="setting-detail">{t("components.withApp")}</p>
-                      </Show>
-                      <Show when={component.id === "auv"}>
-                        <p class="setting-detail">{t("components.auvService")}</p>
-                      </Show>
-                      <p class="setting-detail">{serviceText()}</p>
-                    </details>
-                  </div>
-                  <div class="row-trail">
-                    <Button
-                      disabled={!snapshot()?.canChange || isBusy() || component.state === "preparing"}
-                      onClick={() => void installComponent(component, action() === "repair")}
-                    >
-                      {t(`components.${action()}`)}
-                    </Button>
-                    <Show when={component.failure === "toolchain"}>
-                      <Button onClick={() => void ShellService.OpenSettings("runtimes")}>
-                        {t("automation.browser.openRuntimes")}
+          <div id="automation-computer-components">
+            <For each={computerComponents()}>
+              {(component) => {
+                const action = () =>
+                  component.state === "missing" ? "install" : component.state === "update" ? "update" : "repair";
+                const isBusy = () => Boolean(busyComponents()[component.id]);
+                const serviceText = () =>
+                  snapshot()?.computerAccess?.use?.engine === (component.id === "cua-driver" ? "cua-driver" : "auv")
+                    ? t("automation.computerAccess.using")
+                    : t("components.serviceNotStarted");
+                return (
+                  <div class="row component-row" data-component={component.id}>
+                    <div class="row-main">
+                      <strong>{component.name}</strong>
+                      <span class="setting-detail">{componentVersionText(component)}</span>
+                      <span class="setting-detail" role="status">
+                        {componentStateText(component)}
+                      </span>
+                      <details>
+                        <summary class="setting-detail">{t("components.details")}</summary>
+                        <p class="setting-detail component-location">{component.location}</p>
+                        <Show when={component.source}>
+                          <p class="setting-detail component-location">{component.source}</p>
+                        </Show>
+                        <Show when={component.loadedSource}>
+                          <p class="setting-detail component-location">{component.loadedSource}</p>
+                        </Show>
+                        <Show when={component.adapter}>
+                          <p class="setting-detail">
+                            {t("components.compatibleAdapter", {adapter: component.adapter!})}
+                          </p>
+                        </Show>
+                        <Show when={component.managedWithApp}>
+                          <p class="setting-detail">{t("components.withApp")}</p>
+                        </Show>
+                        <Show when={component.id === "auv"}>
+                          <p class="setting-detail">{t("components.auvService")}</p>
+                        </Show>
+                        <p class="setting-detail">{serviceText()}</p>
+                      </details>
+                    </div>
+                    <div class="row-trail">
+                      <Button
+                        disabled={!snapshot()?.canChange || isBusy() || component.state === "preparing"}
+                        onClick={() => void installComponent(component, action() === "repair")}
+                      >
+                        {t(`components.${action()}`)}
                       </Button>
-                    </Show>
+                      <Show when={component.failure === "toolchain"}>
+                        <Button onClick={() => void ShellService.OpenSettings("runtimes")}>
+                          {t("automation.browser.openRuntimes")}
+                        </Button>
+                      </Show>
+                    </div>
                   </div>
-                </div>
-              );
-            }}
-          </For>
-        </div>
+                );
+              }}
+            </For>
+          </div>
+        </Show>
       </SettingsGroup>
 
       <p id="automation-computer-components-status" class="note" role="status">

@@ -42,7 +42,7 @@ daemon 持有宿主权限、管理器状态、Worker 生命周期、托盘、桌
 | `internal/platform` | 操作系统适配器（`windows`：Job Object、命名管道、原子替换；`mac`：Unix 套接字、Mach 对端认证、LaunchAgent、经 `supervisor_darwin.go` / `runtime_darwin.go` 的直接进程组监管；`linux`：共享契约） |
 | `internal/dshadapter` | DSH 启动（`MinimumVersion` = `0.2.0-rc.2`）、Node 最低版本检查（`0.2.2-rc.1+` 要求 `>= 24.9.0`）、就绪检测、Profile/插件 CLI 语法与故障归因 |
 | `internal/dshmanager` | 运行时目录、Profile、插件操作、版本快照、`state.json` 与 `.dsh-work/` 持久化 |
-| `internal/acquisition` | 运行时与组件的下载、暂存、校验与原子发布 |
+| `internal/acquisition` | 支持 HTTP `Range`/`If-Range` `.part` 断点续传下载（`verified_download.go`）、SHA-256 校验、`StallTimeout` 镜像切换、暂存与原子发布 |
 | `internal/workspacecontext` | 按世代隔离的 DSH Workspace 上下文 |
 | `internal/workerchannel` | 按世代隔离的 Worker 管道通道、认证 Cookie Jar 与活动生命周期 |
 | `internal/workeripc` | 承载上游 HTTP 字节流的当前用户认证 OS 管道（按世代生成 HMAC） |
@@ -88,10 +88,12 @@ daemon 持有宿主权限、管理器状态、Worker 生命周期、托盘、桌
 
 五个内置 DSH 插件按应用版本+摘要解包，每次启动通过 `--patch` 挂载于用户 Profile 之外：
 - `@dsh-work/shell` — 注入 `__DSH_TRANSPORT__`（`ownsHost: true`），桥接菜单命令、快捷键、外链策略、模态遮罩与 DSH 实时主题同步。
-- `@dsh-work/account` — 注入 `dshDesktop` 标记，在系统浏览器中打开 OAuth URL，并上报退出登录状态。
+- `@dsh-work/account` — 注入 `dshDesktop` 与 `globalThis.dshOnboarding = { setActive, hasApiKey }`（`internal/hostplugins/account/client.js`）以无缝衔接 DSH 的桌面登录与引导流程，在系统浏览器中打开 OAuth URL，并上报退出登录状态。
 - `@dsh-work/pet` — 通过 SSE 流式推送会话活动快照，上报待处理交互，打开目标对话（`dsh-open-session`），并提供 `/__dshwork/quit-inspection`。
 - `@dsh-work/overview` — 在 Worker 通道上提供 `GET /__dshwork/overview`，并注册 `sidebar.panellist` 中的 Overview 按钮。
 - `@dsh-work/automation` — 将 `exec.agent` 映射到顶层会话，并通过受认证的宿主网关转发工具调用。
+
+当电脑控制在 macOS 或 Windows 上以 `"official"` 模式运行且解析到的 DSH 运行时包含 `@deepseek-ai/dsh-cua-bundle` 时，`internal/hostplugins/overlay.go`（`OfficialCUAEntries`）会在同一启动覆层中追加官方 CUA Cordis 条目（`@deepseek-ai/dsh-computer-use`、`@deepseek-ai/dsh-cua-macos` / `@deepseek-ai/dsh-cua-windows`、`@deepseek-ai/dsh-cua`）。
 
 ## 存储布局
 
@@ -114,8 +116,9 @@ daemon 持有宿主权限、管理器状态、Worker 生命周期、托盘、桌
 - **受管 `dsh-work` Profile**：由 `internal/dshadapter` 维护（`@deepseek-ai/dsh-base`、`@deepseek-ai/dsh-web-app`），在 `cordis.patch.yml` 中强制执行隐私契约，同时保留自定义行与注释。不可重命名或删除。`Import from DSH` 执行增量、非破坏性合并，冲突时以 DSH Work 为准。
 - **插件启用控制**：在 Ready 状态下，切换插件或加载器条目会调用 DSH 的 `setBundleEnabled`/`setPluginEnabled`。启动失败（无 Worker 运行）时，宿主可在 `dsh.profile.bundles` 中持久化禁用或移除故障 Profile 的第三方 bundle（因 DSH 会话数据损坏导致的失败除外）。
 - **首次运行自动引导与能力矩阵**：只要 `RuntimeInstaller` 与 `NodeInstaller` 均可用，daemon 即配置 `BootstrapDSHVersion`（`desktopbridge.EmbeddedBrowserRuntime`），使全新安装在各平台自动获取缺失的 Node 与 DSH 运行时并准备受管 `dsh-work` Profile。运行时功能可用性以 `lifecycle.Capabilities`（`runtimeInstall`、`embeddedBrowser`、`externalBrowser`、`computerControl`、`notifications`、`pet`，每项包含 `available`、`reason` 与 `remediation`）通过 `HostService.GetCapabilities`、`daemon.Snapshot.Capabilities` 与 `"capabilities"` 实时事件发布。
-- **macOS Worker 监管**：当存在已签名的 CEF 宿主发布物时，`internal/platform/mac/runtime_darwin.go` 使用 `macowner.RestrictedDSHAdapter`；在 Lite 构建与未打包开发环境中回退至直接进程组监管（`internal/platform/mac/supervisor_darwin.go`）。
-- **内置 CEF 解析**：内置 CEF 按三级链路解析（`bundled` -> `managed` 位于 `<CacheRoot>/components/embedded-cef/current.json` -> `missing`），经 `distribution.InspectManaged` 与 `macowner.OpenManagedPublication` 执行严格的摘要与代码签名校验。
+- **macOS Worker 监管**：当存在已签名的 CEF 宿主发布物时，`internal/platform/mac/runtime_darwin.go` 使用 `macowner.RestrictedDSHAdapter`；在 Base 构建与未打包开发环境中回退至直接进程组监管（`internal/platform/mac/supervisor_darwin.go`）。
+- **内置 CEF 解析与按需安装**：内置 CEF 按三级链路解析（`bundled` -> `managed` 位于 `<CacheRoot>/components/embedded-cef/current.json` -> `missing`），经 `distribution.InspectManaged` 与 `macowner.OpenManagedPublication` 执行严格的摘要与代码签名校验。按需安装由 `internal/embeddedbrowser/distribution/installer.go`（`ManagedInstaller`、`ResolveComponentRelease`、`DSH_WORK_CEF_COMPONENT_MANIFEST`）执行，通过 `EmbeddedBrowserService.GetComponentInstallState` 与 `EmbeddedBrowserService.InstallComponent` 暴露，推送 `"embedded-browser-install"` 进度事件，并在完成后触发 `"capabilities"` 实时刷新。
+- **断点续传下载与镜像容灾**：`internal/acquisition/verified_download.go`（`VerifiedHTTPDownloader` / `VerifiedArchive`）将下载写入 `<destination>.part` 与 `.part.json` 伴随文件，通过 HTTP `Range` / `If-Range` 续传（`206`/`200`/`416`），在原子重命名前完成全文件 SHA-256 校验，并在触发 `StallTimeout` 时切换至镜像候选源。`internal/platform/automationpackages/installer.go` 支持从 `registry.npmjs.org` 回退至 `registry.npmmirror.com`，并在发布前恢复标准 `package-lock.json`。
 
 ## 安装包、打包与通知
 

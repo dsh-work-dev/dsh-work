@@ -19,8 +19,8 @@ type AutomationComputer struct {
 }
 
 func (m *Manager) SetComputerEngine(ctx context.Context, engine string) (Values, error) {
-	if engine != "cua-driver" && engine != "auv" {
-		return Values{}, failure("SETTINGS_STATE_INVALID", "Unknown computer engine", "choose Cua Driver or AUV")
+	if engine != "cua-driver" && engine != "auv" && engine != "official" {
+		return Values{}, failure("SETTINGS_STATE_INVALID", "Unknown computer engine", "choose official, Cua Driver, or AUV")
 	}
 	if err := contextError(ctx); err != nil {
 		return Values{}, err

@@ -145,7 +145,7 @@ func New(manager *settings.Manager, prepare Preparer) *Service {
 		}
 	}
 	s.state.ComputerEngine = values.Automation.Computer.Engine
-	if s.state.ComputerEngine != "auv" {
+	if s.state.ComputerEngine != "auv" && s.state.ComputerEngine != "official" {
 		s.state.ComputerEngine = "cua-driver"
 	}
 	s.state.DefaultBrowserEnabled = values.Automation.Browser.Default.Enabled
@@ -174,11 +174,20 @@ func (s *Service) snapshotLocked() Snapshot {
 	}
 	if !v.Computer.Enabled {
 		v.Computer.Availability = "disabled"
+	} else if s.state.ComputerEngine == "official" {
+		v.Computer.Dependency = "prepared"
+		v.Computer.Failure = ""
+		v.Computer.RepairFailure = ""
+		v.Computer.Step = ""
+		v.Computer.Availability = "unavailable"
+		if s.state.CanChange && s.state.GatewayConnected {
+			v.Computer.Availability = "available"
+		}
 	} else if v.Computer.Dependency != "preparing" {
 		v.Computer.Availability = "unavailable"
 	}
 	v.ComputerAccess = s.computerSnapshotLocked()
-	if s.computer != nil && s.computer.config.supports(v.ComputerEngine) && v.ComputerAccess.Failure == "" && s.state.CanChange && s.state.GatewayConnected && v.Computer.Enabled && v.Computer.Dependency == "prepared" {
+	if s.state.ComputerEngine != "official" && s.computer != nil && s.computer.config.supports(v.ComputerEngine) && v.ComputerAccess.Failure == "" && s.state.CanChange && s.state.GatewayConnected && v.Computer.Enabled && v.Computer.Dependency == "prepared" {
 		v.Computer.Availability = "available"
 		v.ComputerTools = ComputerToolSchemas(s.state.ComputerEngine)
 	}

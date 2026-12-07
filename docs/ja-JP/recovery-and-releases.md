@@ -80,18 +80,23 @@ actionlint .github/workflows/*.yml
 
 リリースは公開されたがフィード昇格に失敗した場合は、リリースマニフェストとインストーラーをダウンロードして `wails3 updater verify -manifest <manifest> -dir <dir>` を実行し、ライブ `update.json` に対して `.github/workflows/promote-feed.sh` を実行して、`promote` の場合にのみアップロードしてください。
 
-### パッケージングエディション（Lite と Full）
+### パッケージングエディション（Base と Full）
 
 両エディションは同一の Core Host バイナリおよび Managed Component Store（ダイジェストおよび署名検証付きの `<CacheRoot>/components/<component>/current.json`）を共有します。
 
-- **Lite（`lite`）**: 組み込み CEF を同梱せず Core Host のみを出荷します。初回起動のオートブートストラップが不足している Node および DSH ランタイムを取得し、任意コンポーネントはオンデマンドで Managed Component Store へインストールされ、**Full** と完全に同一のランタイム動作に到達します。
+- **Base（`base`）**: 組み込み CEF を同梱せず Core Host のみを出荷します（互換エイリアスとして `lite` を維持）。初回セットアップとオートブートストラップが不足している Node および DSH ランタイムを取得し、任意コンポーネントはオンデマンドで Managed Component Store へインストールされ、**Full** と完全に同一のランタイム動作に到達します。
 - **Full（`full`）**: 即時利用できるよう Core Host とともに組み込み CEF を事前同梱します。
 
 パッケージングエントリーポイント:
-- **macOS**: `scripts/package-macos.mjs --edition full|lite`（Full は `wails3 task package:darwin`、Lite は `wails3 task package:darwin:lite`）。ローカル macOS 開発（`wails3 task dev`）では、`scripts/wrap-macos-dev-app.mjs` が `bin/dsh-work` をアドホック署名付き `bin/DSH Work Dev.app` バンドル（`build/darwin/Info.dev.plist`）へラップし、リリースバンドルなしで `UNUserNotificationCenter`、TCC 権限、および Dock 識別子が動作するようにします。
-- **Windows**: `scripts/build-windows.ps1 -Edition full|lite` および `scripts/package-windows.ps1 -Edition full|lite`。
+- **macOS**: `scripts/package-macos.mjs --edition base|full`（Full は `wails3 task package:darwin`、Base は `wails3 task package:darwin:base`。`lite` と `package:darwin:lite` は互換エイリアスとして維持）。ローカル macOS 開発（`wails3 task dev`）では、`scripts/wrap-macos-dev-app.mjs` が `bin/dsh-work` をアドホック署名付き `bin/DSH Work Dev.app` バンドル（`build/darwin/Info.dev.plist`）へラップし、リリースバンドルなしで `UNUserNotificationCenter`、TCC 権限、および Dock 識別子が動作するようにします。
+- **Windows**: `scripts/build-windows.ps1 -Edition base|full` および `scripts/package-windows.ps1 -Edition base|full`（互換エイリアスとして `lite` を受理）。
+
+### 再開可能なダウンロードとミラーフェイルオーバー
+
+- **検証付き HTTP ダウンロード**（`internal/acquisition/verified_download.go`）: `VerifiedHTTPDownloader` および `VerifiedArchive` は `<destination>.part` と `<destination>.part.json` サイドカーへ書き込み、中断された転送を HTTP `Range` および `If-Range` で再開します（`206` で追記、`200` で全量再開始、`416` でファイル全体 SHA-256 検証またはクリーン再試行）。最終パスへのアトミックリネーム前にファイル全体の SHA-256 検証を実行します。転送が `StallTimeout`（既定 `20s`）を超えて停滞すると試行をキャンセルし、`acquisition.Acquire` が `.part` データを保持したままミラー候補へフェイルオーバーします。
+- **自動化パッケージレジストリのフォールバック**（`internal/platform/automationpackages/installer.go`）: 最初に `https://registry.npmjs.org/` を試し、失敗時は `https://registry.npmmirror.com/` へフォールバックします。ミラーインストール中は `package-lock.json` の URL を一時的に書き換え、アトミック公開前に正規の `package-lock.json` を復元します。
 
 ### 現在のリリース制限
-- 自動リリースフィードは Windows `amd64` インストーラーのみを公開します。macOS パッケージング（`task package:darwin` / `task package:darwin:lite`）は別途ビルドされ、アプリ内更新フィードはまだ備えていません。
+- 自動リリースフィードは Windows `amd64` インストーラーのみを公開します。macOS パッケージング（`task package:darwin` / `task package:darwin:base`）は別途ビルドされ、アプリ内更新フィードはまだ備えていません。
 - Nightly の保持期限クリーンアップは自動化されていません。
 - フィードはミラー構成なしで GitHub Releases から直接配信されます。
