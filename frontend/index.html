@@ -25,55 +25,6 @@
       <div class="startup-backdrop" aria-hidden="true"></div>
       <section id="startup-panel" class="startup-panel" hidden aria-labelledby="app-title">
         <header class="startup-panel-head"><h1 id="app-title" tabindex="-1">启动</h1><p id="startup-summary" class="note"></p></header>
-        <section id="startup-setup" class="startup-setup" hidden aria-labelledby="app-title">
-          <div class="group startup-setup-addons" role="group" data-i18n-aria-label="setup.addonsLabel" aria-label="Optional features">
-            <label id="setup-addon-browser-row" class="row startup-setup-option" hidden>
-              <input id="setup-addon-browser" type="checkbox" />
-              <span class="row-main">
-                <strong data-i18n="setup.addon.browser.title">Built-in browser</strong>
-                <span class="setting-detail" data-i18n="setup.addon.browser.detail">Open web pages directly inside the workspace with persistent sign-in, so AI can collaborate with you on web tasks (~180 MB download).</span>
-              </span>
-            </label>
-            <div id="setup-addon-computer-row" class="startup-setup-option-group">
-              <label class="row startup-setup-option">
-                <input id="setup-addon-computer" type="checkbox" />
-                <span class="row-main">
-                  <strong data-i18n="setup.addon.computer.title">Computer control</strong>
-                  <span class="setting-detail" data-i18n="setup.addon.computer.detail">Let AI view and operate desktop applications to assist with everyday tasks.</span>
-                </span>
-              </label>
-              <div id="setup-computer-modes" class="startup-setup-modes" role="radiogroup" data-i18n-aria-label="setup.addon.computer.modeGroup" aria-label="Computer control mode" hidden>
-                <label class="startup-setup-radio">
-                  <input id="setup-computer-mode-official" type="radio" name="setup-computer-mode" value="official" checked />
-                  <span class="row-main">
-                    <strong data-i18n="setup.addon.computer.official.title">Basic mode (Recommended · No extra download)</strong>
-                    <span class="setting-detail" data-i18n="setup.addon.computer.official.detail">Built-in fast setup for viewing and operating desktop apps right away.</span>
-                  </span>
-                </label>
-                <label class="startup-setup-radio">
-                  <input id="setup-computer-mode-auv" type="radio" name="setup-computer-mode" value="auv" />
-                  <span class="row-main">
-                    <strong data-i18n="setup.addon.computer.auv.title">Advanced mode (On-demand download)</strong>
-                    <span class="setting-detail" data-i18n="setup.addon.computer.auv.detail">Adds per-app permission levels, confirmation for high-risk actions like payment or deletion, and a live agent pointer.</span>
-                  </span>
-                </label>
-              </div>
-            </div>
-            <label id="setup-addon-pet-row" class="row startup-setup-option">
-              <input id="setup-addon-pet" type="checkbox" />
-              <span class="row-main">
-                <strong data-i18n="setup.addon.pet.title">Desktop pet</strong>
-                <span class="setting-detail" data-i18n="setup.addon.pet.detail">Keep a lightweight assistant companion on your desktop to show task status and open the workspace quickly.</span>
-              </span>
-            </label>
-          </div>
-          <div class="actions startup-setup-actions">
-            <button id="setup-auto-start" class="button button-primary" type="button" data-i18n="setup.autoStart">Auto setup &amp; start</button>
-            <button id="setup-customize" class="button button-quiet" type="button" data-i18n="setup.customize">Configure manually</button>
-            <button id="setup-use-existing" class="button button-quiet" type="button" data-i18n="setup.useExisting">Use existing DSH environment</button>
-          </div>
-        </section>
-        <div id="setup-back-row" class="actions" hidden><button id="setup-back" class="button button-quiet button-compact" type="button" data-i18n="setup.backToQuick">Back to quick setup</button></div>
         <div id="node-controls" class="startup-component-controls actions" hidden><select id="startup-node" aria-label="Node.js"></select><button id="download-node" class="button button-primary" type="button" data-i18n="startup.downloadNode">下载 Node.js</button></div>
         <div id="dsh-controls" class="startup-component-controls actions" hidden><select id="startup-dsh" aria-label="DSH"></select><button id="refresh-releases" class="button" type="button" data-i18n="startup.releases">获取版本</button><button id="download-dsh" class="button button-primary" type="button" data-i18n="startup.downloadDsh">下载所选版本</button></div>
         <section id="startup-resolution">

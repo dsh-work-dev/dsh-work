@@ -123,6 +123,38 @@ func (s *SettingsService) AcknowledgeBackgroundNotice(ctx context.Context) (sett
 	return s.manager.AcknowledgeBackgroundNotice(ctx)
 }
 
+func (s *SettingsService) GetQuickStartCompleted(ctx context.Context) (bool, error) {
+	if s == nil || s.manager == nil {
+		return false, settingsUnavailable()
+	}
+	if !isTrustedWindow(ctx, "workspace") {
+		return false, trustedSurfaceRequired("DSH Work settings are available only in DSH Work Settings.")
+	}
+	ctx, cancel := managerContext(ctx)
+	defer cancel()
+	values, err := s.manager.Snapshot(ctx)
+	if err != nil {
+		return false, err
+	}
+	return values.QuickStartCompleted, nil
+}
+
+func (s *SettingsService) SetQuickStartCompleted(ctx context.Context, completed bool) (bool, error) {
+	if s == nil || s.manager == nil {
+		return false, settingsUnavailable()
+	}
+	if !isTrustedWindow(ctx, "workspace") {
+		return false, trustedSurfaceRequired("DSH Work settings are available only in DSH Work Settings.")
+	}
+	ctx, cancel := managerContext(ctx)
+	defer cancel()
+	values, err := s.manager.SetQuickStartCompleted(ctx, completed)
+	if err != nil {
+		return false, err
+	}
+	return values.QuickStartCompleted, nil
+}
+
 func (s *SettingsService) SetLocale(ctx context.Context, locale string) (settings.Values, error) {
 	if s == nil || s.manager == nil {
 		return settings.Values{}, settingsUnavailable()

@@ -75,7 +75,7 @@
 
 - 現在のステップラベル、4 つの進捗セグメント（Node、DSH、プロファイル／プラグイン、起動）、およびアイコンアクション（Cancel、Settings、Logs、Quit）を表示する 56 px 下部ステータスバーの上に、ウィンドウ全面の差し替え可能なスプラッシュ（組み込みの Character Tide クジラアニメーション、またはユーザーインポート画像／動画）を表示します。
 - 準備完了時は終了アニメーションを最大 1.2 秒待機し、300 ms かけてフェードアウト（`prefers-reduced-motion` 環境では即時）してシーンを解放します。
-- 未構成の初回起動（`PROFILE_REQUIRED`）では、`frontend/src/startup.ts`（`frontend/src/first-run-setup.ts`）がワンクリックセットアップフローを表示し、プライマリの **Auto setup & start**、セカンダリの **Configure manually** と **Use existing DSH environment**、および任意アドオン選択（`CEF_INSTALL_MISSING` 時の組み込みブラウザーオンデマンドダウンロード、コンピューター操作における排他的なベーシックモード（`"official"`、内蔵）とアドバンスモード（`"auv"`、詳細制御）、Desktop Pet）を提供します。DSH が起動すると、`@dsh-work/account`（`globalThis.dshOnboarding = { setActive, hasApiKey }`）がログイン・モデル・ワークスペースのウィザードを重複させずに DSH のデスクトップログインおよびオンボーディングへ直接引き継ぎます。
+- 初回起動時、`frontend/src/startup.ts` はスプラッシュと進捗バーの下で Node.js と固定 DSH ランタイムを自動で準備します。`worker-url` が準備完了となり `SettingsService.GetQuickStartCompleted()` が `false` を返すと、`frontend/src/shell.ts` が独立した Solid 2.0 クイックスタートオーバーレイ（`frontend/src/features/quickstart/QuickStartOverlay.tsx`、`frontend/src/first-run-setup.ts` に裏打ち）をマウントし、**Apply & start**、**Skip for now**、および任意アドオン選択（`CEF_INSTALL_MISSING` 時の組み込みブラウザーオンデマンドダウンロード、コンピューター操作における排他的なベーシックモード（`"official"`、内蔵）とアドバンスモード（`"auv"`、詳細制御）、Desktop Pet）を提供します。`quickStartCompleted` を永続化してオーバーレイを閉じると、ログイン・モデル・ワークスペースのウィザードを重複させずに DSH のデスクトップログインおよびオンボーディング（`@dsh-work/account`、`globalThis.dshOnboarding = { setActive, hasApiKey }`）へ直接引き継ぎます。
 - 失敗または必須ダウンロード時はスプラッシュを減光し、Retry、Version Restore ダイアログ、失敗プロファイルのサードパーティプラグインの Disable/Remove（エラー出力に名前の出たプラグインを優先し、2 件以上有効な場合は Disable All を表示）、および Copy と Report Problem を備えた自動展開診断ログを含むリカバリーパネルを表示します。
 
 ## Settings 2.0

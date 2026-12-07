@@ -49,6 +49,24 @@ func (s *SettingsService) AcknowledgeBackgroundNotice(ctx context.Context) (sett
 	return value, err
 }
 
+func (s *SettingsService) GetQuickStartCompleted(ctx context.Context) (bool, error) {
+	if s.Local != nil {
+		return s.Local.GetQuickStartCompleted(ctx)
+	}
+	var value bool
+	err := call(ctx, s.Client, "SettingsService", "GetQuickStartCompleted", []any{}, &value)
+	return value, err
+}
+
+func (s *SettingsService) SetQuickStartCompleted(ctx context.Context, completed bool) (bool, error) {
+	if s.Local != nil {
+		return s.Local.SetQuickStartCompleted(ctx, completed)
+	}
+	var value bool
+	err := call(ctx, s.Client, "SettingsService", "SetQuickStartCompleted", []any{completed}, &value)
+	return value, err
+}
+
 func (s *SettingsService) SetLocale(ctx context.Context, locale string) (settings.Values, error) {
 	if s.Local != nil {
 		return s.Local.SetLocale(ctx, locale)

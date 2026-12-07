@@ -231,6 +231,7 @@ export interface Values {
     "updateChannel": UpdateChannel;
     "verboseLogging": boolean;
     "backgroundNoticeAcknowledged": boolean;
+    "quickStartCompleted"?: boolean;
 }
 
 /**

@@ -213,6 +213,7 @@ type Values struct {
 	UpdateChannel                UpdateChannel             `json:"updateChannel"`
 	VerboseLogging               bool                      `json:"verboseLogging"`
 	BackgroundNoticeAcknowledged bool                      `json:"backgroundNoticeAcknowledged"`
+	QuickStartCompleted          bool                      `json:"quickStartCompleted,omitempty"`
 }
 
 func DefaultValues() Values {
@@ -403,6 +404,20 @@ func (m *Manager) AcknowledgeBackgroundNotice(ctx context.Context) (Values, erro
 	return m.commit(next), nil
 }
 
+func (m *Manager) SetQuickStartCompleted(ctx context.Context, completed bool) (Values, error) {
+	if err := contextError(ctx); err != nil {
+		return Values{}, err
+	}
+	m.mu.Lock()
+	next := m.values
+	next.QuickStartCompleted = completed
+	if err := m.store.Save(ctx, m.path, next); err != nil {
+		m.mu.Unlock()
+		return Values{}, err
+	}
+	return m.commit(next), nil
+}
+
 func (m *Manager) SetNotificationPreference(ctx context.Context, key notifications.PreferenceKey, enabled bool) (Values, error) {
 	if err := contextError(ctx); err != nil {
 		return Values{}, err
@@ -480,6 +495,7 @@ func (FileStore) Load(ctx context.Context, path string) (*Values, error) {
 		UpdateChannel                *UpdateChannel  `json:"updateChannel"`
 		VerboseLogging               *bool           `json:"verboseLogging"`
 		BackgroundNoticeAcknowledged bool            `json:"backgroundNoticeAcknowledged"`
+		QuickStartCompleted          bool            `json:"quickStartCompleted"`
 		Automation                   json.RawMessage `json:"automation"`
 		BrowserProfiles              json.RawMessage `json:"browserProfiles"`
 	}
@@ -509,6 +525,7 @@ func (FileStore) Load(ctx context.Context, path string) (*Values, error) {
 		}
 	}
 	values.BackgroundNoticeAcknowledged = raw.BackgroundNoticeAcknowledged
+	values.QuickStartCompleted = raw.QuickStartCompleted
 	values.WorkspaceWindow = raw.WorkspaceWindow
 	if validZoom(raw.WorkspaceZoom) {
 		values.WorkspaceZoom = raw.WorkspaceZoom

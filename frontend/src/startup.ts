@@ -1,9 +1,8 @@
 import {mountRestorePoints} from "./restore-points";
 import {Events} from "@wailsio/runtime";
-import {AutomationService, EmbeddedBrowserService, HostService, ManagerService, PetSettingsService} from "../bindings/github.com/local/dsh-work/internal/desktopclient";
+import {HostService, ManagerService} from "../bindings/github.com/local/dsh-work/internal/desktopclient";
 import {NodeSelectionKind, type Snapshot} from "../bindings/github.com/local/dsh-work/internal/dshmanager";
 import type {OperationStatus} from "../bindings/github.com/local/dsh-work/internal/acquisition/models";
-import type {InstallProgress} from "../bindings/github.com/local/dsh-work/internal/embeddedbrowser/distribution/models";
 import {runningLaunchSelection, startupProfileName, type FaultPlugin, type LifecycleStatus} from "./lifecycle";
 import {acquisitionPreparation, runtimePreparationText, formatRuntimeBytes} from "./acquisition-view";
 import {mountOperationLog} from "./operation-log";
@@ -12,7 +11,6 @@ import {latestProblem, reportOnGitHub} from "./diagnostics";
 import {currentStep, publicSteps, startupAttention, stepStates, type StepInput} from "./splash/steps";
 import {splashContainer} from "./splash/container";
 import {fetchCapabilities, subscribeCapabilities, type Capabilities} from "./core/capabilities";
-import {defaultSetupAddonSelections, isUnconfiguredFirstRun, resolveSetupAddonVisibility, shouldShowFirstRunSetup} from "./first-run-setup";
 
 export function mountHost() {
   const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -29,19 +27,6 @@ export function mountHost() {
   const diagnostics = element("startup-diagnostics");
   const restoreDialog = element<HTMLDialogElement>("startup-restore-dialog");
   const restoreButton = element<HTMLButtonElement>("open-startup-restore");
-  const startupSetup = element("startup-setup");
-  const setupBackRow = element("setup-back-row");
-  const setupBack = element<HTMLButtonElement>("setup-back");
-  const setupAutoStart = element<HTMLButtonElement>("setup-auto-start");
-  const setupCustomize = element<HTMLButtonElement>("setup-customize");
-  const setupUseExisting = element<HTMLButtonElement>("setup-use-existing");
-  const setupAddonBrowserRow = element("setup-addon-browser-row");
-  const setupAddonBrowser = element<HTMLInputElement>("setup-addon-browser");
-  const setupAddonComputer = element<HTMLInputElement>("setup-addon-computer");
-  const setupComputerModes = element("setup-computer-modes");
-  const setupComputerModeOfficial = element<HTMLInputElement>("setup-computer-mode-official");
-  const setupComputerModeAuv = element<HTMLInputElement>("setup-computer-mode-auv");
-  const setupAddonPet = element<HTMLInputElement>("setup-addon-pet");
   let logsRequested = false;
   const copy = element<HTMLButtonElement>("copy-startup-output");
   const panels = {node: element("startup-node-progress"), dsh: element("startup-dsh-progress")};
@@ -55,8 +40,7 @@ export function mountHost() {
   let cancelRequested = false;
   let polling = false;
   let disposed = false;
-  let customizeMode = false;
-  const setupSelections = defaultSetupAddonSelections();
+  let bootstrapAttempted = false;
   let selectedNode = "";
   let selectedRuntime = "";
   let lastError = "";
@@ -171,17 +155,6 @@ export function mountHost() {
   const selectedVersion = () => snapshot?.runtimes?.find(r => r.id === selectedRuntime)?.version ?? snapshot?.dshReleases?.find(r => `dsh-${r.version}` === selectedRuntime)?.version;
   const active = () => status.state === "Starting" || status.state === "Stopping" || status.state === "Ready";
 
-  function renderSetupAddons() {
-    const vis = resolveSetupAddonVisibility(capabilities, setupSelections);
-    setupAddonBrowserRow.hidden = !vis.showEmbeddedBrowser;
-    setupAddonBrowser.checked = setupSelections.embeddedBrowser;
-    setupAddonComputer.checked = setupSelections.computerControl;
-    setupComputerModes.hidden = !vis.showComputerModes;
-    setupComputerModeOfficial.checked = setupSelections.computerMode === "official";
-    setupComputerModeAuv.checked = setupSelections.computerMode === "auv";
-    setupAddonPet.checked = setupSelections.desktopPet;
-  }
-
   const versionPoints = mountRestorePoints(element("startup-restore-points"), next => {snapshot=next;renderEnvironment();}, true);
   function render() {
     const launch = runningLaunchSelection(status);
@@ -192,19 +165,7 @@ export function mountHost() {
     const missing = snapshot && (!installedNode() || !installedRuntime());
     const failed = status.state === "Failed" && !busy;
     const stopped = status.state === "Stopped" && !busy;
-    const firstRunUnconfigured = isUnconfiguredFirstRun(snapshot, status);
-    const showFirstRunSetup = shouldShowFirstRunSetup({
-      snapshot,
-      status,
-      customizeMode,
-      active: active(),
-      busy,
-      connectionFailed,
-    });
-    startupSetup.hidden = !showFirstRunSetup;
-    setupBackRow.hidden = !(firstRunUnconfigured && customizeMode && !active() && !busy && !connectionFailed);
-    renderSetupAddons();
-    element("app-title").textContent = t(showFirstRunSetup ? "setup.title" : status.state === "Stopping" ? "startup.stopping" : failed ? "startup.attention" : stopped ? "startup.stopped" : "startup.startTitle");
+    element("app-title").textContent = t(status.state === "Stopping" ? "startup.stopping" : failed ? "startup.attention" : stopped ? "startup.stopped" : "startup.startTitle");
     const code = status.error?.code ?? "";
     const stepInput: StepInput = {
       ready: status.state === "Ready", starting: status.state === "Starting",
@@ -226,7 +187,7 @@ export function mountHost() {
       if (index === 2 && values[index] && !done) element(labels[index]).textContent = `${values[index]} · ${element(labels[index]).textContent}`;
     });
     retry.textContent = t(missing ? "startup.installAndStart" : failed ? "common.retry" : "startup.continue");
-    const needsAttention = (failed && !showFirstRunSetup) || !!lastError || connectionFailed;
+    const needsAttention = failed || !!lastError || connectionFailed;
     resolution.classList.toggle("has-error", needsAttention);
     diagnostics.hidden = !needsAttention && !logsRequested;
     const logToggle = element("show-startup-log");
@@ -234,30 +195,27 @@ export function mountHost() {
     logToggle.setAttribute("aria-expanded", String(!diagnostics.hidden));
     if (connectionFailed) output.textContent = lastError || t("startup.readError");
     const canInstallRuntime = capabilities?.runtimeInstall.available !== false;
-    element("node-controls").hidden = showFirstRunSetup || !(snapshot && !installedNode() && !active() && !busy);
-    element("dsh-controls").hidden = showFirstRunSetup || !(snapshot && installedNode() && (!installedRuntime()) && !active() && !busy);
-    setupAutoStart.disabled = busy || active() || !snapshot || !canInstallRuntime;
-    setupCustomize.disabled = busy || active() || !snapshot;
-    setupUseExisting.disabled = busy || active();
+    element("node-controls").hidden = !(snapshot && !installedNode() && !active() && !busy);
+    element("dsh-controls").hidden = !(snapshot && installedNode() && (!installedRuntime()) && !active() && !busy);
     const statusMessage = element("status-message");
     if (!canInstallRuntime && !!missing && !active() && !busy && !lastError) {
       statusMessage.textContent = capabilities?.runtimeInstall.remediation || t("startup.runtimeInstallUnavailable");
       statusMessage.hidden = false;
     } else {
       statusMessage.textContent = t(code.includes("PROFILE") && status.error?.detail?.includes("ERR_MODULE_NOT_FOUND") ? "startup.moduleFailure" : code.includes("PROFILE") ? "startup.profileFailure" : code === "DSH_READINESS_TIMEOUT" ? "startup.timeoutFailure" : "startup.failureMessage");
-      statusMessage.hidden = showFirstRunSetup || !failed || !!missing || !!lastError;
+      statusMessage.hidden = !failed || !!missing || !!lastError;
     }
-    renderPluginFault(failed && !missing && !showFirstRunSetup ? status.pluginFault?.plugins ?? [] : []);
+    renderPluginFault(failed && !missing ? status.pluginFault?.plugins ?? [] : []);
     node.disabled = dsh.disabled = releases.disabled = busy || active() || !snapshot;
     downloadNode.disabled = busy || active() || !snapshot || !canInstallRuntime;
     downloadDsh.disabled = busy || active() || !downloadableVersion() || !!installedRuntime() || !canInstallRuntime;
     const restoring = snapshot?.restorePoints?.operation?.status === "running";
-    restoreButton.hidden = showFirstRunSetup || (!failed && !stopped && !restoring);
+    restoreButton.hidden = !failed && !stopped && !restoring;
     restoreButton.disabled = !snapshot || busy || (active() && !restoring);
     restoreButton.textContent = t(restoring ? "startup.restoreProgress" : "startup.restore");
     versionPoints.render(snapshot, busy || active());
     retry.disabled = busy || active() || !snapshot || !selectedVersion();
-    retry.hidden = showFirstRunSetup || busy || active() || !!missing;
+    retry.hidden = busy || active() || !!missing;
     errorPanel.hidden = !lastError;
     cancel.hidden = !acquiring && !status.canCancel;
     cancel.disabled = cancelRequested || status.state === "Stopping";
@@ -273,14 +231,14 @@ export function mountHost() {
       retry.hidden = false; retry.disabled = busy; retry.textContent = t("common.retry");
       cancel.hidden = true; restoreButton.hidden = true;
     }
-    const attention = showFirstRunSetup || startupAttention({failed, stopped, error: !!lastError, connectionFailed, missing: !!missing, active: active(), busy});
+    const attention = startupAttention({failed, stopped, error: !!lastError, connectionFailed, missing: !!missing, active: active(), busy});
     setPanel(attention);
     const stepText = (index: number) => `${element(`check-${ids[index]}`).querySelector("strong")!.textContent} · ${element(labels[index]).textContent}`;
     if (!acquiring) {
       progressMessage.textContent = status.state === "Ready" ? t("startup.ready") : connectionFailed ? t("startup.readError") : stopped && !missing ? t("startup.stopped") : current >= 0 ? stepText(current) : t("startup.attention");
     }
     if (current >= 0 && !attention) splash.progress(publicSteps[current], null);
-    element("startup-summary").textContent = showFirstRunSetup ? t("setup.subtitle") : current >= 0 && !connectionFailed ? stepText(current) : "";
+    element("startup-summary").textContent = current >= 0 && !connectionFailed ? stepText(current) : "";
     drawer.hidden = attention || diagnostics.hidden;
   }
 
@@ -393,75 +351,16 @@ export function mountHost() {
   function prepareInitialEnvironment() {
     if (disposed || busy || active() || !snapshot) return;
     if (capabilities?.runtimeInstall.available === false) return;
-    if (shouldShowFirstRunSetup({snapshot, status, customizeMode, active: active(), busy, connectionFailed})) return;
+    const version = snapshot.bootstrapDshVersion;
+    if (version && !snapshot.configured && !snapshot.current && !snapshot.knownGood && status.error?.code === "PROFILE_REQUIRED") {
+      if (!bootstrapAttempted) {
+        bootstrapAttempted = true;
+        void action(() => prepareAndStart(version), installedNode() ? "dsh" : "node");
+      }
+      return;
+    }
     refreshStartupReleases();
   }
-  function formatEmbeddedBrowserProgress(state: InstallProgress): string {
-    switch (state.phase) {
-      case "downloading": {
-        const pct = state.percent > 0
-          ? Math.min(100, Math.round(state.percent))
-          : state.total > 0
-            ? Math.min(100, Math.round((state.downloaded / state.total) * 100))
-            : undefined;
-        let text = t("browser.install.phase.downloading");
-        if (pct !== undefined) text += ` ${pct}%`;
-        if (state.total > 0) text += ` (${formatRuntimeBytes(Math.max(0, state.downloaded))} / ${formatRuntimeBytes(state.total)})`;
-        return text;
-      }
-      case "extracting": return t("browser.install.phase.extracting");
-      case "verifying": return t("browser.install.phase.verifying");
-      case "ready": return t("browser.install.phase.ready");
-      default: return "";
-    }
-  }
-  async function runOneClickSetup() {
-    if (cancelRequested || !snapshot) return;
-    if (setupSelections.computerControl) {
-      try {
-        await AutomationService.SetComputerEngine(setupSelections.computerMode);
-        await AutomationService.SetAutomationEnabled("computer", true);
-        if (setupSelections.computerMode === "auv" && !cancelRequested) {
-          await AutomationService.InstallAutomationComponent("auv", false);
-        }
-      } catch (error) {
-        console.warn("Optional computer control setup skipped:", error);
-      }
-    }
-    if (setupSelections.desktopPet && !cancelRequested) {
-      try {
-        await PetSettingsService.SetPetVisibility(true);
-      } catch (error) {
-        console.warn("Optional desktop pet setup skipped:", error);
-      }
-    }
-    if (cancelRequested) return;
-    await prepareAndStart(snapshot.bootstrapDshVersion || undefined);
-    if (setupSelections.embeddedBrowser && resolveSetupAddonVisibility(capabilities, setupSelections).showEmbeddedBrowser && !cancelRequested) {
-      progressMessage.textContent = t("browser.install.phase.downloading");
-      const offInstall = Events.On("embedded-browser-install", event => {
-        if (cancelRequested || !event?.data || typeof event.data !== "object") return;
-        const text = formatEmbeddedBrowserProgress(event.data as InstallProgress);
-        if (text) progressMessage.textContent = text;
-      });
-      try {
-        await EmbeddedBrowserService.InstallComponent();
-      } catch (error) {
-        console.warn("Optional embedded browser install skipped:", error);
-      } finally {
-        offInstall();
-      }
-    }
-  }
-  setupAddonBrowser.addEventListener("change", () => { setupSelections.embeddedBrowser = setupAddonBrowser.checked; renderSetupAddons(); });
-  setupAddonComputer.addEventListener("change", () => { setupSelections.computerControl = setupAddonComputer.checked; renderSetupAddons(); });
-  setupComputerModeOfficial.addEventListener("change", () => { if (setupComputerModeOfficial.checked) { setupSelections.computerMode = "official"; renderSetupAddons(); } });
-  setupComputerModeAuv.addEventListener("change", () => { if (setupComputerModeAuv.checked) { setupSelections.computerMode = "auv"; renderSetupAddons(); } });
-  setupAddonPet.addEventListener("change", () => { setupSelections.desktopPet = setupAddonPet.checked; renderSetupAddons(); });
-  setupAutoStart.addEventListener("click", () => void action(runOneClickSetup, installedNode() ? "dsh" : "node"));
-  setupCustomize.addEventListener("click", () => { customizeMode = true; render(); refreshStartupReleases(); });
-  setupBack.addEventListener("click", () => { customizeMode = false; render(); });
-  setupUseExisting.addEventListener("click", () => void HostService.OpenRuntimeSettings().catch(showError));
   releases.addEventListener("click", () => void action(refreshReleases));
   downloadNode.addEventListener("click", () => void action(async () => {
     snapshot = await ManagerService.InstallLatestNode();

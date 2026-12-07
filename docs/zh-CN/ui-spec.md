@@ -75,7 +75,7 @@
 
 - 全窗口可替换启动画面（内置 Character Tide 鲸鱼动画或用户导入的图片/视频），下方为 56 px 状态栏，展示当前步骤标签、4 段进度条（Node、DSH、Profile/插件、启动）以及图标操作（Cancel、Settings、Logs、Quit）。
 - 就绪后等待最多 1.2 s 完成收尾动画，随后在 300 ms 内淡出（在 `prefers-reduced-motion` 下瞬时切换）并释放场景。
-- 在未配置的首次运行（`PROFILE_REQUIRED`）下，`frontend/src/startup.ts`（`frontend/src/first-run-setup.ts`）呈现一键配置流程，提供主操作 **Auto setup & start**、次操作 **Configure manually** 与 **Use existing DSH environment**，以及可选附加项（`CEF_INSTALL_MISSING` 时的内置浏览器按需下载、电脑控制中互斥的基础模式（`"official"`，原生内置）与高级模式（`"auv"`，精细管控）、桌面宠物）。DSH 启动后，`@dsh-work/account`（`globalThis.dshOnboarding = { setActive, hasApiKey }`）直接衔接至 DSH 的桌面登录与引导流程，不重复登录、模型或工作区向导。
+- 首次运行时，`frontend/src/startup.ts` 在启动画面与进度条下自动准备 Node.js 与固定的 DSH 运行时。当 `worker-url` 就绪且 `SettingsService.GetQuickStartCompleted()` 返回 `false` 时，`frontend/src/shell.ts` 挂载独立的 Solid 2.0 快速配置浮层（`frontend/src/features/quickstart/QuickStartOverlay.tsx`，由 `frontend/src/first-run-setup.ts` 驱动），提供 **Apply & start**、**Skip for now** 与可选附加项（`CEF_INSTALL_MISSING` 时的内置浏览器按需下载、电脑控制中互斥的基础模式（`"official"`，原生内置）与高级模式（`"auv"`，精细管控）、桌面宠物）。持久化 `quickStartCompleted` 后关闭浮层并直接衔接至 DSH 的桌面登录与引导流程（`@dsh-work/account`，`globalThis.dshOnboarding = { setActive, hasApiKey }`），不重复登录、模型或工作区向导。
 - 启动失败或需要下载时，调暗启动画面并唤起恢复面板，提供重试、版本恢复对话框、故障 Profile 第三方插件禁用/移除（优先列出错误输出提及的插件；启用数 ≥ 2 时提供一键禁用全部）以及自动展开的诊断日志（含复制与报告问题）。
 
 ## Settings 2.0

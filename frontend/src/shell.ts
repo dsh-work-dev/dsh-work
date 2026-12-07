@@ -1,4 +1,6 @@
 import {mountOverview} from "./overview-controller";
+import {mountQuickStart} from "./features/quickstart/QuickStartOverlay";
+import {shouldShowQuickStart} from "./first-run-setup";
 import "./ui/overview-shell.css";
 import {Browser, Events, Window} from "@wailsio/runtime";
 import {bridgeOrigin} from "../../internal/desktopbridge/origin-policy";
@@ -92,9 +94,40 @@ export function mountShell() {
     platform: isMac ? "darwin" : "windows",
   };
   let sendCommand: (id: string) => void = () => {};
+  let quickStartChecked = false;
+  let quickStartDismissed = false;
+  let quickStartDispose: (() => void) | undefined;
+  let quickStartContainer: HTMLDivElement | undefined;
+  const closeQuickStart = () => {
+    quickStartDismissed = true;
+    quickStartDispose?.();
+    quickStartDispose = undefined;
+    quickStartContainer?.remove();
+    quickStartContainer = undefined;
+    void embeddedBrowser.setOcclusion("quickstart", false).catch(report("resume browser"));
+  };
+  const maybeShowQuickStart = () => {
+    if (quickStartChecked || quickStartDismissed) return;
+    quickStartChecked = true;
+    void SettingsService.GetQuickStartCompleted()
+      .then((completed) => {
+        if (!shouldShowQuickStart({framed: menuState.framed, quickStartCompleted: completed, dismissed: quickStartDismissed})) return;
+        const container = document.createElement("div");
+        container.className = "quickstart-host";
+        document.body.append(container);
+        quickStartContainer = container;
+        void embeddedBrowser.setOcclusion("quickstart", true).catch(report("pause browser"));
+        quickStartDispose = mountQuickStart(container, () => {
+          closeQuickStart();
+          if (!frame.hidden) frame.contentWindow?.focus();
+        });
+      })
+      .catch(report("check quick start state"));
+  };
   const setMenu = (patch: Partial<MenuState>) => {
     menuState = {...menuState, ...patch};
     menuBar.render(menuState);
+    if (patch.framed) maybeShowQuickStart();
   };
   const refreshPet = async () => {
     try {
