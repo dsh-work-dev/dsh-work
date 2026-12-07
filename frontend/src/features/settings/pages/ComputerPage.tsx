@@ -156,8 +156,9 @@ export function ComputerPage(props: ComputerPageProps) {
     },
   );
 
-  const computerComponents = () => (snapshot()?.components ?? []).filter((c) => c.capability !== "browser");
-  const isOfficialEngine = () => snapshot()?.computerEngine === "official";
+  const computerComponents = () =>
+    (snapshot()?.components ?? []).filter((c) => c.capability !== "browser" && c.id !== "cua-driver");
+  const isOfficialEngine = () => snapshot()?.computerEngine !== "auv";
 
   const engineDisabled = () => {
     const current = snapshot();
@@ -316,25 +317,18 @@ export function ComputerPage(props: ComputerPageProps) {
               {engineStatusText()}
             </span>
             <span id="automation-computer-engine-capabilities" class="setting-detail">
-              {t(
-                isOfficialEngine()
-                  ? "components.officialCapabilities"
-                  : snapshot()?.computerEngine === "auv"
-                    ? "components.auvCapabilities"
-                    : "components.cuaCapabilities",
-              )}
+              {t(isOfficialEngine() ? "components.officialCapabilities" : "components.auvCapabilities")}
             </span>
           </div>
           <div class="row-trail">
             <select
               id="automation-computer-engine"
-              value={snapshot()?.computerEngine || "cua-driver"}
+              value={isOfficialEngine() ? "official" : "auv"}
               disabled={engineDisabled()}
               onChange={(e) => void onEngineChange(e.currentTarget.value)}
             >
               <option value="official">{t("components.engine.official")}</option>
               <option value="auv">{t("components.engine.auv")}</option>
-              <option value="cua-driver">{t("components.engine.cuaDriver")}</option>
             </select>
           </div>
         </div>
@@ -362,7 +356,7 @@ export function ComputerPage(props: ComputerPageProps) {
                   component.state === "missing" ? "install" : component.state === "update" ? "update" : "repair";
                 const isBusy = () => Boolean(busyComponents()[component.id]);
                 const serviceText = () =>
-                  snapshot()?.computerAccess?.use?.engine === (component.id === "cua-driver" ? "cua-driver" : "auv")
+                  snapshot()?.computerAccess?.use?.engine === "auv"
                     ? t("automation.computerAccess.using")
                     : t("components.serviceNotStarted");
                 return (

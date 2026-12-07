@@ -63,14 +63,14 @@ DSH Work 是 DeepSeek Harness（DSH）的桌面宿主。它将带版本号的外
 
 ## 核心能力
 
-- **启动与启动画面**：在四段式启动进度条（Node、DSH、Profile/插件、启动）上方展示可替换的启动画面（默认 Character Tide Canvas 动画，或导入的图片/视频）。在未配置的首次运行时，提供一键配置流程，包含主操作 **Auto setup & start**、次操作 **Configure manually** 与 **Use existing DSH environment**，以及可选附加项（内置浏览器按需下载、电脑控制中互斥的标准官方内置 `"official"` 与精细控制 `"auv"` 模式、桌面宠物）；DSH 就绪后直接衔接至 DSH 的桌面登录与引导流程，不重复登录、模型或工作区向导。启动失败时打开恢复面板，提供重试、快照恢复、第三方插件禁用/移除（优先列出错误输出中提及的插件）及有界诊断日志。
+- **启动与启动画面**：在四段式启动进度条（Node、DSH、Profile/插件、启动）上方展示可替换的启动画面（默认 Character Tide Canvas 动画，或导入的图片/视频）。在未配置的首次运行时，提供一键配置流程，包含主操作 **Auto setup & start**、次操作 **Configure manually** 与 **Use existing DSH environment**，以及可选附加项（内置浏览器按需下载、电脑控制中互斥的基础模式（`"official"`，原生内置）与高级模式（`"auv"`，精细管控）、桌面宠物）；DSH 就绪后直接衔接至 DSH 的桌面登录与引导流程，不重复登录、模型或工作区向导。启动失败时打开恢复面板，提供重试、快照恢复、第三方插件禁用/移除（优先列出错误输出中提及的插件）及有界诊断日志。
 - **运行时、Profile 与插件管理**：安装、切换与移除 DSH 和 Node 运行时；克隆、导出、导入、重命名、备份 Profile，以及从现有 DSH 目录迁移（`Import from DSH`）；安装、升级（单独升级或原子化 Upgrade All）、启用/禁用与移除第三方及官方加载器条目。
 - **版本恢复**：在健康启动时自动记录最近一次成功快照，并支持手动快照。恢复时通过包管理器重新安装精确版本的 DSH 与插件，就绪校验通过后再提交。
 - **Overview**：由宿主渲染的仪表盘（对话轨道、产出、近期结果、时间线、费用/余额、Token 用量、模型/缓存、DSH Work、DSH、本机、健康状态），支持拖拽排序；在 DSH 停止或故障时仍可使用。
 - **账号登录与深链**：通过 daemon 持有的环回回调监听在系统浏览器中打开 DeepSeek OAuth，并处理 `dsh://open` 与 `dsh-work://open` 以聚焦工作台。
 - **窗口生命周期与托盘**：关闭工作台会隐藏窗口并保留 WebView，后台任务继续在 daemon 中运行；首次关闭时给出一次说明。显式 Quit 在停止 Worker 进程树前会检查活跃任务与已激活的定时任务。
 - **通知**：为任务完成、需要交互（提问、含 Allow Once / Reject 的审批、计划审查）、错误及可选生命周期事件投递系统原生通知。当用户正在查看该对话时自动抑制。
-- **自动化**：通过未打包扩展控制外部 Chrome/Edge、内置 CEF 浏览器（Full 版预打包，Base 版可通过原位引导卡片或 Settings -> Browser 按需安装）以及受限电脑控制（macOS/Windows 上互斥的标准官方内置 `"official"` 经 `@deepseek-ai/dsh-cua-bundle` 与精细控制 `"auv"` 模式，外加 Windows Cua Driver），全部由独立宿主权限窗口把关。
+- **自动化**：通过未打包扩展控制外部 Chrome/Edge、内置 CEF 浏览器（Full 版预打包，Base 版可通过原位引导卡片或 Settings -> Browser 按需安装）以及受限电脑控制（macOS/Windows 上互斥的基础模式 `"official"` 经 `@deepseek-ai/dsh-cua-bundle` 与高级模式 `"auv"`），全部由独立宿主权限窗口把关。
 - **桌面宠物**：透明无边框悬浮窗，支持 50%–300% 缩放、置顶切换、对话活动气泡与直达对话跳转。
 - **诊断与更新**：本地有界 JSONL 日志、7 天问题汇总及一键定位、脱敏 Markdown 问题报告、诊断 ZIP 导出，以及跨 `stable`、`beta`、`nightly` 通道的应用内更新检查与安装。
 
