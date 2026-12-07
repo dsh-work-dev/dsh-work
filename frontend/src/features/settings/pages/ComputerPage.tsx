@@ -157,8 +157,8 @@ export function ComputerPage(props: ComputerPageProps) {
   );
 
   const computerComponents = () =>
-    (snapshot()?.components ?? []).filter((c) => c.capability !== "browser" && c.id !== "cua-driver");
-  const isOfficialEngine = () => snapshot()?.computerEngine !== "auv";
+    (snapshot()?.components ?? []).filter((c) => c.id === "auv");
+  const isOfficialEngine = () => snapshot()?.computerEngine === "official";
 
   const engineDisabled = () => {
     const current = snapshot();
@@ -323,7 +323,7 @@ export function ComputerPage(props: ComputerPageProps) {
           <div class="row-trail">
             <select
               id="automation-computer-engine"
-              value={isOfficialEngine() ? "official" : "auv"}
+              value={snapshot()?.computerEngine || "official"}
               disabled={engineDisabled()}
               onChange={(e) => void onEngineChange(e.currentTarget.value)}
             >

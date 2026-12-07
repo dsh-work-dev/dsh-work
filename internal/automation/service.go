@@ -145,8 +145,8 @@ func New(manager *settings.Manager, prepare Preparer) *Service {
 		}
 	}
 	s.state.ComputerEngine = values.Automation.Computer.Engine
-	if s.state.ComputerEngine != "auv" && s.state.ComputerEngine != "official" {
-		s.state.ComputerEngine = "cua-driver"
+	if s.state.ComputerEngine != "auv" {
+		s.state.ComputerEngine = "official"
 	}
 	s.state.DefaultBrowserEnabled = values.Automation.Browser.Default.Enabled
 	s.profiles = newProfileState(values.BrowserProfiles)

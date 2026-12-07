@@ -186,10 +186,10 @@ func TestExplicitPreparationSurvivesIntentChangesAndRetriesIndependently(t *test
 	entered := make(chan struct{}, 4)
 	release := make(chan struct{})
 	s := New(m, prepareFunc(func(ctx context.Context, c Capability, p func(Progress)) error {
-		if c == Computer && computerAttempts.Add(1) == 1 {
+		if c == AUV && computerAttempts.Add(1) == 1 {
 			return errors.New("fixture failure")
 		}
-		if c == Computer {
+		if c == AUV {
 			return nil
 		}
 		attempts.Add(1)
@@ -205,6 +205,9 @@ func TestExplicitPreparationSurvivesIntentChangesAndRetriesIndependently(t *test
 	defer s.Close()
 	s.Worker("one", true, true)
 	s.Gateway("one", true)
+	if _, e := s.SelectComputerEngine(ctx, "auv"); e != nil {
+		t.Fatal(e)
+	}
 	if attempts.Load() != 0 {
 		t.Fatal("startup prepared a disabled capability")
 	}
@@ -220,7 +223,10 @@ func TestExplicitPreparationSurvivesIntentChangesAndRetriesIndependently(t *test
 	if attempts.Load() != 1 {
 		t.Fatal("duplicate enable was not merged")
 	}
-	if _, e := enableAndInstallForTest(s, ctx, Computer, true); e != nil {
+	if _, e := s.SetEnabled(ctx, Computer, true); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := s.Retry(AUV); e != nil {
 		t.Fatal(e)
 	}
 	v := awaitState(t, s, func(v Snapshot) bool { return v.Computer.Dependency == "failed" })
@@ -241,7 +247,7 @@ func TestExplicitPreparationSurvivesIntentChangesAndRetriesIndependently(t *test
 	if v.Browser.Availability != "unavailable" {
 		t.Fatal("dependency preparation claimed execution readiness")
 	}
-	if _, e := s.Retry(Computer); e != nil {
+	if _, e := s.Retry(AUV); e != nil {
 		t.Fatal(e)
 	}
 	awaitState(t, s, func(v Snapshot) bool { return v.Computer.Dependency == "prepared" })
@@ -592,7 +598,7 @@ func TestUnselectedEngineReportsItsOwnPreparationProgress(t *testing.T) {
 	<-entered
 	v := s.Snapshot()
 	r := v.Components[0]
-	if v.ComputerEngine != "cua-driver" || v.Computer.Dependency == "preparing" || r.State != "preparing" || r.Step != "download" || r.ReceivedBytes != 42 || r.TotalBytes != 100 {
+	if v.ComputerEngine != "official" || v.Computer.Dependency == "preparing" || r.State != "preparing" || r.Step != "download" || r.ReceivedBytes != 42 || r.TotalBytes != 100 {
 		t.Fatal("engine progress was assigned to selection instead of installed component", v)
 	}
 }
