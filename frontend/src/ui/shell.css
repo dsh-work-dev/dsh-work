@@ -56,8 +56,10 @@ html[data-shell-framed][data-browser-underlay] .shell-frame { background: transp
   --bar-active-fg: var(--shell-frame-active-fg, var(--nav-active-fg));
 }
 html[data-shell-framed] .shell-bar::after {
-  content: ""; position: absolute; left: var(--shell-sidebar-width, 0px); right: 0; bottom: 0; height: 1px;
-  background: var(--border); pointer-events: none;
+  content: ""; position: absolute; left: var(--shell-sidebar-width, 0px); right: 0; bottom: 0;
+  height: var(--shell-bar-seam-height, 1px);
+  background: var(--shell-bar-seam-color, var(--line));
+  pointer-events: none;
 }
 /* The startup page has no sidebar, so there the frame is the page itself: the bar
    lets the page's background (canvas or a theme backdrop) run under it. */
