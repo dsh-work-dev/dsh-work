@@ -25,6 +25,9 @@ import type * as desktopapp$0 from "../../../../local/dsh-work/internal/desktopa
 import type * as desktopclient$0 from "../../../../local/dsh-work/internal/desktopclient/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as distribution$0 from "../../../../local/dsh-work/internal/embeddedbrowser/distribution/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as lifecycle$0 from "../../../../local/dsh-work/internal/lifecycle/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -42,6 +45,7 @@ declare module "@wailsio/runtime" {
             "capabilities": lifecycle$0.Capabilities;
             "dsh-answer-approval": desktopapp$0.AnswerApprovalCommand;
             "dsh-open-session": desktopapp$0.OpenSessionCommand;
+            "embedded-browser-install": distribution$0.InstallProgress;
             "lifecycle": lifecycle$0.Status;
             "locale": settings$0.Locale;
             "notification-failure": boolean;

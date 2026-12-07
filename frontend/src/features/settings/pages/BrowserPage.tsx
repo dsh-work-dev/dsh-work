@@ -1,11 +1,13 @@
 import {Events} from "@wailsio/runtime";
 import {createEffect, createSignal, For, Show} from "solid-js";
 import {Portal} from "@solidjs/web";
-import {AutomationService, ShellService} from "../../../../bindings/github.com/local/dsh-work/internal/desktopclient";
+import {AutomationService, EmbeddedBrowserService, ShellService} from "../../../../bindings/github.com/local/dsh-work/internal/desktopclient";
 import type {Component, Snapshot} from "../../../../bindings/github.com/local/dsh-work/internal/automation";
+import type {InstallProgress} from "../../../../bindings/github.com/local/dsh-work/internal/embeddedbrowser/distribution/models";
 import type {BrowserPolicy} from "../../../../bindings/github.com/local/dsh-work/internal/settings";
+import {formatRuntimeBytes} from "../../../acquisition-view";
 import {browserSetupStage} from "../../../browser-setup";
-import {useLocale} from "../../../core/reactive/solid";
+import {useCapabilities, useLocale} from "../../../core/reactive/solid";
 import {Button, Icon, SettingRow, SettingsGroup, SettingsSection, SwitchControl} from "../../../design-system/primitives/index";
 import {CapabilityNotice} from "../CapabilityNotice";
 import {componentIdentity} from "./managerShared";
@@ -23,8 +25,16 @@ function browserName(browser: string): string {
 
 export function BrowserPage(props: BrowserPageProps) {
   const {t} = useLocale();
+  const capabilities = useCapabilities();
 
   const [snapshot, setSnapshot] = createSignal<Snapshot | undefined>(undefined);
+  const [embeddedInstall, setEmbeddedInstall] = createSignal<InstallProgress>({
+    phase: "idle",
+    downloaded: 0,
+    total: 0,
+    percent: 0,
+  });
+  const [embeddedInstallBusy, setEmbeddedInstallBusy] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [checking, setChecking] = createSignal(false);
   const [busyComponents, setBusyComponents] = createSignal<Record<string, boolean>>({});
@@ -289,6 +299,20 @@ export function BrowserPage(props: BrowserPageProps) {
           accept(event.data as Snapshot);
         }
       });
+      const offEmbeddedInstall = Events.On("embedded-browser-install", (event) => {
+        if (event?.data && typeof event.data === "object" && typeof (event.data as InstallProgress).phase === "string") {
+          setEmbeddedInstall(event.data as InstallProgress);
+        }
+      });
+      void EmbeddedBrowserService.GetComponentInstallState()
+        .then((state) => {
+          if (state && typeof state.phase === "string") {
+            setEmbeddedInstall(state);
+          }
+        })
+        .catch(() => {
+          // Ignore when embedded browser install state is unavailable.
+        });
       const onFocusOrVis = () => {
         syncStatusSlot();
         syncConsentDialog();
@@ -297,6 +321,7 @@ export function BrowserPage(props: BrowserPageProps) {
       document.addEventListener("visibilitychange", onFocusOrVis);
       return () => {
         off();
+        offEmbeddedInstall();
         window.removeEventListener("focus", onFocusOrVis);
         document.removeEventListener("visibilitychange", onFocusOrVis);
         if (pendingTimer) clearTimeout(pendingTimer);
@@ -430,9 +455,100 @@ export function BrowserPage(props: BrowserPageProps) {
   const activeSessions = () => snapshot()?.browserAccess?.sessions ?? [];
   const activityItems = () => [...(snapshot()?.browserAccess?.activity ?? [])].reverse();
 
+  const embeddedCapability = () => capabilities()?.embeddedBrowser;
+  const embeddedInstallable = () =>
+    embeddedCapability()?.available === false && embeddedCapability()?.reason === "CEF_INSTALL_MISSING";
+  const isEmbeddedInstalling = () => {
+    const phase = embeddedInstall().phase;
+    return phase === "downloading" || phase === "verifying" || phase === "extracting";
+  };
+  const embeddedProgressValue = () => {
+    const state = embeddedInstall();
+    if (state.phase !== "downloading") return undefined;
+    if (state.percent > 0) return Math.min(100, Math.round(state.percent));
+    if (state.total > 0) return Math.min(100, Math.round((state.downloaded / state.total) * 100));
+    return undefined;
+  };
+  const embeddedStatusText = () => {
+    const state = embeddedInstall();
+    switch (state.phase) {
+      case "downloading": {
+        const pct = embeddedProgressValue();
+        let text = t("browser.install.phase.downloading");
+        if (pct !== undefined) text += ` ${pct}%`;
+        if (state.total > 0) {
+          text += ` (${formatRuntimeBytes(Math.max(0, state.downloaded))} / ${formatRuntimeBytes(state.total)})`;
+        }
+        return text;
+      }
+      case "extracting":
+        return t("browser.install.phase.extracting");
+      case "verifying":
+        return t("browser.install.phase.verifying");
+      case "ready":
+        return t("browser.install.phase.ready");
+      case "error":
+        return t("browser.install.error");
+      default:
+        return "";
+    }
+  };
+
+  async function installEmbeddedBrowser() {
+    if (embeddedInstallBusy() || isEmbeddedInstalling()) return;
+    setEmbeddedInstallBusy(true);
+    setEmbeddedInstall({phase: "downloading", downloaded: 0, total: 0, percent: 0});
+    try {
+      const result = await EmbeddedBrowserService.InstallComponent();
+      if (result && typeof result.phase === "string") {
+        setEmbeddedInstall(result);
+      }
+    } catch {
+      setEmbeddedInstall({phase: "error", downloaded: 0, total: 0, percent: 0});
+    } finally {
+      setEmbeddedInstallBusy(false);
+    }
+  }
+
   return (
     <>
-      <CapabilityNotice capability="embeddedBrowser" />
+      <Show when={embeddedInstallable()} fallback={<CapabilityNotice capability="embeddedBrowser" />}>
+        <SettingsGroup>
+          <div id="embedded-browser-install-row" class="row" data-embedded-browser-install="">
+            <div class="row-main">
+              <strong id="embedded-browser-install-title">{t("browser.install.title")}</strong>
+              <span id="embedded-browser-install-detail" class="setting-detail">
+                {t("browser.install.description")}
+              </span>
+              <Show when={embeddedStatusText()}>
+                <span id="embedded-browser-install-status" class="setting-detail" role="status" aria-live="polite">
+                  {embeddedStatusText()}
+                </span>
+              </Show>
+              <Show when={isEmbeddedInstalling()}>
+                <progress
+                  id="embedded-browser-install-progress"
+                  max="100"
+                  value={embeddedProgressValue()}
+                  aria-label={t("browser.install.progressLabel")}
+                />
+              </Show>
+            </div>
+            <div class="row-trail">
+              <Button
+                id="embedded-browser-install-action"
+                variant="primary"
+                disabled={embeddedInstallBusy() || isEmbeddedInstalling()}
+                onClick={() => void installEmbeddedBrowser()}
+              >
+                {embeddedInstall().phase === "error"
+                  ? t("browser.install.retry")
+                  : t("browser.install.settingsAction")}
+              </Button>
+            </div>
+          </div>
+        </SettingsGroup>
+      </Show>
       <CapabilityNotice capability="externalBrowser" />
 
       <SettingsGroup>

@@ -115,12 +115,23 @@ func OpenHostPublication(ctx context.Context, previewManifest string) (Publicati
 // <CacheRoot>/components/embedded-cef/current.json, verifying the pointer's
 // manifest SHA-256, component path confinement, and strict code signature.
 func OpenManagedPublication(ctx context.Context, cacheRoot string) (Publication, error) {
-	var publication Publication
 	dir, pointer, err := distribution.ResolveManagedPointer(cacheRoot)
+	if err != nil {
+		return Publication{}, err
+	}
+	return VerifyManagedDirectory(ctx, dir, pointer.ManifestSHA256)
+}
+
+// VerifyManagedDirectory verifies an extracted managed macOS CEF release
+// directory before or after pointer activation, checking its manifest SHA-256,
+// path confinement, and strict code signature.
+func VerifyManagedDirectory(ctx context.Context, dir, expectedManifestSHA256 string) (Publication, error) {
+	var publication Publication
+	canonicalDir, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return publication, err
 	}
-	manifest := filepath.Join(dir, distribution.Manifest)
+	manifest := filepath.Join(canonicalDir, distribution.Manifest)
 	info, err := os.Lstat(manifest)
 	if err != nil {
 		return publication, err
@@ -133,7 +144,7 @@ func OpenManagedPublication(ctx context.Context, cacheRoot string) (Publication,
 		return publication, err
 	}
 	digest := sha256.Sum256(data)
-	if !strings.EqualFold(hex.EncodeToString(digest[:]), pointer.ManifestSHA256) {
+	if !strings.EqualFold(hex.EncodeToString(digest[:]), expectedManifestSHA256) {
 		return publication, errors.New("managed CEF publication manifest digest mismatch")
 	}
 	if err := json.Unmarshal(data, &publication); err != nil {
@@ -147,7 +158,7 @@ func OpenManagedPublication(ctx context.Context, cacheRoot string) (Publication,
 		if !filepath.IsLocal(*path) || filepath.Clean(*path) != *path {
 			return publication, errors.New("managed CEF component path rejected")
 		}
-		joined := filepath.Join(dir, *path)
+		joined := filepath.Join(canonicalDir, *path)
 		resolved, err := filepath.EvalSymlinks(joined)
 		if err != nil || resolved != joined {
 			return publication, errors.New("managed CEF component path rejected")

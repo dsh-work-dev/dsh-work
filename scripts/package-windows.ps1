@@ -2,7 +2,7 @@
 param(
     [ValidateSet('amd64', 'arm64')]
     [string]$Arch = 'amd64',
-    [ValidateSet('full', 'lite')]
+    [ValidateSet('full', 'base', 'lite')]
     [string]$Edition = 'full',
     # Full release version this package ships, for example 0.3.0-nightly.20261013.123456789.
     # When it is not passed, the plain base version from build/config.yml is used.
@@ -28,6 +28,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows-signing.ps1')
 . (Join-Path $PSScriptRoot 'windows-build-layout.ps1')
 $layout = Get-WindowsBuildLayout -Arch $Arch -Edition $Edition
+$Edition = $layout.Edition
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $nsisDir = Join-Path $root 'build/windows/nsis'
 $appPath = Join-Path $root "$($layout.Directory)/dsh-work.exe"

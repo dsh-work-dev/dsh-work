@@ -16,13 +16,14 @@ const args = new Map();
 for (let index = 2; index < process.argv.length; index += 2) {
   const [key, value] = process.argv.slice(index, index + 2);
   if (!['--cef-root', '--output-dir', '--node-include', '--edition'].includes(key) || !value || args.has(key)) {
-    throw Error('Usage: node scripts/package-macos.mjs [--edition full|lite] [--cef-root SDK] --output-dir DIR [--node-include HEADERS]');
+    throw Error('Usage: node scripts/package-macos.mjs [--edition full|base] [--cef-root SDK] --output-dir DIR [--node-include HEADERS]');
   }
   args.set(key, key === '--edition' ? value : resolve(value));
 }
 if (process.platform !== 'darwin' || process.arch !== 'arm64') throw Error('Requires native macOS arm64');
-const edition = args.get('--edition') ?? 'full';
-if (edition !== 'full' && edition !== 'lite') throw Error('--edition must be "full" or "lite"');
+const rawEdition = args.get('--edition') ?? 'full';
+if (!['full', 'base', 'lite'].includes(rawEdition)) throw Error('--edition must be "full" or "base"');
+const edition = rawEdition === 'lite' ? 'base' : rawEdition;
 if (!args.has('--output-dir')) throw Error('Output path is required');
 if (edition === 'full' && !args.has('--cef-root')) throw Error('CEF SDK path is required for full edition');
 if (!existsSync(join(repo, 'frontend/dist/index.html'))) throw Error('Build the frontend before packaging');

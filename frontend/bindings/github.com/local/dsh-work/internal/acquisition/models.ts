@@ -19,6 +19,7 @@ export enum ArtifactKind {
     ArtifactNode = "node",
     ArtifactDSH = "dsh",
     ArtifactPlugin = "plugin",
+    ArtifactEmbeddedCEF = "embedded-cef",
 };
 
 export enum FailureKind {

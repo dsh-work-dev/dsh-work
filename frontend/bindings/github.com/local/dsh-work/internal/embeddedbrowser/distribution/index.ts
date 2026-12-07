@@ -6,5 +6,6 @@ export {
 } from "./models.js";
 
 export type {
-    Availability
+    Availability,
+    InstallProgress
 } from "./models.js";

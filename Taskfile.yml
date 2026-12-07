@@ -204,15 +204,21 @@ tasks:
     cmds:
       - node scripts/package-macos.mjs --edition "{{.EDITION | default "full"}}" --cef-root "$DSH_WORK_MAC_CEF_SDK" --output-dir "$DSH_WORK_MAC_PACKAGE_OUTPUT"
 
-  package:darwin:lite:
-    summary: Build an Apple silicon Lite app and disk image without bundled CEF
+  package:darwin:base:
+    summary: Build an Apple silicon Base app and disk image without bundled CEF
     platforms: [darwin]
     deps:
       - frontend:build
     env:
       DSH_WORK_MAC_PACKAGE_OUTPUT: "{{.BIN_DIR}}/macos"
     cmds:
-      - node scripts/package-macos.mjs --edition lite --output-dir "$DSH_WORK_MAC_PACKAGE_OUTPUT"
+      - node scripts/package-macos.mjs --edition base --output-dir "$DSH_WORK_MAC_PACKAGE_OUTPUT"
+
+  package:darwin:lite:
+    summary: Build an Apple silicon Base app and disk image without bundled CEF (legacy alias for package:darwin:base)
+    platforms: [darwin]
+    cmds:
+      - task: package:darwin:base
 
   worker:assets:
     run: once

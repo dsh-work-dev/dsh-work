@@ -79,8 +79,16 @@ func inspectEmbeddedPublication() distribution.Result {
 		return distribution.Result{State: distribution.Corrupt, Reason: err}
 	}
 	// The Windows installer binds the exact publication digest into the host.
-	// The managed cache has no trusted Windows release catalog yet.
-	return distribution.Inspect(exe, version.String(), runtime.GOARCH, version.CEFPublicationSHA256)
+	// When the bundled copy is absent, fall back to a verified managed component.
+	result := distribution.Inspect(exe, version.String(), runtime.GOARCH, version.CEFPublicationSHA256)
+	if result.State == distribution.Missing {
+		if cacheRoot := embeddedCacheRoot(); cacheRoot != "" {
+			if managed := distribution.InspectManaged(cacheRoot, version.String(), runtime.GOARCH); managed.State != distribution.Missing {
+				return managed
+			}
+		}
+	}
+	return result
 }
 
 func embeddedExecutable() string {

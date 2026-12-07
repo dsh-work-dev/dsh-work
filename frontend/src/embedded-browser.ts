@@ -1,6 +1,8 @@
-import {EmbeddedBrowserService} from "../bindings/github.com/local/dsh-work/internal/desktopclient";
+import {Events} from "@wailsio/runtime";
+import {EmbeddedBrowserService, ShellService} from "../bindings/github.com/local/dsh-work/internal/desktopclient";
 import {t, subscribeLocale} from "./i18n";
 import {bridgeOrigin} from "../../internal/desktopbridge/origin-policy";
+import type {InstallProgress} from "../bindings/github.com/local/dsh-work/internal/embeddedbrowser/distribution/models";
 import type {SlotBounds, ViewState, WebDialog, WebPopup} from "../bindings/github.com/local/dsh-work/internal/embeddedbrowser/models";
 
 /** DSH supplies CSS slot intent; this shell owns the iframe transform and clip. */
@@ -11,14 +13,34 @@ export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
  let enabled=false,candidate=false,documentToken="",accepting=false;
  let announcedDocument="";
  let availability:ReturnType<typeof EmbeddedBrowserService.Availability>|undefined;
+ const postToFrame=(payload:Record<string,unknown>)=>{const src=frame.getAttribute("src"),origin=src?bridgeOrigin(src):undefined;if(accepting&&origin)frame.contentWindow?.postMessage({version:1,document:documentToken,...payload},origin)};
+ type InstallLabels = Record<"title"|"description"|"primaryCta"|"secondaryCta"|"retry"|"phaseDownloading"|"phaseExtracting"|"phaseVerifying"|"phaseReady"|"progressLabel"|"error",string>;
+ const installLabels=():InstallLabels=>({title:t("browser.install.title"),description:t("browser.install.description"),primaryCta:t("browser.install.download"),secondaryCta:t("browser.install.useExternal"),retry:t("browser.install.retry"),phaseDownloading:t("browser.install.phase.downloading"),phaseExtracting:t("browser.install.phase.extracting"),phaseVerifying:t("browser.install.phase.verifying"),phaseReady:t("browser.install.phase.ready"),progressLabel:t("browser.install.progressLabel"),error:t("browser.install.error")});
+ const forwardInstallProgress=(progress:InstallProgress)=>{
+  if(progress.phase==="ready"){availability=undefined;enabled=false}
+  postToFrame({type:"dsh-work/browser-install-progress",value:progress});
+ };
+ const syncInstallState=(token:string)=>{
+  if(typeof EmbeddedBrowserService?.GetComponentInstallState!=="function")return;
+  postToFrame({type:"dsh-work/browser-install-labels",value:installLabels()});
+  void EmbeddedBrowserService.GetComponentInstallState().then(progress=>{
+   if(!accepting||documentToken!==token||!progress||typeof progress.phase!=="string")return;
+   forwardInstallProgress(progress);
+  },()=>{});
+ };
+ Events?.On?.("embedded-browser-install",(event)=>{
+  const data=event?.data as InstallProgress|undefined;
+  if(!data||typeof data!=="object"||typeof data.phase!=="string")return;
+  forwardInstallProgress(data);
+ });
  const unavailableCopy:Record<string,string>={missing:"browser.availability.install",corrupt:"browser.availability.install",incompatible:"browser.availability.update","unsupported-runtime":"browser.availability.runtime","unsupported-platform":"browser.availability.platform"};
- const ensureAvailability=async()=>{const result=await (availability??=EmbeddedBrowserService.Availability());if(result.state==="ready")return;const error=Error(t(unavailableCopy[result.state]??"browser.availability.generic")) as Error&{code:string};error.code=result.code;throw error};
+ const ensureAvailability=async()=>{const result=await (availability??=EmbeddedBrowserService.Availability());if(result.state==="ready")return;if(result.state==="missing")syncInstallState(documentToken);const error=Error(t(unavailableCopy[result.state]??"browser.availability.generic")) as Error&{code:string};error.code=result.code;throw error};
  const slotRevisions=new Map<string,number>();
  const visibleSlots=new Map<string,SlotBounds>();
  const coveredSlots=new Map<string,SlotBounds>();
  type ArtifactLabels = Record<"choose"|"reselect"|"select"|"scope"|"local"|"selected"|"waiting"|"canceled"|"failed"|"recover"|"paused",string>;
  const artifactLabels=():ArtifactLabels=>({choose:t("browser.artifact.choose"),reselect:t("browser.artifact.reselect"),select:t("browser.artifact.select"),scope:t("browser.artifact.scope"),local:t("browser.artifact.local"),selected:t("browser.artifact.selected"),waiting:t("browser.artifact.waiting"),canceled:t("browser.artifact.canceled"),failed:t("browser.artifact.failed"),recover:t("browser.artifact.recover"),paused:t("browser.artifact.paused")});
- subscribeLocale(()=>{const src=frame.getAttribute("src"),origin=src?bridgeOrigin(src):undefined;if(accepting&&origin)frame.contentWindow?.postMessage({version:1,type:"dsh-work/browser-artifact-labels",document:documentToken,value:artifactLabels()},origin)});
+ subscribeLocale(()=>{const src=frame.getAttribute("src"),origin=src?bridgeOrigin(src):undefined;if(accepting&&origin){frame.contentWindow?.postMessage({version:1,type:"dsh-work/browser-install-labels",document:documentToken,value:installLabels()},origin);frame.contentWindow?.postMessage({version:1,type:"dsh-work/browser-artifact-labels",document:documentToken,value:artifactLabels()},origin)}});
 
  let nativeQueue=Promise.resolve();
  let overlayRevision=0,layoutRevision=0;
@@ -133,7 +155,7 @@ export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
    return native(async()=>{try{candidate=await EmbeddedBrowserService.BeginDocument(token);nativeOverlay="clear";layoutRevision=0;return candidate}finally{enabled=false}});
   },
   acceptsDocument(token:unknown){return !candidate||(accepting&&token===documentToken)},
-  activateDocument(token:string){if(documentToken===token)accepting=true},
+  activateDocument(token:string){if(documentToken===token){accepting=true;syncInstallState(token)}},
   menuOverlaps(bounds:DOMRect){
    menuBounds=bounds;
    return native(async()=>{
@@ -152,6 +174,26 @@ export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
    const execute=async()=>{
     if(!accepting||documentToken!==token)throw Error("Browser document retired");
     if(m.action==="artifact-labels")return artifactLabels();
+    if(m.action==="install-state"){
+     const progress=typeof EmbeddedBrowserService?.GetComponentInstallState==="function"
+      ? await EmbeddedBrowserService.GetComponentInstallState()
+      : ({phase:"idle",downloaded:0,total:0,percent:0} satisfies InstallProgress);
+     if(progress?.phase==="ready"){availability=undefined;enabled=false}
+     return {progress,labels:installLabels()};
+    }
+    if(m.action==="install-component"){
+     const progress=await EmbeddedBrowserService.InstallComponent();
+     if(progress?.phase==="ready"){
+      availability=undefined;enabled=false;
+      try{await (availability??=EmbeddedBrowserService.Availability())}catch{}
+     }
+     if(progress&&typeof progress.phase==="string")forwardInstallProgress(progress);
+     return progress;
+    }
+    if(m.action==="open-external-browser-settings"){
+     await ShellService.OpenSettings("browser");
+     return true;
+    }
     if(m.action==="underlay-strips"){
      if(!underlay)throw Error("Invalid switch geometry");
      return EmbeddedBrowserService.ConfigureUnderlayInput(token,underlayRegions(m.regions));
@@ -239,7 +281,8 @@ export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
      default:throw Error("Unsupported browser request");
     }
    };
-   void ((m.action==="modal-overlay"||m.action==="artifact-open")?execute():native(execute)).then(value=>{if(accepting&&documentToken===token)send(m.id as string,value)},error=>{if(accepting&&documentToken===token){const code=(error as {code?:unknown})?.code;send(m.id as string,undefined,typeof code==="string"?(error as Error).message:String(error),typeof code==="string"?code:"")}});
+   const unqueued=m.action==="modal-overlay"||m.action==="artifact-open"||m.action==="install-component"||m.action==="install-state"||m.action==="open-external-browser-settings";
+   void (unqueued?execute():native(execute)).then(value=>{if(accepting&&documentToken===token)send(m.id as string,value)},error=>{if(accepting&&documentToken===token){const code=(error as {code?:unknown})?.code;send(m.id as string,undefined,typeof code==="string"?(error as Error).message:String(error),typeof code==="string"?code:"")}});
    return true;
   }
  };

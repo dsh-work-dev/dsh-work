@@ -162,11 +162,20 @@
  addEventListener('mouseup',event=>{if(event.isTrusted&&event.button===0)endSwitch(event)},true);
  addEventListener('blur',event=>{if(event.target===window)endSwitch()});
  const applyArtifactLabels=value=>{artifactLabels=value;artifactLabelRevision++;for(const page of pages)page.labelsChanged()};
- function request(action,data={}){return new Promise((resolve,reject)=>{const id=crypto.randomUUID();const timer=action==='artifact-open'?undefined:setTimeout(()=>{pending.delete(id);reject(Error('Browser request timed out'))},12000);pending.set(id,{resolve,reject,timer});parent.postMessage({version:1,type:'dsh-work/browser',id,action,document:documentToken,...data},shellOrigin)})}
+ let installLabels={title:'Built-in browser',description:'Preview web pages and local HTML artifacts directly in your workspace (~180 MB download).',primaryCta:'Download & enable built-in browser',secondaryCta:'Use system browser (Chrome / Edge)',retry:'Try again',phaseDownloading:'Downloading built-in browser…',phaseExtracting:'Extracting files…',phaseVerifying:'Verifying installation…',phaseReady:'Built-in browser is ready.',progressLabel:'Built-in browser download progress',error:'Could not finish downloading the built-in browser. Check your connection and try again.'};
+ let installProgress={phase:'idle',downloaded:0,total:0,percent:0};
+ let installInFlight=false;
+ const formatInstallBytes=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':n>=1024?(n/1024).toFixed(0)+' KB':n+' B';
+ const applyInstallLabels=value=>{if(value&&typeof value==='object')installLabels={...installLabels,...value};for(const page of pages)page.installChanged?.(false)};
+ const applyInstallProgress=value=>{if(!value||typeof value!=='object'||typeof value.phase!=='string')return;installProgress=value;if(['ready','error','idle'].includes(value.phase))installInFlight=false;for(const page of pages)page.installChanged?.(value.phase==='ready')};
+ const startComponentInstall=()=>{if(installInFlight||['downloading','extracting','verifying'].includes(installProgress.phase))return;installInFlight=true;applyInstallProgress({phase:'downloading',downloaded:0,total:0,percent:0});void request('install-component').then(result=>{installInFlight=false;if(result&&typeof result.phase==='string')applyInstallProgress(result)},()=>{installInFlight=false;applyInstallProgress({phase:'error',downloaded:0,total:0,percent:0})})};
+ function request(action,data={}){return new Promise((resolve,reject)=>{const id=crypto.randomUUID();const timer=(action==='artifact-open'||action==='install-component')?undefined:setTimeout(()=>{pending.delete(id);reject(Error('Browser request timed out'))},12000);pending.set(id,{resolve,reject,timer});parent.postMessage({version:1,type:'dsh-work/browser',id,action,document:documentToken,...data},shellOrigin)})}
  addEventListener('message',event=>{
   if(event.source!==parent||event.origin!==shellOrigin)return;
   const m=event.data;if(m?.version!==1)return;
   if(m.type==='dsh-work/browser-artifact-labels'&&m.document===documentToken){applyArtifactLabels(m.value);return}
+  if(m.type==='dsh-work/browser-install-labels'&&m.document===documentToken){applyInstallLabels(m.value);return}
+  if(m.type==='dsh-work/browser-install-progress'&&m.document===documentToken){applyInstallProgress(m.value);return}
   if(m.type==='dsh-work/browser-previews'&&m.document===documentToken){for(const page of pages)page.applyPreview(m.value?.find(p=>p.slot===page.slot));return}
   if(m.type==='dsh-work/browser-underlay-retired'&&m.document===documentToken&&Array.isArray(m.retired)){
    const retired=new Set();
@@ -243,6 +252,12 @@
  .dsh-popup-card{border-top:4px solid var(--accent,#2563eb)}
  .dsh-popup-label{font-size:12px;font-weight:650;color:var(--accent,#2563eb);margin:0 0 12px}
  .dsh-popup-target{white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0 20px}
+ .dsh-install-layer{position:absolute;inset:0;z-index:2;display:grid;place-items:center;padding:20px;box-sizing:border-box;overflow:auto;background:var(--canvas,#f5f7fb)}
+ .dsh-install-card{width:min(440px,100%)}
+ .dsh-install-progress{margin:0 0 16px;display:grid;gap:6px}
+ .dsh-install-progress progress{width:100%;height:6px;accent-color:var(--accent,#2563eb)}
+ .dsh-install-status{margin:0;font-size:13px;color:var(--muted,#667085)}
+ .dsh-install-error{margin:0 0 16px;font-size:13px;color:var(--danger,var(--text,#18212f))}
  `;document.head.append(popupStyle);
  const target=url=>{try{const parsed=new URL(url);if(!['http:','https:'].includes(parsed.protocol))return;return{kind:parsed.protocol.slice(0,-1),url:parsed.href,title:parsed.hostname}}catch{}};
  globalThis.__DSH_WORK_BROWSER_PROVIDER__={protocolVersion:1,createArtifactPage(session,key,signal){const id=session+"/"+key;let pair=artifactPages.get(id);if(!pair){pair=this.createPage(session,{key:"artifact/"+key,tabKey:key,persist(){},openRequested(){}});artifactPages.set(id,pair);if(!artifactLabels){const revision=artifactLabelRevision;void request("artifact-labels",{slot:session+"/artifact/"+key}).then(value=>{if(revision===artifactLabelRevision)applyArtifactLabels(value)},()=>{})}const close=()=>{artifactPages.delete(id);void pair.frame.dispose()};if(signal.aborted)close();else signal.addEventListener("abort",close,{once:true})}return pair},async selectPage(key){
@@ -253,7 +268,60 @@
   let view,queued=Promise.resolve(),pendingURL,revision=0,lastGeometry='',persistedKey='',layoutQueued=false,pollQueued=false,previewLayer,previewIdentity='',acknowledgedLayout=0,acknowledgedMount=0,acknowledgedSlot=0;const listeners=new Set();
   const clearPreview=()=>{previewLayer?.remove();previewLayer=undefined;previewIdentity=''};
   const identity=v=>v&&[v.lease,v.document,v.frame,v.url].join('|');
-  let dialogCard,popupCard,overlayPreparation;const dispatchedPopups=new Set();
+  let dialogCard,popupCard,overlayPreparation,installCard,installMissing=false;const dispatchedPopups=new Set();
+  const clearInstallCard=()=>{installCard?.layer?.remove?.();installCard=undefined};
+  const renderInstallCard=()=>{
+   if(!installMissing||!mounted||!container||typeof container.append!=='function'){clearInstallCard();return}
+   if(!installCard){
+    const mk=(tag,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;return e};
+    const layer=mk('div','dsh-install-layer'),card=mk('section','dsh-web-dialog dsh-install-card');
+    card.setAttribute?.('data-dsh-browser-install','');
+    const title=mk('h2',''),desc=mk('p','dsh-web-dialog-message');
+    const progressWrap=mk('div','dsh-install-progress'),status=mk('p','dsh-install-status'),progress=mk('progress','');
+    status.setAttribute?.('role','status');status.setAttribute?.('aria-live','polite');
+    progress.max=100;
+    progressWrap.append?.(status,progress);
+    const errorText=mk('p','dsh-install-error');
+    errorText.setAttribute?.('role','alert');
+    const actions=mk('div','dsh-web-dialog-actions');
+    const secondaryBtn=mk('button',''),primaryBtn=mk('button','');
+    secondaryBtn.type='button';primaryBtn.type='button';
+    if(primaryBtn.dataset)primaryBtn.dataset.primary='';
+    primaryBtn.setAttribute?.('data-dsh-install-primary','');
+    secondaryBtn.setAttribute?.('data-dsh-install-secondary','');
+    primaryBtn.onclick=()=>startComponentInstall();
+    secondaryBtn.onclick=()=>{void request('open-external-browser-settings').catch(()=>{})};
+    actions.append?.(secondaryBtn,primaryBtn);
+    card.append?.(title,desc,progressWrap,errorText,actions);
+    layer.append?.(card);
+    if(getComputedStyle(container).position==='static')container.style.position='relative';
+    container.append(layer);
+    installCard={layer,card,title,desc,progressWrap,status,progress,errorText,primaryBtn,secondaryBtn};
+   }
+   const phase=installProgress.phase||'idle';
+   const active=phase==='downloading'||phase==='extracting'||phase==='verifying';
+   installCard.title.textContent=installLabels.title;
+   installCard.desc.textContent=installLabels.description;
+   installCard.progressWrap.hidden=!active;
+   if(active){
+    let label=phase==='extracting'?installLabels.phaseExtracting:phase==='verifying'?installLabels.phaseVerifying:installLabels.phaseDownloading;
+    const pct=installProgress.percent>0?Math.min(100,Math.round(installProgress.percent)):installProgress.total>0?Math.min(100,Math.round((installProgress.downloaded/installProgress.total)*100)):0;
+    if(phase==='downloading'&&(pct>0||installProgress.total>0)){
+     label+=` ${pct}%`;
+     if(installProgress.total>0)label+=` (${formatInstallBytes(installProgress.downloaded)} / ${formatInstallBytes(installProgress.total)})`;
+     installCard.progress.value=pct;
+    }else{
+     installCard.progress.removeAttribute?.('value');
+    }
+    installCard.status.textContent=label;
+    installCard.progress.setAttribute?.('aria-label',installLabels.progressLabel);
+   }
+   installCard.errorText.hidden=phase!=='error';
+   installCard.errorText.textContent=phase==='error'?installLabels.error:'';
+   installCard.primaryBtn.textContent=phase==='error'?installLabels.retry:installLabels.primaryCta;
+   installCard.primaryBtn.disabled=active;
+   installCard.secondaryBtn.textContent=installLabels.secondaryCta;
+  };
   let downloadTray,downloadHeight=0;const downloadRows=new Map(),hiddenDownloads=new Set();
   const syncPreviewBounds=()=>{if(previewLayer)previewLayer.style.bottom=`${downloadHeight}px`};
   const clearDownloads=()=>{downloadTray?.remove();downloadTray=undefined;downloadRows.clear();downloadHeight=0;syncPreviewBounds()};
@@ -420,14 +488,14 @@
    void prepare();
   };
   const publish=(next,force=false)=>{if(artifactLabels)next={...next,artifactLabels};if(!force&&JSON.stringify(state)===JSON.stringify(next))return;state=next;for(const listener of listeners)listener()};
-  const accept=value=>{const changedPreview=!!previewLayer&&identity(value)!==previewIdentity;if(previewLayer&&(changedPreview||value.visible&&canInteract()))clearPreview();view=value;refreshCut();if(changedPreview&&blocked&&!liveCover)page.applyPreview();registered=value.state!=='empty';const entry=target(value.url),needsReload=value.state==='NeedsReload';if(entry&&value.title)entry.title=value.title;
+  const accept=value=>{installMissing=false;clearInstallCard();const changedPreview=!!previewLayer&&identity(value)!==previewIdentity;if(previewLayer&&(changedPreview||value.visible&&canInteract()))clearPreview();view=value;refreshCut();if(changedPreview&&blocked&&!liveCover)page.applyPreview();registered=value.state!=='empty';const entry=target(value.url),needsReload=value.state==='NeedsReload';if(entry&&value.title)entry.title=value.title;
    // A safe descriptor is not a live frame. Feed the existing DSH restore
    // checkpoint before notifying so its standard title/address/action render
    // even when the provider initially has the same empty frame snapshot.
    let saved=false;if(entry&&['ready','NeedsReload'].includes(value.state)&&persistedKey!==entry.url+'|'+entry.title){persistedKey=entry.url+'|'+entry.title;options.persist({entries:[entry],index:0,request:undefined,navigation:{status:'known',revision:++revision},failure:undefined});saved=true}
    renderDownloads();syncOverlay();
    publish({artifactName:value.artifactName,needsReload,target:needsReload?undefined:entry,address:!needsReload&&entry?'observed':'empty',loading:value.state==='loading',canGoBack:value.state!=='controlPaused'&&!!value.canGoBack,canGoForward:value.state!=='controlPaused'&&!!value.canGoForward,error:value.state==='controlPaused'?{code:-32099,description:'Browser control is paused.'}:['presentationFailed','navigationFailed'].includes(value.state)?{code:undefined,description:'Reload to continue.'}:undefined,sandboxEnabled:undefined},needsReload&&saved);return value};
-  const fail=error=>{if(String(error).includes('CEF_BROKER_CONTROL_PAUSED')){if(view)accept({...view,state:'controlPaused'});return}console.error('Browser presentation failed',String(error));const unavailable=['CEF_INSTALL_MISSING','CEF_INSTALL_CORRUPT','CEF_INSTALL_INCOMPATIBLE','CEF_DSH_RUNTIME_UNSUPPORTED','CEF_PLATFORM_UNSUPPORTED'].includes(error?.code);publish({...state,loading:false,error:{code:undefined,description:unavailable?error.message:'The page is unavailable. Reload to continue.'}})};
+  const fail=error=>{if(String(error).includes('CEF_BROKER_CONTROL_PAUSED')){if(view)accept({...view,state:'controlPaused'});return}console.error('Browser presentation failed',String(error));if(error?.code==='CEF_INSTALL_MISSING'){installMissing=true;renderInstallCard()}else{installMissing=false;clearInstallCard()}const unavailable=['CEF_INSTALL_MISSING','CEF_INSTALL_CORRUPT','CEF_INSTALL_INCOMPATIBLE','CEF_DSH_RUNTIME_UNSUPPORTED','CEF_PLATFORM_UNSUPPORTED'].includes(error?.code);publish({...state,loading:false,error:{code:undefined,description:unavailable?error.message:'The page is unavailable. Reload to continue.'}})};
   const geometry=()=>{
    const rect=container?.getBoundingClientRect();
    if(!rect)return{rect:{x:0,y:0,width:0,height:0},visible:false};
@@ -485,7 +553,7 @@
    const right=Math.min(rect.x+rect.width,native.right),bottom=Math.min(rect.y+rect.height,native.bottom);
    if(!(right>left&&bottom>top))return null;
    return {container,rect:{left,top,right,bottom}};
-  },intersectsOverlay(e){if(!mounted||!container||!container.isConnected)return false;const a=container.getBoundingClientRect(),b=e.getBoundingClientRect();const l=Math.max(a.left,b.left),t=Math.max(a.top,b.top),r=Math.min(a.right,b.right),bottom=Math.min(a.bottom,b.bottom);if(r<=l||bottom<=t)return false;const x=(l+r)/2,y=(t+bottom)/2;const top=document.elementFromPoint(x,y);return !!top&&(e===top||e.contains(top))},labelsChanged:()=>publish({...state}),applyPreview(p){if(!mounted||!container||!view)return;clearPreview();previewIdentity=identity(view);previewLayer=document.createElement('div');previewLayer.className='dsh-browser-preview';previewLayer.setAttribute('aria-hidden','true');if(p&&identity(p)===previewIdentity&&/^[-A-Za-z0-9+/=]+$/.test(p.data)&&p.data.length<=6*1024*1024)previewLayer.style.backgroundImage=`url(data:image/png;base64,${p.data})`;else previewLayer.textContent=view.state==='loading'?'页面加载中…':'页面暂时隐藏';if(getComputedStyle(container).position==='static')container.style.position='relative';syncPreviewBounds();container.prepend(previewLayer)},visible:canInteract,select:()=>{if(!view?.lease||view.state!=='ready'||!canInteract())throw Error('Reload the visible page first');return request('select-control',{session,slot,lease:view.lease})},schedule(remeasure=false){if(disposed||!mounted)return;if(remeasure)lastGeometry='';refreshStrips();refreshCut();scanModals();syncOverlay();
+  },intersectsOverlay(e){if(!mounted||!container||!container.isConnected)return false;const a=container.getBoundingClientRect(),b=e.getBoundingClientRect();const l=Math.max(a.left,b.left),t=Math.max(a.top,b.top),r=Math.min(a.right,b.right),bottom=Math.min(a.bottom,b.bottom);if(r<=l||bottom<=t)return false;const x=(l+r)/2,y=(t+bottom)/2;const top=document.elementFromPoint(x,y);return !!top&&(e===top||e.contains(top))},labelsChanged:()=>publish({...state}),installChanged(ready=false){if(!installMissing)return;if(ready){installMissing=false;clearInstallCard();publish({...state,error:undefined});if(mounted&&!disposed){const url=pendingURL||state.target?.url||'';pendingURL=undefined;void update(url,!!url)}}else renderInstallCard()},applyPreview(p){if(!mounted||!container||!view)return;clearPreview();previewIdentity=identity(view);previewLayer=document.createElement('div');previewLayer.className='dsh-browser-preview';previewLayer.setAttribute('aria-hidden','true');if(p&&identity(p)===previewIdentity&&/^[-A-Za-z0-9+/=]+$/.test(p.data)&&p.data.length<=6*1024*1024)previewLayer.style.backgroundImage=`url(data:image/png;base64,${p.data})`;else previewLayer.textContent=view.state==='loading'?'页面加载中…':'页面暂时隐藏';if(getComputedStyle(container).position==='static')container.style.position='relative';syncPreviewBounds();container.prepend(previewLayer)},visible:canInteract,select:()=>{if(!view?.lease||view.state!=='ready'||!canInteract())throw Error('Reload the visible page first');return request('select-control',{session,slot,lease:view.lease})},schedule(remeasure=false){if(disposed||!mounted)return;if(remeasure)lastGeometry='';refreshStrips();refreshCut();scanModals();syncOverlay();
    // ResizeObserver already follows layout frames. Timers are throttled in
    // covered WebViews, so dispatch directly and coalesce while native is busy.
    if(layoutQueued)return;const key=JSON.stringify(geometry());if(key===lastGeometry)return;
@@ -499,7 +567,7 @@
    intersection.observe(container);
   }};pages.add(page);
   const polling=setInterval(()=>{if(disposed||!registered||pollQueued||layoutQueued)return;pollQueued=true;void enqueue(async()=>accept(await request('state',{slot}))).then(()=>{pollQueued=false},()=>{pollQueued=false})},250);
-  const frame={async openArtifact(){if(disposed||!mounted||choosing)throw Error("Artifact view unavailable");choosing=true;issued=true;try{await update();if(disposed)return;const value=await request("artifact-open",{slot});if(disposed)return;accept(value)}finally{choosing=false;if(!disposed)await update()}},getSnapshot:()=>state,subscribe(listener){listeners.add(listener);return()=>listeners.delete(listener)},loadUrl(value){if(view?.state==='controlPaused')return;clearPreview();pendingURL=value.url;publish({...state,target:value,address:'requested',loading:true,error:undefined});if(mounted){const url=pendingURL;pendingURL=undefined;void update(url,true)}},goBack(){if(view?.state==='controlPaused')return;clearPreview();void enqueue(async()=>{await request('action',{slot,command:'back'});accept(await request('state',{slot}))})},goForward(){if(view?.state==='controlPaused')return;clearPreview();void enqueue(async()=>{await request('action',{slot,command:'forward'});accept(await request('state',{slot}))})},reload(){if(view?.state==='controlPaused')return;clearPreview();if(view?.state==='presentationFailed'){void update()}else if(view?.state==='NeedsReload'){void enqueue(async()=>{accept(await request('recover',{slot,address:''}));accept(await present('',geometry()))})}else if(registered){void enqueue(async()=>{await request('action',{slot,command:'reload'});accept(await request('state',{slot}))})}else if(state.target){void update(state.target.url,true)}},async dispose(){if(disposed)return;clearPreview();clearDownloads();clearDialog();clearPopup();disposed=true;mounted=false;mountGeneration++;pages.delete(page);refreshCut();clearInterval(polling);observer?.disconnect();intersection?.disconnect();await queued.catch(()=>{});if(issued)await request('detach',{slot});listeners.clear()}};
+  const frame={async openArtifact(){if(disposed||!mounted||choosing)throw Error("Artifact view unavailable");choosing=true;issued=true;try{await update();if(disposed)return;const value=await request("artifact-open",{slot});if(disposed)return;accept(value)}finally{choosing=false;if(!disposed)await update()}},getSnapshot:()=>state,subscribe(listener){listeners.add(listener);return()=>listeners.delete(listener)},loadUrl(value){if(view?.state==='controlPaused')return;clearPreview();pendingURL=value.url;publish({...state,target:value,address:'requested',loading:true,error:undefined});if(mounted){const url=pendingURL;pendingURL=undefined;void update(url,true)}},goBack(){if(view?.state==='controlPaused')return;clearPreview();void enqueue(async()=>{await request('action',{slot,command:'back'});accept(await request('state',{slot}))})},goForward(){if(view?.state==='controlPaused')return;clearPreview();void enqueue(async()=>{await request('action',{slot,command:'forward'});accept(await request('state',{slot}))})},reload(){if(view?.state==='controlPaused')return;clearPreview();if(view?.state==='presentationFailed'){void update()}else if(view?.state==='NeedsReload'){void enqueue(async()=>{accept(await request('recover',{slot,address:''}));accept(await present('',geometry()))})}else if(registered){void enqueue(async()=>{await request('action',{slot,command:'reload'});accept(await request('state',{slot}))})}else if(state.target){void update(state.target.url,true)}},async dispose(){if(disposed)return;clearPreview();clearDownloads();clearDialog();clearPopup();clearInstallCard();disposed=true;mounted=false;mountGeneration++;pages.delete(page);refreshCut();clearInterval(polling);observer?.disconnect();intersection?.disconnect();await queued.catch(()=>{});if(issued)await request('detach',{slot});listeners.clear()}};
   const presentation={mount(id){container=document.getElementById(id);if(!container)throw Error('Browser viewport unavailable');mounted=true;const generation=++mountGeneration;intersecting=false;intersectionClip=undefined;lastGeometry='';observer?.disconnect();intersection?.disconnect();observer=new ResizeObserver(()=>page.schedule());observer.observe(container);
    // Ancestor overflow/transforms can hide a retained pane without resizing
    // its viewport. A native child must not outlive that DOM clip. Keep it
@@ -528,7 +596,7 @@
    return()=>{
     removeEventListener('scroll',scroll,true);removeEventListener('resize',scroll);
     if(generation!==mountGeneration)return;
-    clearPreview();clearDownloads();clearDialog();clearPopup();mounted=false;intersecting=false;mountGeneration++;lastGeometry='';observer?.disconnect();intersection?.disconnect();refreshCut();void update();
+    clearPreview();clearDownloads();clearDialog();clearPopup();clearInstallCard();mounted=false;intersecting=false;mountGeneration++;lastGeometry='';observer?.disconnect();intersection?.disconnect();refreshCut();void update();
    };
   }};
   return{frame,presentation};

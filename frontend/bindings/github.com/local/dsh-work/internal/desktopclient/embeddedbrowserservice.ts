@@ -75,8 +75,16 @@ export function ExitUI(): $CancellablePromise<void> {
     return $Call.ByID(2323151634);
 }
 
+export function GetComponentInstallState(): $CancellablePromise<distribution$0.InstallProgress> {
+    return $Call.ByID(2233621503);
+}
+
 export function Hide(): $CancellablePromise<void> {
     return $Call.ByID(2487194256);
+}
+
+export function InstallComponent(): $CancellablePromise<distribution$0.InstallProgress> {
+    return $Call.ByID(2146372878);
 }
 
 /**

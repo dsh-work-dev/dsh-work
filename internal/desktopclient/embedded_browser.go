@@ -61,6 +61,16 @@ func (s *EmbeddedBrowserService) Availability(ctx context.Context) (distribution
 	}
 	return result, nil
 }
+func (s *EmbeddedBrowserService) GetComponentInstallState(ctx context.Context) (distribution.InstallProgress, error) {
+	var state distribution.InstallProgress
+	err := call(ctx, s.Client, "EmbeddedBrowserService", "GetComponentInstallState", nil, &state)
+	return state, err
+}
+func (s *EmbeddedBrowserService) InstallComponent(ctx context.Context) (distribution.InstallProgress, error) {
+	var state distribution.InstallProgress
+	err := call(ctx, s.Client, "EmbeddedBrowserService", "InstallComponent", nil, &state)
+	return state, err
+}
 func (s *EmbeddedBrowserService) Update(ctx context.Context, document, slot, address string, bounds embeddedbrowser.SlotBounds, visible bool) (embeddedbrowser.ViewState, error) {
 	if !s.Enabled {
 		return embeddedbrowser.ViewState{}, errors.New("CEF_PRESENTER_UNAVAILABLE")
