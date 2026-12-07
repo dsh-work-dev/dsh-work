@@ -108,6 +108,21 @@ ${D} [data-question-key] :is([role="radio"], [role="checkbox"])[aria-checked="tr
 ${D} [data-question-key] :is([role="radio"], [role="checkbox"])[aria-checked="true"] > :not(:first-child) * { color: inherit !important; }
 ${D} [data-question-key] :is([role="radio"], [role="checkbox"])[aria-checked="true"] > :first-child {
   background-color: var(--dsh-work-marker-bg) !important; color: var(--dsh-work-marker-fg) !important; }
+/* L-shaped host window frame: title bar and left sidebar form one continuous surface,
+   while the right workspace pane is framed cleanly on its top and left inner corner. */
+html[data-windows-titlebar] div[style*="--dsh-windows-sidebar-width"] {
+  --dsh-windows-content-radius: var(--dsw-radius-m, 12px);
+}
+html[data-windows-titlebar] div[style*="--dsh-windows-sidebar-width"] > :nth-child(2) {
+  border-top: 1px solid var(--dsw-alias-border-l1);
+  border-left: 1px solid var(--dsw-alias-border-l1);
+  border-top-left-radius: var(--dsw-radius-m, 12px);
+  box-sizing: border-box;
+}
+html[data-windows-titlebar] div[style*="--dsh-windows-sidebar-width"][data-sidebar-collapsed] > :nth-child(2) {
+  border-left: 0;
+  border-top-left-radius: 0;
+}
 `;
 // Mark the buttons and fields DSH draws as framed controls so the sheet can give
 // them the theme's control look; icon buttons, menu items and the composer keep
@@ -626,6 +641,10 @@ function installLinkPolicy() {
 window.__ModuleLoader__.load({id: '@dsh-work/shell', factory: () => ({
   inject: ['shortcuts'],
   apply(ctx) {
+    if (window.parent && window.parent !== window) {
+      document?.documentElement?.setAttribute?.('data-windows-titlebar', '');
+      document?.documentElement?.style?.setProperty?.('--dsh-windows-titlebar-height', '0px');
+    }
     connectShell(ctx);
     installLinkPolicy();
   }

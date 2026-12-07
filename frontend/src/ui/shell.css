@@ -55,12 +55,6 @@ html[data-shell-framed][data-browser-underlay] .shell-frame { background: transp
   --bar-active: var(--shell-frame-active, var(--nav-active-bg));
   --bar-active-fg: var(--shell-frame-active-fg, var(--nav-active-fg));
 }
-html[data-shell-framed] .shell-bar::after {
-  content: ""; position: absolute; left: 0; right: 0; bottom: 0;
-  height: 1px;
-  background: var(--line);
-  pointer-events: none;
-}
 /* The startup page has no sidebar, so there the frame is the page itself: the bar
    lets the page's background (canvas or a theme backdrop) run under it. */
 html[data-shell]:not([data-shell-framed]) .shell-bar {
@@ -119,7 +113,8 @@ html[data-shell]:not([data-shell-framed]) body { background: var(--canvas); }
 /* Settings is a modal surface inside the workbench; DSH stays mounted beneath it. */
 html[data-shell] #manager-surface:not([hidden]) {
   position: fixed; z-index: 10; inset: var(--shell-bar-height, 40px) 0 0; height: auto; min-height: 0;
-  background: var(--canvas);
+  --frame-fill: var(--shell-frame-bg, var(--nav-bg));
+  background: linear-gradient(var(--frame-fill), var(--frame-fill)), var(--canvas);
 }
 .manager-back { margin-bottom: var(--space-3); }
 .manager-back svg { width: 16px; height: 16px; flex: none; }

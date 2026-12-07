@@ -12,8 +12,12 @@
  */
 
 /* ---------- Settings shell ---------- */
-.shell { display: grid; grid-template-columns: var(--nav-width) minmax(0, 1fr); height: 100%; min-height: 0; }
-.shell-nav { min-height: 0; overflow-y: auto; padding: var(--space-4) var(--space-2); border-right: var(--nav-border); background: var(--nav-bg); }
+.shell {
+  display: grid; grid-template-columns: var(--nav-width) minmax(0, 1fr); height: 100%; min-height: 0;
+  --frame-fill: var(--shell-frame-bg, var(--nav-bg));
+  background: linear-gradient(var(--frame-fill), var(--frame-fill)), var(--canvas);
+}
+.shell-nav { min-height: 0; overflow-y: auto; padding: var(--space-4) var(--space-2); border-right: 0; background: transparent; }
 .nav-group { display: grid; gap: var(--nav-list-gap); margin-top: var(--space-4); }
 .nav-heading { margin: 0 0 var(--space-1); padding: 0 var(--nav-pad-x); color: var(--nav-heading-fg); font-size: var(--nav-heading-size); font-weight: var(--nav-heading-weight); }
 .nav-item {
@@ -35,7 +39,13 @@
 .nav-item[aria-current] { background: var(--nav-active-bg); color: var(--nav-active-fg); font-weight: var(--nav-active-weight); box-shadow: inset var(--nav-active-bar) 0 var(--accent); }
 .nav-badge { margin-left: auto; padding: 1px 6px; border-radius: var(--radius-tag); background: var(--badge-bg); color: var(--badge-fg); font-size: 11px; font-weight: 500; }
 .nav-picker { display: none; width: 100%; }
-.shell-content { min-height: 0; overflow: auto; scrollbar-gutter: stable; }
+.shell-content {
+  min-height: 0; overflow: auto; scrollbar-gutter: stable;
+  background: var(--canvas);
+  border-top: var(--frame-pane-border, 1px solid var(--line));
+  border-left: var(--frame-pane-border, 1px solid var(--line));
+  border-top-left-radius: var(--radius-group);
+}
 
 /* ---------- macOS overlay scrollbars ---------- */
 html[data-platform="darwin"] .shell-content {
