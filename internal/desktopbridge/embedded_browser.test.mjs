@@ -642,3 +642,138 @@ test('native switch remains pending until DSH commits the expected tab or a new 
  assert.equal(settles().length,3);
  assert.equal(settles().at(-1).press,3,'settlement uses the receipt of the actual add press');
 });
+
+test('missing CEF landing card triggers install, reflects progress/retry, opens external settings, and hot-swaps on ready',async()=>{
+ const requests=[],listeners=new Map(),children=[];let id=0;
+ const makeEl=tag=>{
+  const attrs=new Map(),kids=[];
+  return {
+   tag,attrs,children:kids,style:{},dataset:{},hidden:false,disabled:false,textContent:'',
+   setAttribute(k,v){attrs.set(k,String(v))},
+   removeAttribute(k){attrs.delete(k)},
+   append(...nodes){kids.push(...nodes)},
+   remove(){this.removed=true},
+  };
+ };
+ const container={
+  isConnected:true,style:{},children,
+  append(...nodes){children.push(...nodes)},
+  prepend(...nodes){children.unshift(...nodes)},
+  getBoundingClientRect:()=>({left:0,top:0,right:400,bottom:300}),
+  getClientRects:()=>[1],
+  closest:()=>null,
+ };
+ const parent={postMessage:m=>requests.push(m)};
+ const context=vm.createContext({
+  console,URL,decodeURIComponent,location:{ancestorOrigins:['http://shell'],hash:'#__dsh_work_doc=doc'},parent,window:{},
+  innerWidth:600,innerHeight:400,crypto:{randomUUID:()=>String(++id)},setTimeout:()=>++id,clearTimeout(){},setInterval:()=>++id,clearInterval(){},
+  ResizeObserver:class{observe(){}disconnect(){}},
+  IntersectionObserver:class{constructor(fn){this.fn=fn}observe(target){this.fn([{target,isIntersecting:true,intersectionRatio:1}])}disconnect(){}},
+  MutationObserver:class{observe(){}},
+  getComputedStyle:()=>({display:'block',visibility:'visible',position:'relative'}),
+  document:{head:{append(){}},documentElement:{},createElement:makeEl,querySelectorAll:()=>[],getElementById:()=>container},
+  addEventListener:(type,fn)=>listeners.set(type,[...(listeners.get(type)||[]),fn]),
+  removeEventListener(){},
+ });
+ vm.runInContext(readFileSync(new URL('./embedded_browser.js',import.meta.url),'utf8'),context);
+ const emit=data=>{for(const fn of listeners.get('message')||[])fn({source:parent,origin:'http://shell',data:{version:1,...data}})};
+ const respond=(request,value,error='',errorCode='')=>emit({type:'dsh-work/browser-result',id:request.id,value,error,errorCode});
+ const findByAttr=(node,attr)=>{
+  if(node?.attrs?.has(attr))return node;
+  for(const child of node?.children||[]){const hit=findByAttr(child,attr);if(hit)return hit}
+ };
+ for(const fn of listeners.get('DOMContentLoaded')||[])fn();await tick();
+ respond(requests.shift(),true);await tick();
+
+ const page=context.__DSH_WORK_BROWSER_PROVIDER__.createPage('s',{key:'missing-tab',persist(){}});
+ page.presentation.mount('viewport');await tick();
+ respond(requests.shift(),undefined,'Component missing','CEF_INSTALL_MISSING');await tick();
+
+ assert.equal(children.length,1,'missing state renders the in-place landing card');
+ const layer=children[0];
+ const primary=findByAttr(layer,'data-dsh-install-primary');
+ const secondary=findByAttr(layer,'data-dsh-install-secondary');
+ assert.ok(primary && secondary,'landing card exposes primary and secondary CTA buttons');
+
+ secondary.onclick();await tick();
+ assert.equal(requests[0]?.action,'open-external-browser-settings');
+ respond(requests.shift(),true);await tick();
+
+ primary.onclick();await tick();
+ assert.equal(primary.disabled,true,'primary CTA disables while install is active');
+ assert.equal(requests[0]?.action,'install-component');
+ const firstInstall=requests.shift();
+ emit({type:'dsh-work/browser-install-progress',document:'doc',value:{phase:'downloading',downloaded:90*1048576,total:180*1048576,percent:50}});
+ const progressEl=findByAttr(layer,'aria-label');
+ assert.equal(progressEl.value,50,'progress bar reflects live percentage');
+ emit({type:'dsh-work/browser-install-progress',document:'doc',value:{phase:'error',downloaded:0,total:0,percent:0,error:'network'}});
+ respond(firstInstall,{phase:'error',downloaded:0,total:0,percent:0,error:'network'});await tick();
+ assert.equal(primary.disabled,false,'error state makes install retryable');
+ assert.equal(primary.textContent,'Try again');
+
+ primary.onclick();await tick();
+ const retryInstall=requests.shift();
+ assert.equal(retryInstall?.action,'install-component');
+ emit({type:'dsh-work/browser-install-progress',document:'doc',value:{phase:'ready',downloaded:180*1048576,total:180*1048576,percent:100}});
+ respond(retryInstall,{phase:'ready',downloaded:180*1048576,total:180*1048576,percent:100});await tick();
+ assert.equal(layer.removed,true,'landing card is removed when install reaches ready');
+ assert.equal(requests[0]?.action,'update','ready triggers automatic re-presentation without app restart');
+ respond(requests.shift(),{state:'ready',url:'https://example.test',visible:true});await tick();
+ assert.equal(page.frame.getSnapshot().error,undefined);
+ assert.equal(page.frame.getSnapshot().target?.url,'https://example.test/');
+});
+
+test('shell bridge forwards install events, opens external settings, and refreshes availability on ready',async()=>{
+ const source=readFileSync(new URL('../../frontend/src/embedded-browser.ts',import.meta.url),'utf8');
+ const messages=[],settingsOpened=[];
+ let availabilityState='missing',availabilityChecks=0,installEventHandler;
+ const installDeferred=deferred();
+ const bindings={
+  BeginDocument:async()=>true,
+  Availability:async()=>{availabilityChecks++;return availabilityState==='ready'?{state:'ready',code:'CEF_READY'}:{state:'missing',code:'CEF_INSTALL_MISSING'}},
+  Capability:async()=>true,
+  State:async()=>({state:'ready',url:'https://example.test',visible:true}),
+  GetComponentInstallState:async()=>({phase:'downloading',downloaded:10,total:100,percent:10}),
+  InstallComponent:()=>installDeferred.promise,
+ };
+ const shellService={OpenSettings:async section=>{settingsOpened.push(section)}};
+ const events={On:(name,cb)=>{if(name==='embedded-browser-install')installEventHandler=cb;return()=>{}}};
+ const exports={};
+ const context=vm.createContext({
+  exports,
+  require:()=>({t:key=>key,subscribeLocale:()=>()=>{},Events:events,EmbeddedBrowserService:bindings,ShellService:shellService,bridgeOrigin:globalThis.__DSH_WORK_ORIGINS__.origin}),
+  URL,Promise,Error,Number,ResizeObserver:class{observe(){}},
+ });
+ vm.runInContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,context);
+ const frame={getAttribute:()=>'http://dsh/',contentWindow:{postMessage:m=>messages.push(m)}};
+ const bridge=exports.embeddedBrowserBridge(frame);
+ await bridge.retireDocument('doc');
+ bridge.activateDocument('doc');
+ await tick();
+ assert.ok(messages.some(m=>m.type==='dsh-work/browser-install-progress'&&m.value.percent===10),'initial in-progress install state is synced on document activation');
+
+ bridge.handle({data:{version:1,type:'dsh-work/browser',id:'open-ext',action:'open-external-browser-settings',document:'doc'}});
+ await tick();
+ assert.deepEqual(settingsOpened,['browser']);
+
+ bridge.handle({data:{version:1,type:'dsh-work/browser',id:'state-before',action:'state',document:'doc',slot:'s'}});
+ await tick();
+ assert.equal(messages.find(m=>m.id==='state-before')?.errorCode,'CEF_INSTALL_MISSING');
+ assert.equal(availabilityChecks,1);
+
+ bridge.handle({data:{version:1,type:'dsh-work/browser',id:'install-1',action:'install-component',document:'doc'}});
+ await tick();
+ installEventHandler({data:{phase:'verifying',downloaded:100,total:100,percent:100}});
+ assert.ok(messages.some(m=>m.type==='dsh-work/browser-install-progress'&&m.value.phase==='verifying'));
+
+ availabilityState='ready';
+ installEventHandler({data:{phase:'ready',downloaded:100,total:100,percent:100}});
+ installDeferred.resolve({phase:'ready',downloaded:100,total:100,percent:100});
+ await tick();await tick();
+
+ bridge.handle({data:{version:1,type:'dsh-work/browser',id:'state-after',action:'state',document:'doc',slot:'s'}});
+ await tick();
+ assert.equal(messages.find(m=>m.id==='state-after')?.error,'');
+ assert.equal(messages.find(m=>m.id==='state-after')?.value?.state,'ready');
+ assert.ok(availabilityChecks>=2,'availability is refreshed once install reaches ready');
+});

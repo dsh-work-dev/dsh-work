@@ -33,6 +33,16 @@ func invalidateMacPublication() {
 	macPublication.mu.Unlock()
 }
 
+func embeddedManagedVerifier() func(context.Context, string, distribution.ComponentRelease) (distribution.Result, error) {
+	return func(ctx context.Context, releaseDir string, release distribution.ComponentRelease) (distribution.Result, error) {
+		pub, err := macowner.VerifyManagedDirectory(ctx, releaseDir, release.ManifestSHA256)
+		if err != nil {
+			return distribution.Result{State: distribution.Corrupt, Reason: err}, err
+		}
+		return distribution.Result{State: distribution.Ready, Executable: pub.Executable}, nil
+	}
+}
+
 func ownedMacPublication() (macowner.Publication, error) {
 	macPublication.mu.Lock()
 	if macPublication.loaded {

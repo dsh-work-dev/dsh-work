@@ -6,6 +6,19 @@ export interface Availability {
     "code": string;
 }
 
+/**
+ * InstallProgress is the structured progress projection for an on-demand
+ * managed CEF component installation.
+ */
+export interface InstallProgress {
+    "phase": string;
+    "downloaded": number;
+    "total": number;
+    "percent": number;
+    "route"?: string;
+    "error"?: string;
+}
+
 export enum State {
     /**
      * The Go zero value for the underlying type of the enum.

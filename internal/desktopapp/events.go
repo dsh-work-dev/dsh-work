@@ -6,6 +6,7 @@ import (
 	"github.com/local/dsh-work/internal/automation"
 	"github.com/local/dsh-work/internal/daemon"
 	"github.com/local/dsh-work/internal/desktopclient"
+	"github.com/local/dsh-work/internal/embeddedbrowser/distribution"
 	"github.com/local/dsh-work/internal/lifecycle"
 	"github.com/local/dsh-work/internal/settings"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -41,5 +42,6 @@ func init() {
 	application.RegisterEvent[AnswerApprovalCommand]("dsh-answer-approval")
 	application.RegisterEvent[app.PetOverlayState]("pet-state")
 	application.RegisterEvent[daemon.UpdateSnapshot]("update-state")
+	application.RegisterEvent[distribution.InstallProgress]("embedded-browser-install")
 	application.RegisterEvent[bool]("background-stopping")
 }

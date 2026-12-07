@@ -188,6 +188,9 @@ func classifyMetadataHTTPFailure(err error) Failure {
 	if strings.Contains(text, "status 500") || strings.Contains(text, "status 502") || strings.Contains(text, "status 503") || strings.Contains(text, "status 504") {
 		return Failure{Kind: FailureReachability, Summary: "release metadata source could not be reached", Cause: err}
 	}
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		return Failure{Kind: FailureReachability, Summary: "release metadata source could not be reached", Cause: err}
+	}
 	var networkError net.Error
 	if errors.As(err, &networkError) {
 		return Failure{Kind: FailureReachability, Summary: "release metadata source could not be reached", Cause: err}

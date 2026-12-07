@@ -20,6 +20,10 @@ func inspectDarwinPublication() distribution.Result {
 
 func invalidateMacPublication() {}
 
+func embeddedManagedVerifier() func(context.Context, string, distribution.ComponentRelease) (distribution.Result, error) {
+	return nil
+}
+
 func embeddedBrowserSupervisor(base supervisor.Adapter, _ string) supervisor.Adapter { return base }
 func computerEngineSupported(engine string) bool {
 	return runtime.GOOS == "windows" && (engine == "cua-driver" || engine == "auv")

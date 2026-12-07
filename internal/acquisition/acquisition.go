@@ -15,9 +15,10 @@ import (
 type ArtifactKind string
 
 const (
-	ArtifactNode   ArtifactKind = "node"
-	ArtifactDSH    ArtifactKind = "dsh"
-	ArtifactPlugin ArtifactKind = "plugin"
+	ArtifactNode        ArtifactKind = "node"
+	ArtifactDSH         ArtifactKind = "dsh"
+	ArtifactPlugin      ArtifactKind = "plugin"
+	ArtifactEmbeddedCEF ArtifactKind = "embedded-cef"
 )
 
 type Route string

@@ -72,15 +72,23 @@ func (d VerifiedHTTPDownloader) httpClient() *http.Client {
 }
 
 // VerifiedArchive verifies the digest inside the acquisition attempt so a
-// checksum mismatch never falls through to a mirror.
+// checksum mismatch never falls through to a mirror. When DestinationDir is
+// set, partial downloads are stored there so transient interruptions and
+// mirror failovers can resume via HTTP Range instead of being wiped with the
+// per-attempt staging directory.
 type VerifiedArchive struct {
-	Downloader VerifiedHTTPDownloader
-	SHA256     string
-	Report     func(Route, int64, int64, bool)
+	Downloader     VerifiedHTTPDownloader
+	SHA256         string
+	DestinationDir string
+	Report         func(Route, int64, int64, bool)
 }
 
 func (a VerifiedArchive) Attempt(ctx context.Context, request AttemptRequest) (AttemptResult, error) {
-	path := filepath.Join(request.StagingPath, request.Identity.Filename)
+	dir := request.StagingPath
+	if strings.TrimSpace(a.DestinationDir) != "" {
+		dir = a.DestinationDir
+	}
+	path := filepath.Join(dir, request.Identity.Filename)
 	err := a.Downloader.Download(ctx, request.Candidate.Location, path, a.SHA256, func(received, total int64, known bool) {
 		if a.Report != nil {
 			a.Report(request.Candidate.Route, received, total, known)

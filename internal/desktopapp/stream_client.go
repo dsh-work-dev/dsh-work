@@ -12,6 +12,7 @@ import (
 	"github.com/local/dsh-work/internal/acquisition"
 	"github.com/local/dsh-work/internal/automation"
 	"github.com/local/dsh-work/internal/daemon"
+	"github.com/local/dsh-work/internal/embeddedbrowser/distribution"
 	"github.com/local/dsh-work/internal/hostevents"
 	"github.com/local/dsh-work/internal/lifecycle"
 	"github.com/local/dsh-work/internal/logging"
@@ -186,6 +187,11 @@ func (p *streamProcessor) handleState(message hostevents.Message) {
 		var value acquisition.OperationStatus
 		if p.decode(message, &value) == nil {
 			p.emit("acquisition", value)
+		}
+	case "embedded-browser-install":
+		var value distribution.InstallProgress
+		if p.decode(message, &value) == nil {
+			p.emit("embedded-browser-install", value)
 		}
 	}
 }

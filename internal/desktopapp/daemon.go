@@ -613,12 +613,16 @@ func runDaemon(identity string, resources Resources) {
 		return overviewpc.Ownership{Generation: g, PIDs: p}, e
 	}})
 	defer overview.PC.Close()
-	embeddedAvailable := embeddedPlatformAvailable()
-	embeddedService := &embeddedBrowserService{Automation: automationState, Compatible: func(context.Context) bool {
-		status := host.Status()
-		selection := status.LaunchSelection
-		return embeddedAvailable && embeddedRuntimeReady() && selection != nil && selection.RuntimeVersion == desktopbridge.EmbeddedBrowserRuntime && selection.ProfileName == dshmanager.AppProfileName && filepath.Clean(selection.DataDirectoryPath) == filepath.Clean(config.DSHDataDirectory)
-	}}
+	embeddedService := &embeddedBrowserService{
+		Automation:    automationState,
+		CacheRoot:     config.CacheDirectory,
+		VerifyRelease: embeddedManagedVerifier(),
+		Compatible: func(context.Context) bool {
+			status := host.Status()
+			selection := status.LaunchSelection
+			return embeddedPlatformAvailable() && embeddedRuntimeReady() && selection != nil && selection.RuntimeVersion == desktopbridge.EmbeddedBrowserRuntime && selection.ProfileName == dshmanager.AppProfileName && filepath.Clean(selection.DataDirectoryPath) == filepath.Clean(config.DSHDataDirectory)
+		},
+	}
 	if embeddedRuntimeReady() {
 		acquire := func(directory string) (io.Closer, error) {
 			return dshworkapp.AcquireManagerProcessLock(filepath.Join(directory, "instance.json"))
@@ -675,6 +679,16 @@ func runDaemon(identity string, resources Resources) {
 			NotificationsAvailable:      !nativeNotificationHost.Unavailable(),
 			PetOverlay:                  petOverlayCapabilities,
 		})
+	}
+	embeddedService.OnInstallProgress = func(progress distribution.InstallProgress) {
+		hub.SetTopic("embedded-browser-install", progress)
+		if desktop != nil {
+			desktop.Event.Emit("embedded-browser-install", progress)
+		}
+	}
+	embeddedService.OnInstalled = func(ctx context.Context) {
+		invalidateEmbeddedPublication()
+		hub.SetTopic("capabilities", capabilitiesProvider(ctx))
 	}
 	dshworkapp.SetHostCapabilitiesProvider(hostService, capabilitiesProvider)
 	daemonHostService := &daemon.HostService{HostService: hostService}
