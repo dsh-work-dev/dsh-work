@@ -36,6 +36,30 @@
 .nav-badge { margin-left: auto; padding: 1px 6px; border-radius: var(--radius-tag); background: var(--badge-bg); color: var(--badge-fg); font-size: 11px; font-weight: 500; }
 .nav-picker { display: none; width: 100%; }
 .shell-content { min-height: 0; overflow: auto; scrollbar-gutter: stable; }
+
+/* ---------- macOS overlay scrollbars ---------- */
+html[data-platform="darwin"] .shell-content {
+  scrollbar-gutter: auto;
+}
+html[data-platform="darwin"] :is(.shell-content, .shell-nav)::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+  background: transparent;
+}
+html[data-platform="darwin"] :is(.shell-content, .shell-nav)::-webkit-scrollbar-track,
+html[data-platform="darwin"] :is(.shell-content, .shell-nav)::-webkit-scrollbar-corner {
+  background: transparent;
+}
+html[data-platform="darwin"] :is(.shell-content, .shell-nav)::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: transparent;
+}
+html[data-platform="darwin"] :is(.shell-content, .shell-nav):hover::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text) 24%, transparent);
+}
+html[data-platform="darwin"] :is(.shell-content, .shell-nav)::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--text) 38%, transparent);
+}
 .page { max-width: var(--page-width); margin-inline: auto; padding: var(--space-6) var(--page-pad) var(--space-8); }
 .page-wide { max-width: calc(var(--page-width) + 240px); }
 

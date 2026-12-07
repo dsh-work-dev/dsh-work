@@ -11,7 +11,7 @@ import {
 import type {InstallProgress} from "../../../bindings/github.com/local/dsh-work/internal/embeddedbrowser/distribution/models";
 import {formatRuntimeBytes} from "../../acquisition-view";
 import {useCapabilities, useLocale} from "../../core/reactive/solid";
-import {Button, SettingRow, SettingsGroup, SwitchControl} from "../../design-system/primitives/index";
+import {Button, Icon, SwitchControl} from "../../design-system/primitives/index";
 import {
   defaultSetupAddonSelections,
   resolveSetupAddonVisibility,
@@ -22,6 +22,7 @@ import "./quickstart.css";
 
 export interface QuickStartOverlayProps {
   onDismiss: () => void;
+  reopened?: boolean;
 }
 
 export function QuickStartOverlay(props: QuickStartOverlayProps) {
@@ -37,10 +38,25 @@ export function QuickStartOverlay(props: QuickStartOverlayProps) {
     disposed = true;
   });
 
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && !busy()) {
+      event.preventDefault();
+      void handleSkip();
+    }
+  };
+  window.addEventListener("keydown", onKeyDown);
+  onCleanup(() => window.removeEventListener("keydown", onKeyDown));
+
   const visibility = () => resolveSetupAddonVisibility(capabilities(), selections());
 
   function updateSelections(patch: Partial<SetupAddonSelections>) {
     setSelections((prev) => ({...prev, ...patch}));
+  }
+
+  function handleCardClick(event: MouseEvent, toggle: () => void) {
+    if (busy()) return;
+    if (event.target instanceof Element && event.target.closest(".switch, input, button, a")) return;
+    toggle();
   }
 
   function formatEmbeddedBrowserProgress(state: InstallProgress): string {
@@ -72,6 +88,10 @@ export function QuickStartOverlay(props: QuickStartOverlayProps) {
 
   async function handleSkip() {
     if (busy()) return;
+    if (props.reopened) {
+      props.onDismiss();
+      return;
+    }
     setBusy(true);
     try {
       await SettingsService.SetQuickStartCompleted(true);
@@ -156,6 +176,11 @@ export function QuickStartOverlay(props: QuickStartOverlayProps) {
     updateSelections({computerMode: mode});
   }
 
+  const computerBadgeKey = () =>
+    selections().computerControl && selections().computerMode === "auv"
+      ? "setup.badge.onDemand"
+      : "setup.badge.builtIn";
+
   return (
     <section
       id="quickstart-overlay"
@@ -164,127 +189,178 @@ export function QuickStartOverlay(props: QuickStartOverlayProps) {
       aria-modal="true"
       aria-labelledby="quickstart-title"
     >
-      <div class="quickstart-card">
-        <header class="quickstart-head">
+      <div class="quickstart-panel">
+        <header class="qs-hero">
+          <div class="qs-hero-mark" aria-hidden="true">
+            <img src="/branding/dsh-work-appicon.png" alt="DSH Work" />
+          </div>
           <h1 id="quickstart-title">{t("setup.title")}</h1>
-          <p class="quickstart-subtitle">{t("setup.subtitle")}</p>
+          <p class="qs-subtitle">{t("setup.subtitle")}</p>
         </header>
 
-        <SettingsGroup class="quickstart-addons">
+        <div class="qs-cards" aria-label={t("setup.addonsLabel")}>
           <Show when={visibility().showEmbeddedBrowser}>
-            <SettingRow
-              title={t("setup.addon.browser.title")}
-              detail={t("setup.addon.browser.detail")}
-              trail={
-                <SwitchControl
-                  id="quickstart-addon-browser"
-                  checked={selections().embeddedBrowser}
-                  disabled={busy()}
-                  ariaLabel={t("setup.addon.browser.title")}
-                  onChange={(checked) => updateSelections({embeddedBrowser: checked})}
-                />
-              }
-            />
-          </Show>
-
-          <SettingRow
-            title={t("setup.addon.computer.title")}
-            detail={t("setup.addon.computer.detail")}
-            trail={
-              <SwitchControl
-                id="quickstart-addon-computer"
-                checked={selections().computerControl}
-                disabled={busy()}
-                ariaLabel={t("setup.addon.computer.title")}
-                onChange={(checked) => updateSelections({computerControl: checked})}
-              />
-            }
-          />
-
-          <Show when={visibility().showComputerModes}>
-            <div
-              class="quickstart-modes"
-              role="radiogroup"
-              aria-label={t("setup.addon.computer.modeGroup")}
-            >
-              <label class="quickstart-radio">
-                <input
-                  id="quickstart-computer-mode-official"
-                  type="radio"
-                  name="quickstart-computer-mode"
-                  value="official"
-                  checked={selections().computerMode === "official"}
-                  disabled={busy()}
-                  onChange={() => setComputerMode("official")}
-                />
-                <span class="row-main">
-                  <strong>{t("setup.addon.computer.official.title")}</strong>
-                  <p>{t("setup.addon.computer.official.detail")}</p>
-                </span>
-              </label>
-
-              <label class="quickstart-radio">
-                <input
-                  id="quickstart-computer-mode-auv"
-                  type="radio"
-                  name="quickstart-computer-mode"
-                  value="auv"
-                  checked={selections().computerMode === "auv"}
-                  disabled={busy()}
-                  onChange={() => setComputerMode("auv")}
-                />
-                <span class="row-main">
-                  <strong>{t("setup.addon.computer.auv.title")}</strong>
-                  <p>{t("setup.addon.computer.auv.detail")}</p>
-                </span>
-              </label>
+            <div class={selections().embeddedBrowser ? "qs-card is-selected" : "qs-card"}>
+              <div
+                class="qs-card-head"
+                onClick={(e) => handleCardClick(e, () => updateSelections({embeddedBrowser: !selections().embeddedBrowser}))}
+              >
+                <div class="qs-card-icon" aria-hidden="true">
+                  <Icon name="globe" />
+                </div>
+                <div class="qs-card-body">
+                  <div class="qs-card-title-row">
+                    <strong>{t("setup.addon.browser.title")}</strong>
+                    <span class="qs-pill">{t("setup.badge.downloadSize")}</span>
+                  </div>
+                  <p class="qs-card-desc">{t("setup.addon.browser.detail")}</p>
+                </div>
+                <div class="qs-card-toggle">
+                  <SwitchControl
+                    id="quickstart-addon-browser"
+                    checked={selections().embeddedBrowser}
+                    disabled={busy()}
+                    ariaLabel={t("setup.addon.browser.title")}
+                    onChange={(checked) => updateSelections({embeddedBrowser: checked})}
+                  />
+                </div>
+              </div>
             </div>
           </Show>
 
-          <SettingRow
-            title={t("setup.addon.pet.title")}
-            detail={t("setup.addon.pet.detail")}
-            trail={
-              <SwitchControl
-                id="quickstart-addon-pet"
-                checked={selections().desktopPet}
-                disabled={busy()}
-                ariaLabel={t("setup.addon.pet.title")}
-                onChange={(checked) => updateSelections({desktopPet: checked})}
-              />
-            }
-          />
-        </SettingsGroup>
+          <div class={selections().computerControl ? "qs-card is-selected" : "qs-card"}>
+            <div
+              class="qs-card-head"
+              onClick={(e) => handleCardClick(e, () => updateSelections({computerControl: !selections().computerControl}))}
+            >
+              <div class="qs-card-icon" aria-hidden="true">
+                <Icon name="monitor" />
+              </div>
+              <div class="qs-card-body">
+                <div class="qs-card-title-row">
+                  <strong>{t("setup.addon.computer.title")}</strong>
+                  <span class="qs-pill">{t(computerBadgeKey())}</span>
+                </div>
+                <p class="qs-card-desc">{t("setup.addon.computer.detail")}</p>
+              </div>
+              <div class="qs-card-toggle">
+                <SwitchControl
+                  id="quickstart-addon-computer"
+                  checked={selections().computerControl}
+                  disabled={busy()}
+                  ariaLabel={t("setup.addon.computer.title")}
+                  onChange={(checked) => updateSelections({computerControl: checked})}
+                />
+              </div>
+            </div>
 
-        <Show when={progressText()}>
-          <p class="quickstart-progress" role="status" aria-live="polite">
-            {progressText()}
-          </p>
-        </Show>
+            <Show when={visibility().showComputerModes}>
+              <div
+                class="qs-mode-grid"
+                role="radiogroup"
+                aria-label={t("setup.addon.computer.modeGroup")}
+              >
+                <label class={selections().computerMode === "official" ? "qs-mode-option is-active" : "qs-mode-option"}>
+                  <input
+                    id="quickstart-computer-mode-official"
+                    type="radio"
+                    name="quickstart-computer-mode"
+                    value="official"
+                    checked={selections().computerMode === "official"}
+                    disabled={busy()}
+                    onChange={() => setComputerMode("official")}
+                  />
+                  <span class="qs-mode-content">
+                    <strong>{t("setup.addon.computer.official.title")}</strong>
+                    <span>{t("setup.addon.computer.official.detail")}</span>
+                  </span>
+                </label>
 
-        <footer class="quickstart-actions">
-          <Button
-            id="quickstart-apply"
-            variant="primary"
-            disabled={busy()}
-            onClick={() => void handleApply()}
-          >
-            {t("setup.autoStart")}
-          </Button>
-          <Button
-            id="quickstart-skip"
-            variant="quiet"
-            disabled={busy()}
-            onClick={() => void handleSkip()}
-          >
-            {t("setup.skip")}
-          </Button>
+                <label class={selections().computerMode === "auv" ? "qs-mode-option is-active" : "qs-mode-option"}>
+                  <input
+                    id="quickstart-computer-mode-auv"
+                    type="radio"
+                    name="quickstart-computer-mode"
+                    value="auv"
+                    checked={selections().computerMode === "auv"}
+                    disabled={busy()}
+                    onChange={() => setComputerMode("auv")}
+                  />
+                  <span class="qs-mode-content">
+                    <strong>{t("setup.addon.computer.auv.title")}</strong>
+                    <span>{t("setup.addon.computer.auv.detail")}</span>
+                  </span>
+                </label>
+              </div>
+            </Show>
+          </div>
+
+          <div class={selections().desktopPet ? "qs-card is-selected" : "qs-card"}>
+            <div
+              class="qs-card-head"
+              onClick={(e) => handleCardClick(e, () => updateSelections({desktopPet: !selections().desktopPet}))}
+            >
+              <div class="qs-card-icon" aria-hidden="true">
+                <Icon name="sparkles" />
+              </div>
+              <div class="qs-card-body">
+                <div class="qs-card-title-row">
+                  <strong>{t("setup.addon.pet.title")}</strong>
+                  <span class="qs-pill">{t("setup.badge.noDownload")}</span>
+                </div>
+                <p class="qs-card-desc">{t("setup.addon.pet.detail")}</p>
+              </div>
+              <div class="qs-card-toggle">
+                <SwitchControl
+                  id="quickstart-addon-pet"
+                  checked={selections().desktopPet}
+                  disabled={busy()}
+                  ariaLabel={t("setup.addon.pet.title")}
+                  onChange={(checked) => updateSelections({desktopPet: checked})}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <footer class="qs-footer">
+          <Show when={progressText()}>
+            <p class="qs-progress" role="status" aria-live="polite">
+              <Icon name="loader" class="qs-spinner" />
+              <span>{progressText()}</span>
+            </p>
+          </Show>
+
+          <div class="qs-actions">
+            <Button
+              id="quickstart-apply"
+              variant="primary"
+              class="qs-cta"
+              disabled={busy()}
+              onClick={() => void handleApply()}
+            >
+              {t("setup.autoStart")}
+            </Button>
+            <Button
+              id="quickstart-skip"
+              variant="quiet"
+              class="qs-skip"
+              disabled={busy()}
+              onClick={() => void handleSkip()}
+            >
+              {props.reopened ? t("setup.close") : t("setup.skip")}
+            </Button>
+          </div>
         </footer>
       </div>
     </section>
   );
 }
 
-export function mountQuickStart(container: HTMLElement, onDismiss: () => void): () => void {
-  return render(() => <QuickStartOverlay onDismiss={onDismiss} />, container);
+export function mountQuickStart(
+  container: HTMLElement,
+  onDismiss: () => void,
+  options?: {reopened?: boolean},
+): () => void {
+  return render(() => <QuickStartOverlay onDismiss={onDismiss} reopened={options?.reopened} />, container);
 }

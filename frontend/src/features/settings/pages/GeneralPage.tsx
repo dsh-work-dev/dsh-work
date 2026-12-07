@@ -144,6 +144,19 @@ export function GeneralPage(props: GeneralPageProps) {
                   </select>
                 }
               />
+              <SettingRow
+                title={t("general.quickStart")}
+                detail={t("general.quickStartDetail")}
+                trail={
+                  <Button
+                    id="settings-open-quickstart"
+                    disabled={busy()}
+                    onClick={() => window.dispatchEvent(new CustomEvent("dsh-work:open-quickstart"))}
+                  >
+                    {t("general.quickStartAction")}
+                  </Button>
+                }
+              />
             </SettingsGroup>
           </SettingsSection>
 

@@ -1,15 +1,29 @@
 /* Shell chrome around the framed DSH document. */
+html[data-shell] { --shell-bar-height: 40px; }
+html[data-platform="darwin"] { --shell-bar-height: 46px; }
 html[data-shell] body { display: flex; flex-direction: column; height: 100vh; margin: 0; overflow: hidden; }
 html[data-shell] #host-surface { flex: 1; min-height: 0; overflow: auto; }
-/* While DSH loads behind it, the startup surface covers the frame below the 40px bar. */
-html[data-shell][data-shell-framed] #host-surface:not([hidden]) { position: fixed; inset: 40px 0 0 0; z-index: 10; }
+/* While DSH loads behind it, the startup surface covers the frame below the top bar. */
+html[data-shell][data-shell-framed] #host-surface:not([hidden]) { position: fixed; inset: var(--shell-bar-height, 40px) 0 0 0; z-index: 10; }
 
 .shell-bar {
   position: relative; z-index: 20;
-  flex: none; display: flex; align-items: center; height: 40px;
+  flex: none; display: flex; align-items: center; height: var(--shell-bar-height, 40px);
   user-select: none;
 }
-html[data-platform="darwin"]:not([data-shell-fullscreen]) .shell-bar { padding-left: 78px; }
+html[data-platform="darwin"] .shell-bar { height: 46px; padding-left: 78px; padding-right: 12px; }
+html[data-platform="darwin"][data-shell-fullscreen] .shell-bar { padding-left: 12px; }
+html[data-platform="darwin"] .shell-brand { display: none; }
+html[data-platform="darwin"] .shell-menubar { display: none; }
+.shell-utility-button {
+  display: none;
+  width: 30px; height: 30px; border: 0; padding: 0; border-radius: var(--radius-control);
+  background: transparent; color: inherit; cursor: default; --wails-draggable: no-drag;
+}
+html[data-platform="darwin"] .shell-utility-button { display: grid; place-items: center; }
+.shell-utility-button svg { width: 16px; height: 16px; }
+.shell-utility-button:hover { background: var(--bar-hover); }
+.shell-utility-button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 /* Native non-client regions (composition hosting): Windows hit-tests the caption and
    caption buttons, giving native drag, double-click maximise and Snap layouts. */
 .shell-brand { padding: 0 12px; font-size: var(--fs-control); font-weight: 600; --wails-non-client-region: caption; --wails-draggable: drag; align-self: stretch; display: flex; align-items: center; }
@@ -89,7 +103,7 @@ html[data-shell]:not([data-shell-framed]) body { background: var(--canvas); }
 .shell-menu-trailing svg { width: 14px; height: 14px; }
 .shell-menu-separator { height: 1px; margin: 4px 6px; background: var(--line); }
 .shell-toast {
-  position: fixed; z-index: 30; top: 48px; left: 50%; transform: translateX(-50%); max-width: min(480px, calc(100vw - 32px));
+  position: fixed; z-index: 30; top: calc(var(--shell-bar-height, 40px) + 8px); left: 50%; transform: translateX(-50%); max-width: min(480px, calc(100vw - 32px));
   padding: 8px 14px; border-radius: var(--popup-radius, var(--radius-group)); font-family: var(--font-body); font-size: var(--fs-control);
   background: var(--popup-bg, var(--group-bg)); color: var(--text); border: var(--dialog-border); box-shadow: var(--popup-shadow, var(--dialog-shadow), 0 8px 24px rgb(0 0 0 / 14%));
   backdrop-filter: blur(24px);
@@ -98,7 +112,7 @@ html[data-shell]:not([data-shell-framed]) body { background: var(--canvas); }
 
 /* Settings is a modal surface inside the workbench; DSH stays mounted beneath it. */
 html[data-shell] #manager-surface:not([hidden]) {
-  position: fixed; z-index: 10; inset: 40px 0 0; height: auto; min-height: 0;
+  position: fixed; z-index: 10; inset: var(--shell-bar-height, 40px) 0 0; height: auto; min-height: 0;
   background: var(--canvas);
 }
 .manager-back { margin-bottom: var(--space-3); }

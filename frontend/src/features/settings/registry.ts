@@ -53,7 +53,7 @@ export const settingsNavGroups: readonly SettingsNavGroup[] = [
 ];
 
 export const settingsNavItems: readonly SettingsNavItem[] = [
-  {id: "settings", group: "general", labelKey: "manager.general", icon: "settings", keywords: ["language", "locale", "startup", "rollback", "语言", "启动", "回滚", "言語"]},
+  {id: "settings", group: "general", labelKey: "manager.general", icon: "settings", keywords: ["language", "locale", "startup", "rollback", "quick start", "onboarding", "语言", "启动", "回滚", "快速开始", "言語", "クイックスタート"]},
   {id: "notifications", group: "general", labelKey: "manager.notifications", icon: "bell", keywords: ["toast", "alert", "approval", "通知", "提醒"]},
   {id: "themes", group: "appearance", labelKey: "manager.themes", icon: "sparkles", keywords: ["theme", "dark", "light", "mode", "color", "custom", "主题", "外观", "深色", "浅色", "テーマ"]},
   {id: "splash", group: "appearance", labelKey: "manager.splash", icon: "image", keywords: ["whale", "video", "image", "boot", "启动画面", "开屏", "スプラッシュ"]},

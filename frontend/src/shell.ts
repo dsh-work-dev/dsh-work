@@ -106,21 +106,30 @@ export function mountShell() {
     quickStartContainer = undefined;
     void embeddedBrowser.setOcclusion("quickstart", false).catch(report("resume browser"));
   };
+  const openQuickStart = (reopened = false) => {
+    if (quickStartContainer) return;
+    if (settingsOpen) closeSettingsPanel();
+    const container = document.createElement("div");
+    container.className = "quickstart-host";
+    document.body.append(container);
+    quickStartContainer = container;
+    void embeddedBrowser.setOcclusion("quickstart", true).catch(report("pause browser"));
+    quickStartDispose = mountQuickStart(
+      container,
+      () => {
+        closeQuickStart();
+        if (!frame.hidden) frame.contentWindow?.focus();
+      },
+      {reopened},
+    );
+  };
   const maybeShowQuickStart = () => {
     if (quickStartChecked || quickStartDismissed) return;
     quickStartChecked = true;
     void SettingsService.GetQuickStartCompleted()
       .then((completed) => {
         if (!shouldShowQuickStart({framed: menuState.framed, quickStartCompleted: completed, dismissed: quickStartDismissed})) return;
-        const container = document.createElement("div");
-        container.className = "quickstart-host";
-        document.body.append(container);
-        quickStartContainer = container;
-        void embeddedBrowser.setOcclusion("quickstart", true).catch(report("pause browser"));
-        quickStartDispose = mountQuickStart(container, () => {
-          closeQuickStart();
-          if (!frame.hidden) frame.contentWindow?.focus();
-        });
+        openQuickStart(false);
       })
       .catch(report("check quick start state"));
   };
@@ -213,8 +222,20 @@ export function mountShell() {
     else if (frame.hidden) hostSurface?.focus();
     else frame.contentWindow?.focus();
   }, () => { void embeddedBrowser.closeMenu().catch(report("resume browser")); });
+  const settingsButton = document.createElement("button");
+  settingsButton.type = "button";
+  settingsButton.className = "shell-utility-button";
+  settingsButton.dataset.shellUtility = "settings";
+  settingsButton.append(icon("settings"));
+  const labelSettingsButton = () => {
+    const label = t("shell.menu.settings");
+    settingsButton.title = label;
+    settingsButton.setAttribute("aria-label", label);
+  };
+  labelSettingsButton();
+  settingsButton.addEventListener("click", () => void ShellService.OpenSettings("settings").catch(report("open settings")));
   menuBar.render(menuState);
-  bar.append(brand, menuBar.element, statusSlot, drag, modalMask, controls);
+  bar.append(brand, menuBar.element, statusSlot, drag, settingsButton, modalMask, controls);
   document.body.prepend(bar);
   document.body.append(toast.element);
   document.body.append(frame);
@@ -224,20 +245,13 @@ export function mountShell() {
   let settingsRound=0;
   let overviewOpen = false;
   let sidebarWidth = 0;
-  // The sidebar client reports pending/running from DSH's own session store; offline comes from the Host lifecycle.
-  let overviewActivity = {pending:0,running:false};
+  // Offline comes from the Host lifecycle and is forwarded to DSH's sidebar badge.
   let overviewOffline = true;
   let overview: ReturnType<typeof mountOverview> | undefined;
   const overviewPanel = document.createElement("section");
   overviewPanel.className = "overview-shell"; overviewPanel.hidden = true;
   const overviewContent = document.createElement("div"); overviewPanel.append(overviewContent);
-  const overviewToggle = document.createElement("button");
-  overviewToggle.type = "button"; overviewToggle.className = "shell-overview-toggle";
-  overviewToggle.append(icon("layout-dashboard"));
-  const overviewLabel = () => t("overview.title");
-  const labelOverview = () => {overviewToggle.title=overviewLabel();overviewToggle.setAttribute("aria-label",overviewLabel());};
-  labelOverview(); subscribeLocale(labelOverview);
-  bar.insertBefore(overviewToggle,drag); document.body.append(overviewPanel);
+  document.body.append(overviewPanel);
   let settingsOpen = false;
   let overviewVisit = 0;
   let externalSessionRequest = "";
@@ -257,7 +271,6 @@ export function mountShell() {
   const syncOverview = () => {
     overviewPanel.hidden = !overviewOpen || settingsOpen;
     overviewPanel.style.left = `${frame.hidden ? 0 : sidebarWidth}px`;
-    overviewToggle.setAttribute("aria-pressed",String(!overviewPanel.hidden));
     overview?.setVisible(overviewOpen && !settingsOpen);
     if (hostSurface) {
       hostSurface.inert = settingsOpen || overviewOpen;
@@ -300,11 +313,8 @@ export function mountShell() {
     });
   };
   const syncOverviewBadge = () => {
-    overviewToggle.dataset.attention = overviewActivity.pending ? "pending" : overviewOffline ? "offline" : overviewActivity.running ? "running" : "none";
-    overviewToggle.dataset.badge = overviewActivity.pending ? String(Math.min(999, overviewActivity.pending)) : overviewOffline ? "!" : "";
     sendFrameMessage({type:"dsh-work/overview-badge",offline:overviewOffline});
   };
-  overviewToggle.onclick = () => overviewPanel.hidden && !overviewOpening ? openOverview() : closeOverview();
   // Overview navigation is local to this window; Pet commands acknowledge the daemon.
   const sessionRequests = new Map<string, (error?: string) => void>();
   overview = mountOverview(overviewContent, {
@@ -456,6 +466,7 @@ export function mountShell() {
   });
   document.getElementById("manager-close")?.addEventListener("click", closeSettingsPanel);
   window.addEventListener("dsh-work:settings-open", openSettingsPanel);
+  window.addEventListener("dsh-work:open-quickstart", () => openQuickStart(true));
   window.addEventListener("dsh-work:appearance", sendAppearance);
   sendAppearance();
   Events.On("settings-close", closeSettingsPanel);
@@ -464,6 +475,7 @@ export function mountShell() {
 
   subscribeLocale(() => {
     menuBar.render(menuState);
+    labelSettingsButton();
     controls.querySelectorAll<HTMLElement>("[data-label-key]").forEach(button => button.setAttribute("aria-label", t(button.dataset.labelKey!)));
     void syncMaximised();
   });
@@ -501,7 +513,6 @@ export function mountShell() {
   const replaceFrame=(url:string,force=false)=>{
     if(!force&&desiredWorkerURL===url)return;
     if (!url || desiredWorkerURL !== url) {
-      overviewActivity = {pending: 0, running: false};
       syncOverviewBadge();
     }
     desiredWorkerURL=url;
@@ -563,7 +574,7 @@ export function mountShell() {
       }
       if (event.data.type === "dsh-work/open-overview") {openOverview();return;}
       if (event.data.type === "dsh-work/overview-activity" && Number.isInteger(event.data.pending) && event.data.pending >= 0 && typeof event.data.running === "boolean") {
-        overviewActivity = {pending:Math.min(event.data.pending,9999),running:event.data.running};syncOverviewBadge();return;
+        syncOverviewBadge();return;
       }
       if (event.data.type === "dsh-work/close-overview") {closeOverview();return;}
       if (event.data.type === "dsh-work/overview-geometry" && typeof event.data.sidebarWidth === "number" && Number.isFinite(event.data.sidebarWidth)) {
