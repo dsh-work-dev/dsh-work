@@ -109,19 +109,24 @@ ${D} [data-question-key] :is([role="radio"], [role="checkbox"])[aria-checked="tr
 ${D} [data-question-key] :is([role="radio"], [role="checkbox"])[aria-checked="true"] > :first-child {
   background-color: var(--dsh-work-marker-bg) !important; color: var(--dsh-work-marker-fg) !important; }
 /* L-shaped host window frame: title bar and left sidebar form one continuous surface,
-   while the right workspace pane is framed cleanly on its top and left inner corner. */
-html[data-windows-titlebar] div[style*="--dsh-windows-sidebar-width"] {
-  --dsh-windows-content-radius: var(--dsw-radius-m, 12px);
+   while the right workspace pane is framed cleanly on its top and left inner corner
+   using the exact same --radius-group (--dsw-radius-panel) radius as Settings & Overview. */
+html[data-dsh-work-lframe] div[style*="grid-template-columns"] {
+  background: var(--dsw-specific-sidebar-fill) !important;
 }
-html[data-windows-titlebar] div[style*="--dsh-windows-sidebar-width"] > :nth-child(2) {
-  border-top: 1px solid var(--dsw-alias-border-l1);
-  border-left: 1px solid var(--dsw-alias-border-l1);
-  border-top-left-radius: var(--dsw-radius-m, 12px);
-  box-sizing: border-box;
+html[data-dsh-work-lframe] div[style*="grid-template-columns"] > :nth-child(1) {
+  border-right: 0 !important;
 }
-html[data-windows-titlebar] div[style*="--dsh-windows-sidebar-width"][data-sidebar-collapsed] > :nth-child(2) {
-  border-left: 0;
-  border-top-left-radius: 0;
+html[data-dsh-work-lframe] div[style*="grid-template-columns"] > :nth-child(2) {
+  background: var(--dsw-alias-bg-base) !important;
+  border-top: 1px solid var(--dsw-alias-border-l1) !important;
+  border-left: 1px solid var(--dsw-alias-border-l1) !important;
+  border-top-left-radius: var(--dsw-radius-panel, 0px) !important;
+  box-sizing: border-box !important;
+}
+html[data-dsh-work-lframe] div[style*="grid-template-columns"][data-sidebar-collapsed] > :nth-child(2) {
+  border-left: 0 !important;
+  border-top-left-radius: 0 !important;
 }
 `;
 // Mark the buttons and fields DSH draws as framed controls so the sheet can give
@@ -642,8 +647,7 @@ window.__ModuleLoader__.load({id: '@dsh-work/shell', factory: () => ({
   inject: ['shortcuts'],
   apply(ctx) {
     if (window.parent && window.parent !== window) {
-      document?.documentElement?.setAttribute?.('data-windows-titlebar', '');
-      document?.documentElement?.style?.setProperty?.('--dsh-windows-titlebar-height', '0px');
+      document?.documentElement?.setAttribute?.('data-dsh-work-lframe', '');
     }
     connectShell(ctx);
     installLinkPolicy();
