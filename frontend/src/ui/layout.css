@@ -71,7 +71,7 @@ html[data-platform="darwin"] :is(.shell-content, .shell-nav)::-webkit-scrollbar-
 .page-head h1 { margin-right: auto; font: var(--title-weight) var(--fs-title)/1.25 var(--font-heading); letter-spacing: var(--title-tracking); overflow-wrap: anywhere; }
 
 /* ---------- sections ---------- */
-.section + .section, .section + .group, .group + .section, .notice + .section, .section + .notice { margin-top: var(--space-5); }
+.section + .section, .section + .group, .group + .section, .group + .group, .notice + .section, .section + .notice, .notice + .group, .group + .notice { margin-top: var(--space-5); }
 .section-head { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; min-height: var(--control-h); margin-bottom: var(--space-2); }
 .section-head h2 { margin-right: auto; font: var(--heading-weight) var(--fs-section)/1.4 var(--font-heading); }
 .section-head > h2:has(+ .note) { margin-right: 0; }
