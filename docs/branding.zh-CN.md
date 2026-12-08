@@ -1,4 +1,4 @@
-[English](../branding.md) | 简体中文 | [日本語](../ja-JP/branding.md)
+[English](branding.md) | 简体中文 | [日本語](branding.ja-JP.md)
 
 # 名称与品牌使用
 
@@ -40,4 +40,4 @@ DSH Work 是 DeepSeek Harness（DSH）的桌面宿主。描述两者关系时应
 
 ## 代码许可与品牌授权
 
-[LICENSE](../../LICENSE) 仅规范版权许可，不授予任何商标许可或背书。品牌使用授权申请请通过[许可咨询渠道](COMMERCIAL.md#申请例外许可)提交。仅在经权利人核实的情况下使用注册商标符号。误导性品牌使用按 [enforcement.md](enforcement.md) 处理。
+[LICENSE](../LICENSE) 仅规范版权许可，不授予任何商标许可或背书。品牌使用授权申请请通过[许可咨询渠道](../COMMERCIAL.zh-CN.md#申请例外许可)提交。仅在经权利人核实的情况下使用注册商标符号。误导性品牌使用按 [enforcement.zh-CN.md](enforcement.zh-CN.md) 处理。

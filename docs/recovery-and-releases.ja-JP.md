@@ -1,4 +1,4 @@
-[English](../recovery-and-releases.md) | [简体中文](../zh-CN/recovery-and-releases.md) | 日本語
+[English](recovery-and-releases.md) | [简体中文](recovery-and-releases.zh-CN.md) | 日本語
 
 # バージョンリカバリーとリリースチャネル
 

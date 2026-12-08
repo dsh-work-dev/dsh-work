@@ -1,4 +1,4 @@
-English | [简体中文](docs/zh-CN/CONTRIBUTING.md) | [日本語](docs/ja-JP/CONTRIBUTING.md)
+English | [简体中文](CONTRIBUTING.zh-CN.md) | [日本語](CONTRIBUTING.ja-JP.md)
 
 # Contributing to DSH Work
 

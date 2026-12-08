@@ -1,15 +1,15 @@
-[English](../licensing.md) | [简体中文](../zh-CN/licensing.md) | 日本語
+[English](licensing.md) | [简体中文](licensing.zh-CN.md) | 日本語
 
 # ライセンス
 
-DSH Work は `AGPL-3.0-only`（[LICENSE](../../LICENSE)、未改変の AGPLv3 本文、バージョン 3 のみ）でライセンスされています。例外を必要とする利用には、関係する著作権者からの明示的な [書面による許諾](COMMERCIAL.md) が必要です。
+DSH Work は `AGPL-3.0-only`（[LICENSE](../LICENSE)、未改変の AGPLv3 本文、バージョン 3 のみ）でライセンスされています。例外を必要とする利用には、関係する著作権者からの明示的な [書面による許諾](../COMMERCIAL.ja-JP.md) が必要です。
 
 ## 適用範囲と別ライセンスコンポーネント
 
 ファイルまたはコンポーネントが別ライセンスを明示していない限り、プロジェクト所有のソース、ドキュメント、およびアセットには `AGPL-3.0-only` が適用されます。
 - `browser-extension/` は `Apache-2.0` ライセンスを維持します（`browser-extension/LICENSE`、`browser-extension/NOTICE`、`browser-extension/PROVENANCE.txt`）。
 - サードパーティ依存関係、外部 DSH ランタイム、およびユーザープラグインはそれぞれのライセンスを維持します。
-- コードライセンスは商標権を付与しません。詳細は [branding.md](branding.md) を参照してください。
+- コードライセンスは商標権を付与しません。詳細は [branding.ja-JP.md](branding.ja-JP.md) を参照してください。
 
 ## 配布およびネットワーク利用
 

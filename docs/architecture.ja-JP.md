@@ -1,4 +1,4 @@
-[English](../architecture.md) | [简体中文](../zh-CN/architecture.md) | 日本語
+[English](architecture.md) | [简体中文](architecture.zh-CN.md) | 日本語
 
 # アーキテクチャ
 

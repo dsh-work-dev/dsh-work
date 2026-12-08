@@ -1,4 +1,4 @@
-[English](../branding.md) | [简体中文](../zh-CN/branding.md) | 日本語
+[English](branding.md) | [简体中文](branding.zh-CN.md) | 日本語
 
 # 名称およびブランド使用
 
@@ -40,4 +40,4 @@ DSH Work は DeepSeek Harness (DSH) 向けのデスクトップホストです�
 
 ## コードライセンスとブランド許諾
 
-[LICENSE](../../LICENSE) は著作権上の許諾のみを規律し、商標ライセンスや推奨は付与しません。ブランド使用許諾の申請は [ライセンス問い合わせチャネル](COMMERCIAL.md#例外の申請) から行ってください。登録商標記号は権利者によって確認された場合にのみ使用してください。誤認を招くブランド使用については [enforcement.md](enforcement.md) に従って対応します。
+[LICENSE](../LICENSE) は著作権上の許諾のみを規律し、商標ライセンスや推奨は付与しません。ブランド使用許諾の申請は [ライセンス問い合わせチャネル](../COMMERCIAL.ja-JP.md#例外の申請) から行ってください。登録商標記号は権利者によって確認された場合にのみ使用してください。誤認を招くブランド使用については [enforcement.ja-JP.md](enforcement.ja-JP.md) に従って対応します。

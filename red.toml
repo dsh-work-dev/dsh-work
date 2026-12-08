@@ -6,7 +6,11 @@ paths = [
   "README.zh-CN.md",
   "README.ja-JP.md",
   "CONTRIBUTING.md",
+  "CONTRIBUTING.zh-CN.md",
+  "CONTRIBUTING.ja-JP.md",
   "COMMERCIAL.md",
+  "COMMERCIAL.zh-CN.md",
+  "COMMERCIAL.ja-JP.md",
   "AGENTS.md",
   "docs/**"
 ]

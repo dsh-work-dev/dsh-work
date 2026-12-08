@@ -1,4 +1,4 @@
-[English](../ui-spec.md) | 简体中文 | [日本語](../ja-JP/ui-spec.md)
+[English](ui-spec.md) | 简体中文 | [日本語](ui-spec.ja-JP.md)
 
 # UI 规格
 
@@ -27,7 +27,7 @@
   - `src/core/theme/` — 声明式 `ThemeManifest` 结构、带 WCAG 4.5:1 对比度护栏的运行时 Token 编译器，以及 `dsh-theme.ts` DSH iframe token 映射器。
   - `src/design-system/styles/` — 纯 CSS 级联层（`@layer reset, tokens, base, primitives, layout, features, themes`）。
   - 原样保留的纯 TS 引擎：`whale-sim.ts`（启动界面 Character Tide Canvas）、`pet_player.ts`（宠物 Canvas/WebM）与 `SortableJS`（Overview 布局排序）。
-- **视图层**：**SolidJS 2.0** + 无样式无障碍原语（`@ark-ui/solid` 或 `@kobalte/core` v2）用于复杂浮层（`Dialog`、`Select`、`DropdownMenu`、`Tabs`、`Slider`、`Tooltip`）。标准控件（`Button`、`Input`、`Tag`、`ProgressBar`、`SettingRow`、`Notice`、`OperationLog`）直接使用语义化 HTML + CSS token。Solid 2.0 功能模块位于 `src/features/overview/`（`OverviewDashboard.tsx`、`ConversationTiles.tsx`、`UsageTiles.tsx`、`EnvironmentTiles.tsx`）与 `src/features/settings/`（`CapabilityNotice.tsx`、`ThemesPage.tsx`、`PrivacyPage.tsx` 以及 `pages/{GeneralPage,NotificationsPage,DiagnosticsPage,AboutPage}.tsx`）。
+- **视图层**：**SolidJS 2.0** + 无样式无障碍原语（`@ark-ui/solid` 或 `@kobalte/core` v2）用于复杂浮层（`Dialog`、`Select`、`DropdownMenu`、`Tabs`、`Slider`、`Tooltip`）。标准控件（`Button`、`Input`、`Tag`、`ProgressBar`、`SettingRow`、`Notice`、`OperationLog`）直接使用语义化 HTML + CSS token。Solid 2.0 功能模块位于 `src/features/overview/`（`OverviewDashboard.tsx`、`ConversationTiles.tsx`、`UsageTiles.tsx`、`EnvironmentTiles.tsx`）与 `src/features/settings/`（`CapabilityNotice.tsx`、`ThemesPage.tsx`、`PrivacyPage.tsx` 以及 `pages/{NotificationsPage,DiagnosticsPage,AboutPage,RuntimesPage,ProfilesPage,PluginsPage,BrowserPage,ComputerPage,PetsPage,SplashPage,StoragePage}.tsx`）。
 
 ## 设计系统与双层主题引擎
 
@@ -66,8 +66,8 @@
 
 ## 工作台外壳
 
-- 无边框窗口搭配 40 px 自定义顶栏，与 DSH 侧边栏共享表面底色。
-- 包含：品牌图标、菜单栏（`File`、`View`、`Settings`、`Help`）、显式 **状态胶囊槽位（Status Pill slot）**（承载 Overview 徽标、浏览器控制活跃指示器与更新圆点 —— 外部功能向 shell store 发布状态，不得直接修改 `.shell-bar` DOM）、拖拽标题区域（`--wails-non-client-region: caption`）以及原生命中测试的最小化/最大化/关闭按钮。
+- 无边框窗口搭配 40 px 自定义顶栏，与左侧导航栏共享表面底色形成连续的 L 型外框（macOS 使用紧凑融合式混合标题栏，左侧红黄绿窗口按钮与右侧设置齿轮按钮垂直居中对齐）。右侧主区域（`DSH`、`Settings`、`Overview`）拥有自身连续的顶边与左边线及统一的内角圆角（`--radius-group` / `--dsw-radius-panel`）。
+- 在 Windows/Linux 上，顶栏包含：品牌图标、菜单栏（`File`、`View`、`Settings`、`Help`）、显式 **状态胶囊槽位（Status Pill slot）**（承载浏览器控制活跃指示器与更新圆点 —— 外部功能向 shell store 发布状态，不得直接修改 `.shell-bar` DOM）、拖拽标题区域（`--wails-non-client-region: caption`）以及原生命中测试的最小化/最大化/关闭按钮。在 macOS 上，窗口内菜单栏由原生 macOS 系统菜单栏替代（`internal/desktopapp/menu_darwin.go`：`DSH Work`、`Edit`、`View`、`Window`、`Help`）。
 - 即使正在 DSH 中输入，按 `Alt` 或 `F10` 仍可聚焦菜单。当 DSH 打开模态对话框时，顶栏同步应用相同的变暗遮罩。
 - Settings 作为浮层面板在 40 px 顶栏下方打开，DSH 保持挂载于底层。点击 `Back to workbench` 或按 `Esc` 关闭。
 
@@ -82,16 +82,15 @@
 
 ### 导航与可扩展性
 
-Settings 采用 **6 个单一概念分组**，配合由声明式设置注册表驱动的顶层 **快速搜索（`⌘K` / `Ctrl+K`）**：
+Settings 采用 **5 个单一概念分组**，配合由声明式设置注册表驱动的顶层 **快速搜索（`⌘K` / `Ctrl+K`）**：
 
 | 分组 | 页面 | 后续扩展归属 |
 |---|---|---|
-| **General** | General（语言、启动失败策略）、Notifications | 快捷键、通用行为 |
-| **Appearance** | Themes（可视化画廊 + 模式选择 + 未来自定义主题入口）、Splash、Pets | 字体、密度、布局偏好 |
+| **Appearance** | Themes（模式选择、带分类筛选与 JSON 导入的可视化主题画廊）、Splash、Pets | 字体、密度、布局偏好 |
 | **Automation** | Browser、Computer | 更多 Agent 工具与集成 |
-| **Environment** | Runtimes（DSH 与 Node）、Profiles（列表 -> 详情、备份、Import from DSH）、Plugins（第三方、Upgrade All、官方加载器树、内置组件） | 代理、环境变量、模型提供商 |
+| **Environment** | Runtimes（DSH 与 Node、启动失败回滚策略）、Profiles（列表 -> 详情、备份、Import from DSH）、Plugins（第三方、Upgrade All、官方加载器树、内置组件） | 代理、环境变量、模型提供商 |
 | **Security** | Permissions（浏览器/电脑站点与应用规则、确认类别、授权时长、活动历史）、Privacy（受管 Profile 隐私契约状态） | 沙箱、审计控制 |
-| **System** | Storage（App data 与 User data 路径及迁移）、Diagnostics（7 天问题、详细日志、导出诊断包）、About（版本、更新通道与安装器） | CLI 工具、维护 |
+| **System** | 偏好与通知（语言、桌面通知）、Storage（App data 与 User data 路径及迁移）、Diagnostics（7 天问题、详细日志、导出诊断包）、About（版本、快速开始、更新通道与安装器） | CLI 工具、维护 |
 
 内容较重的页面（`Browser`、`Computer`、`Plugins`）使用页内子标签（`Setup` / `Components` 等）避免冗长滚动墙。切换分区时保留选中项、滚动位置与返回焦点。
 
@@ -103,11 +102,11 @@ Settings 采用 **6 个单一概念分组**，配合由声明式设置注册表�
 - 操作错误显示在触发该操作的控件旁；失败的操作日志自动展开。临时成功提示 5 s 后自动清除，但不清除活跃错误或进度。
 - `features/settings/CapabilityNotice.tsx`（由 `core/capabilities.ts` 驱动）针对不可用能力展示直白的可用性与引导提示，避免在点击时暴露原始平台错误。
 - 当内置浏览器报告 `CEF_INSTALL_MISSING` 时，原位引导卡片（`internal/desktopbridge/embedded_browser.js` + `frontend/src/embedded-browser.ts`）与 Settings -> Browser 中的一键安装行（`frontend/src/features/settings/pages/BrowserPage.tsx`）会调用 `EmbeddedBrowserService.GetComponentInstallState` / `InstallComponent`，流式展示 `"embedded-browser-install"` 进度，并在就绪后刷新 `"capabilities"`。
-- `features/settings/pages/` 下的 Solid 2.0 设置页面（`GeneralPage.tsx`、`NotificationsPage.tsx`、`DiagnosticsPage.tsx`、`AboutPage.tsx`）与 `ThemesPage.tsx`、`PrivacyPage.tsx` 一同经 `mountSettings2.tsx` 挂载。
+- `features/settings/pages/` 下的 Solid 2.0 设置页面（`NotificationsPage.tsx`、`DiagnosticsPage.tsx`、`AboutPage.tsx`、`RuntimesPage.tsx`、`ProfilesPage.tsx`、`PluginsPage.tsx`、`BrowserPage.tsx`、`ComputerPage.tsx`、`PetsPage.tsx`、`SplashPage.tsx`、`StoragePage.tsx`）与 `ThemesPage.tsx`、`PrivacyPage.tsx` 一同经 `mountSettings2.tsx` 挂载。
 
 ## Overview 2.0
 
-在 `features/overview/OverviewDashboard.tsx`（含 `ConversationTiles.tsx`、`UsageTiles.tsx`、`EnvironmentTiles.tsx`）中以 Solid 2.0 实现。可通过 DSH 侧边栏图标（`sidebar.panellist`）、顶栏 Overview 按钮或 `View -> Overview` 进入。为只读展示界面（不含输入框）；交互操作仅用于打开已有对话、跳转 Settings 页面或打开 Environment 对话框。
+在 `features/overview/OverviewDashboard.tsx`（含 `ConversationTiles.tsx`、`UsageTiles.tsx`、`EnvironmentTiles.tsx`）中以 Solid 2.0 实现。可通过 DSH 侧边栏图标（`sidebar.panellist`）或 `View -> Overview` 进入。为只读展示界面（不含输入框）；交互操作仅用于打开已有对话、跳转 Settings 页面或打开 Environment 对话框。
 
 - 页眉：标题、日期/时间、`Edit layout`、周期分段控件（`Today` / `Week` / `Month`）。
 - 12 列网格（116 px 行高单位）承载三个分组，支持 SortableJS 拖拽排序并持久化至 `dsh-work-overview-layout`：

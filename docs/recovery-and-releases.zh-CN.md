@@ -1,4 +1,4 @@
-[English](../recovery-and-releases.md) | 简体中文 | [日本語](../ja-JP/recovery-and-releases.md)
+[English](recovery-and-releases.md) | 简体中文 | [日本語](recovery-and-releases.ja-JP.md)
 
 # 版本恢复与发布通道
 

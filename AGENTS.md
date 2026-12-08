@@ -13,7 +13,7 @@
 
 ## Documentation and RED
 
-- `red.toml` maps Research (`.research/records/`), Evolve (`.evolve/`), and Document (`README*.md`, `CONTRIBUTING.md`, `COMMERCIAL.md`, `AGENTS.md`, `docs/**`).
+- `red.toml` maps Research (`.research/records/`), Evolve (`.evolve/`), and Document (`README*.md`, `CONTRIBUTING*.md`, `COMMERCIAL*.md`, `AGENTS.md`, `docs/**`).
 - Keep `.research/` and `.evolve/` local and out of Git. Keep `.agents/skills/` and `red.toml` tracked.
 - Follow `.agents/skills/technical-writing/SKILL.md` for all documentation: plain engineering English as the canonical source, end-state specs only, exact symbols and paths, and 1:1 trilingual sync (`en`, `zh-CN`, `ja-JP`) for formal docs.
 - Investigate and report code-vs-doc conflicts instead of silently picking one side.

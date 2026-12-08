@@ -1,4 +1,4 @@
-English | [简体中文](zh-CN/product.md) | [日本語](ja-JP/product.md)
+English | [简体中文](product.zh-CN.md) | [日本語](product.ja-JP.md)
 
 # Product Specification
 

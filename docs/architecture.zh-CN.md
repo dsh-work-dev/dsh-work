@@ -1,4 +1,4 @@
-[English](../architecture.md) | 简体中文 | [日本語](../ja-JP/architecture.md)
+[English](architecture.md) | 简体中文 | [日本語](architecture.ja-JP.md)
 
 # 架构说明
 

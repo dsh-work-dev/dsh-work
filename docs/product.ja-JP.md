@@ -1,4 +1,4 @@
-[English](../product.md) | [简体中文](../zh-CN/product.md) | 日本語
+[English](product.md) | [简体中文](product.zh-CN.md) | 日本語
 
 # プロダクト仕様
 
@@ -6,7 +6,7 @@
 
 DSH Work は DeepSeek Harness (DSH) 向けのデスクトップホストです。第 2 のエージェントランタイムになることなく、バージョン管理された外部 DSH ランタイムを起動可能・観測可能・リカバリー可能なデスクトップアプリケーションとして実行します。
 
-製品名はすべての言語で **DSH Work** です（ウィンドウタイトル、インストーラー、トレイ、メニュー、通知、およびメタデータ）。開発ビルドの通知ラベルは **DSH Work Dev** とします。技術識別子には `dsh-work` 表記を維持します（`dsh-work`、`dsh-work-cli`、`dsh-work://`、`@dsh-work/*`、データパス、およびレジストリキー）。詳細は [branding.md](branding.md) を参照してください。
+製品名はすべての言語で **DSH Work** です（ウィンドウタイトル、インストーラー、トレイ、メニュー、通知、およびメタデータ）。開発ビルドの通知ラベルは **DSH Work Dev** とします。技術識別子には `dsh-work` 表記を維持します（`dsh-work`、`dsh-work-cli`、`dsh-work://`、`@dsh-work/*`、データパス、およびレジストリキー）。詳細は [branding.ja-JP.md](branding.ja-JP.md) を参照してください。
 
 ## 所有権境界
 

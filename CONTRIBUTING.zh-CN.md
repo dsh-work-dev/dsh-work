@@ -1,4 +1,4 @@
-[English](../../CONTRIBUTING.md) | 简体中文 | [日本語](../ja-JP/CONTRIBUTING.md)
+[English](CONTRIBUTING.zh-CN.md) | 简体中文 | [日本語](CONTRIBUTING.ja-JP.md)
 
 # 参与贡献 DSH Work
 
@@ -6,7 +6,7 @@
 
 DSH Work 采用 `AGPL-3.0-only` 许可，并保留酌情授予书面例外许可的权利。提交受版权保护的代码前，请通过 [许可咨询](https://github.com/dsh-work-dev/dsh-work/issues) 联系维护者，签署同时涵盖 AGPL 分发与商业再许可权的贡献者协议。
 
-仅提交 PR 或 sign-off 不构成商业再许可授权。在签署并留存协议前，维护者不会合并外部受版权保护的贡献。协议私密保存，不放在公开 PR 中。详见 [licensing.md](licensing.md)。
+仅提交 PR 或 sign-off 不构成商业再许可授权。在签署并留存协议前，维护者不会合并外部受版权保护的贡献。协议私密保存，不放在公开 PR 中。详见 [docs/licensing.zh-CN.md](docs/licensing.zh-CN.md)。
 
 ## 工具链
 
@@ -39,7 +39,7 @@ wails3 task setup:dsh
 wails3 task dev
 ```
 
-在不接管鼠标和键盘的前提下检查运行中的界面，遵循 [verification.md](verification.md)。
+在不接管鼠标和键盘的前提下检查运行中的界面，遵循 [docs/verification.zh-CN.md](docs/verification.zh-CN.md)。
 
 提交评审前运行完整本地校验：
 
@@ -100,7 +100,7 @@ bin/dsh-work-cli plugin list --data-directory dsh-work --profile dsh-work
 - 默认保留用户自有的 DSH 数据；持久化或协议格式变更须同步记录兼容性契约。
 - 禁止向 WebView 暴露任意原生方法，禁止在日志中记录凭据、令牌、Cookie、敏感表单值或完整页面内容。
 - 平台差异留在平台适配器内，如实报告未支持的生产行为。
-- 所有界面变更遵循 [ui-spec.md](ui-spec.md)。
+- 所有界面变更遵循 [docs/ui-spec.zh-CN.md](docs/ui-spec.zh-CN.md)。
 
 ## RED 知识工作流
 

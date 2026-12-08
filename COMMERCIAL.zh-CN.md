@@ -1,4 +1,4 @@
-[English](../../COMMERCIAL.md) | 简体中文 | [日本語](../ja-JP/COMMERCIAL.md)
+[English](COMMERCIAL.zh-CN.md) | 简体中文 | [日本語](COMMERCIAL.ja-JP.md)
 
 # 许可例外与权利保留声明
 
@@ -28,4 +28,4 @@
 
 使用 AI 工具对受保护代码进行翻译、重命名、重构或其他转换，本身不产生许可例外。争议按受保护材料、适用许可与证据评估。合法独立实现及合规分支继续享有其适用权利。
 
-本文件不授予任何商标许可或背书。产品名称为 **DSH Work**，品牌与资产规则见 [branding.md](branding.md)。
+本文件不授予任何商标许可或背书。产品名称为 **DSH Work**，品牌与资产规则见 [docs/branding.zh-CN.md](docs/branding.zh-CN.md)。

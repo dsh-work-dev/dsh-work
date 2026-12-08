@@ -1,4 +1,4 @@
-[English](../verification.md) | 简体中文 | [日本語](../ja-JP/verification.md)
+[English](verification.md) | 简体中文 | [日本語](verification.ja-JP.md)
 
 # 验证与安全标准
 

@@ -1,4 +1,4 @@
-[English](../product.md) | 简体中文 | [日本語](../ja-JP/product.md)
+[English](product.md) | 简体中文 | [日本語](product.ja-JP.md)
 
 # 产品规格
 
@@ -6,7 +6,7 @@
 
 DSH Work 是 DeepSeek Harness（DSH）的桌面宿主。它将带版本号的外部 DSH 运行时封装为可启动、可观测、可恢复的桌面应用，本身不充当第二个 Agent 运行时。
 
-在所有语言中，产品名称均为 **DSH Work**（窗口标题、安装包、托盘、菜单、通知及元数据）。开发构建的通知标识为 **DSH Work Dev**。技术标识符保持 `dsh-work` 拼写（`dsh-work`、`dsh-work-cli`、`dsh-work://`、`@dsh-work/*`、数据路径及注册表键）。详见 [branding.md](branding.md)。
+在所有语言中，产品名称均为 **DSH Work**（窗口标题、安装包、托盘、菜单、通知及元数据）。开发构建的通知标识为 **DSH Work Dev**。技术标识符保持 `dsh-work` 拼写（`dsh-work`、`dsh-work-cli`、`dsh-work://`、`@dsh-work/*`、数据路径及注册表键）。详见 [branding.zh-CN.md](branding.zh-CN.md)。
 
 ## 职责边界
 

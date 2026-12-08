@@ -78,32 +78,36 @@ function comparePair(canonicalPath, mirrorPath, label) {
 }
 
 // 1. Check root trilingual mirrors
-comparePair(path.join(root, "README.md"), path.join(root, "README.zh-CN.md"), "zh-CN");
-comparePair(path.join(root, "README.md"), path.join(root, "README.ja-JP.md"), "ja-JP");
-comparePair(path.join(root, "CONTRIBUTING.md"), path.join(root, "docs/zh-CN/CONTRIBUTING.md"), "zh-CN");
-comparePair(path.join(root, "CONTRIBUTING.md"), path.join(root, "docs/ja-JP/CONTRIBUTING.md"), "ja-JP");
-comparePair(path.join(root, "COMMERCIAL.md"), path.join(root, "docs/zh-CN/COMMERCIAL.md"), "zh-CN");
-comparePair(path.join(root, "COMMERCIAL.md"), path.join(root, "docs/ja-JP/COMMERCIAL.md"), "ja-JP");
+for (const base of ["README", "CONTRIBUTING", "COMMERCIAL"]) {
+  comparePair(path.join(root, `${base}.md`), path.join(root, `${base}.zh-CN.md`), "zh-CN");
+  comparePair(path.join(root, `${base}.md`), path.join(root, `${base}.ja-JP.md`), "ja-JP");
+}
 
-// 2. Check 1:1 parity in docs/, docs/zh-CN/, docs/ja-JP/
+// 2. Check 1:1 suffix parity in docs/ (and forbid legacy locale subdirectories)
 const docsRoot = path.join(root, "docs");
-const enDocs = listMarkdownFiles(docsRoot);
-const zhDocs = listMarkdownFiles(path.join(docsRoot, "zh-CN")).filter(
-  (f) => f !== "CONTRIBUTING.md" && f !== "COMMERCIAL.md"
-);
-const jaDocs = listMarkdownFiles(path.join(docsRoot, "ja-JP")).filter(
-  (f) => f !== "CONTRIBUTING.md" && f !== "COMMERCIAL.md"
-);
+for (const legacyDir of ["zh-CN", "ja-JP"]) {
+  if (existsSync(path.join(docsRoot, legacyDir))) {
+    errors.push(`legacy locale directory must not exist: docs/${legacyDir}/ (use filename suffixes instead)`);
+  }
+}
+
+const allDocsMd = listMarkdownFiles(docsRoot);
+const enDocs = allDocsMd.filter((f) => !f.endsWith(".zh-CN.md") && !f.endsWith(".ja-JP.md"));
+const zhDocs = allDocsMd.filter((f) => f.endsWith(".zh-CN.md"));
+const jaDocs = allDocsMd.filter((f) => f.endsWith(".ja-JP.md"));
 
 for (const file of enDocs) {
-  comparePair(path.join(docsRoot, file), path.join(docsRoot, "zh-CN", file), "zh-CN");
-  comparePair(path.join(docsRoot, file), path.join(docsRoot, "ja-JP", file), "ja-JP");
+  const stem = file.slice(0, -".md".length);
+  comparePair(path.join(docsRoot, file), path.join(docsRoot, `${stem}.zh-CN.md`), "zh-CN");
+  comparePair(path.join(docsRoot, file), path.join(docsRoot, `${stem}.ja-JP.md`), "ja-JP");
 }
 for (const file of zhDocs) {
-  if (!enDocs.includes(file)) errors.push(`orphan zh-CN doc without English canonical: docs/zh-CN/${file}`);
+  const canonical = file.slice(0, -".zh-CN.md".length) + ".md";
+  if (!enDocs.includes(canonical)) errors.push(`orphan zh-CN doc without English canonical: docs/${file}`);
 }
 for (const file of jaDocs) {
-  if (!enDocs.includes(file)) errors.push(`orphan ja-JP doc without English canonical: docs/ja-JP/${file}`);
+  const canonical = file.slice(0, -".ja-JP.md".length) + ".md";
+  if (!enDocs.includes(canonical)) errors.push(`orphan ja-JP doc without English canonical: docs/${file}`);
 }
 
 // 3. Check all links across all tracked doc markdown files
@@ -112,11 +116,13 @@ const allDocFiles = [
   "README.zh-CN.md",
   "README.ja-JP.md",
   "CONTRIBUTING.md",
+  "CONTRIBUTING.zh-CN.md",
+  "CONTRIBUTING.ja-JP.md",
   "COMMERCIAL.md",
+  "COMMERCIAL.zh-CN.md",
+  "COMMERCIAL.ja-JP.md",
   "AGENTS.md",
-  ...enDocs.map((f) => `docs/${f}`),
-  ...listMarkdownFiles(path.join(docsRoot, "zh-CN")).map((f) => `docs/zh-CN/${f}`),
-  ...listMarkdownFiles(path.join(docsRoot, "ja-JP")).map((f) => `docs/ja-JP/${f}`),
+  ...allDocsMd.map((f) => `docs/${f}`),
 ];
 
 for (const relPath of allDocFiles) {

@@ -19,7 +19,7 @@ Follow these rules whenever creating or editing repository documentation.
 ## Trilingual parity
 
 - English (`en`) is the canonical source (`README.md`, `CONTRIBUTING.md`, `COMMERCIAL.md`, `docs/*.md`).
-- Formal docs must maintain 1:1 parity in `zh-CN` (`README.zh-CN.md`, `docs/zh-CN/*.md`) and `ja-JP` (`README.ja-JP.md`, `docs/ja-JP/*.md`).
+- Formal docs must maintain 1:1 parity using filename suffixes in the same directory: `zh-CN` (`*.zh-CN.md`, e.g., `README.zh-CN.md`, `CONTRIBUTING.zh-CN.md`, `COMMERCIAL.zh-CN.md`, `docs/*.zh-CN.md`) and `ja-JP` (`*.ja-JP.md`, e.g., `README.ja-JP.md`, `CONTRIBUTING.ja-JP.md`, `COMMERCIAL.ja-JP.md`, `docs/*.ja-JP.md`). Do not use locale subdirectories under `docs/`.
 - Every mirror must have the exact same H1/H2/H3 heading structure as its English source and include the language switcher line at the top.
 - Never translate `DSH Work`, `dsh-work`, file paths, CLI commands, symbol names, config keys, or error codes.
 - `AGENTS.md` and `.agents/skills/**` stay English-only to prevent rule drift.

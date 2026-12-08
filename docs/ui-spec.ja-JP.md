@@ -1,4 +1,4 @@
-[English](../ui-spec.md) | [简体中文](../zh-CN/ui-spec.md) | 日本語
+[English](ui-spec.md) | [简体中文](ui-spec.zh-CN.md) | 日本語
 
 # UI 仕様
 
@@ -27,7 +27,7 @@
   - `src/core/theme/` — 宣言的 `ThemeManifest` スキーマ、WCAG 4.5:1 コントラストガードレール付きランタイム Token Compiler、および `dsh-theme.ts` DSH iframe トークンマッパー。
   - `src/design-system/styles/` — 純粋な CSS カスケードレイヤー（`@layer reset, tokens, base, primitives, layout, features, themes`）。
   - そのまま維持する純粋 TS エンジン: `whale-sim.ts`（Startup Character Tide Canvas）、`pet_player.ts`（Pet Canvas/WebM）、および `SortableJS`（Overview レイアウト並び替え）。
-- **ビュー層**: 複雑なオーバーレイ（`Dialog`、`Select`、`DropdownMenu`、`Tabs`、`Slider`、`Tooltip`）には **SolidJS 2.0** + ヘッドレス非スタイル化アクセシビリティプリミティブ（`@ark-ui/solid` または `@kobalte/core` v2）を使用します。標準コントロール（`Button`、`Input`、`Tag`、`ProgressBar`、`SettingRow`、`Notice`、`OperationLog`）はセマンティック HTML + CSS トークンを直接使用します。Solid 2.0 機能モジュールは `src/features/overview/`（`OverviewDashboard.tsx`、`ConversationTiles.tsx`、`UsageTiles.tsx`、`EnvironmentTiles.tsx`）および `src/features/settings/`（`CapabilityNotice.tsx`、`ThemesPage.tsx`、`PrivacyPage.tsx`、`pages/{GeneralPage,NotificationsPage,DiagnosticsPage,AboutPage}.tsx`）配下に配置します。
+- **ビュー層**: 複雑なオーバーレイ（`Dialog`、`Select`、`DropdownMenu`、`Tabs`、`Slider`、`Tooltip`）には **SolidJS 2.0** + ヘッドレス非スタイル化アクセシビリティプリミティブ（`@ark-ui/solid` または `@kobalte/core` v2）を使用します。標準コントロール（`Button`、`Input`、`Tag`、`ProgressBar`、`SettingRow`、`Notice`、`OperationLog`）はセマンティック HTML + CSS トークンを直接使用します。Solid 2.0 機能モジュールは `src/features/overview/`（`OverviewDashboard.tsx`、`ConversationTiles.tsx`、`UsageTiles.tsx`、`EnvironmentTiles.tsx`）および `src/features/settings/`（`CapabilityNotice.tsx`、`ThemesPage.tsx`、`PrivacyPage.tsx`、`pages/{NotificationsPage,DiagnosticsPage,AboutPage,RuntimesPage,ProfilesPage,PluginsPage,BrowserPage,ComputerPage,PetsPage,SplashPage,StoragePage}.tsx`）配下に配置します。
 
 ## デザインシステムと二層テーマエンジン
 
@@ -66,8 +66,8 @@
 
 ## ワークベンチ Shell
 
-- DSH サイドバーのサーフェス色を共有する 40 px カスタムトップバーを備えたフレームレスウィンドウです。
-- 構成要素: ブランドアイコン、メニューバー（`File`、`View`、`Settings`、`Help`）、明示的な **Status Pill スロット**（Overview バッジ、アクティブなブラウザー制御インジケーター、更新ドット用 — 外部機能は `.shell-bar` DOM を直接変更せず Shell ストアへ状態を公開します）、ドラッグキャプション領域（`--wails-non-client-region: caption`）、およびネイティブヒットテストされた最小化／最大化／閉じるボタン。
+- 左サイドバーとサーフェス色を共有し連続した L 字型フレームを構成する 40 px カスタムトップバーを備えたフレームレスウィンドウです（macOS は左側の信号機ボタンと右側の設定ギアボタンが上下中央で揃うコンパクト統合ハイブリッドタイトルバー）。右側メインペイン（`DSH`、`Settings`、`Overview`）は上・左ボーダーと統一された内側角丸（`--radius-group` / `--dsw-radius-panel`）を保持します。
+- Windows/Linux の構成要素: ブランドアイコン、メニューバー（`File`、`View`、`Settings`、`Help`）、明示的な **Status Pill スロット**（アクティブなブラウザー制御インジケーター、更新ドット用 — 外部機能は `.shell-bar` DOM を直接変更せず Shell ストアへ状態を公開します）、ドラッグキャプション領域（`--wails-non-client-region: caption`）、およびネイティブヒットテストされた最小化／最大化／閉じるボタン。macOS ではウィンドウ内メニューバーの代わりにネイティブ macOS システムメニューバー（`internal/desktopapp/menu_darwin.go`: `DSH Work`、`Edit`、`View`、`Window`、`Help`）を使用します。
 - DSH 内で入力中でも `Alt` または `F10` でメニューにフォーカスできます。DSH がモーダルダイアログを開くと、トップバーにも同じ減光マスクを適用します。
 - Settings は、DSH を背面にマウントしたまま 40 px バーの下にオーバーレイパネルとして開きます。`Back to workbench` または `Esc` で閉じます。
 
@@ -82,16 +82,15 @@
 
 ### ナビゲーションと拡張性
 
-Settings は **6 つの単一概念グループ**と、宣言的な設定レジストリに裏打ちされたトップレベルの **Quick Search（`⌘K` / `Ctrl+K`）** を採用します。
+Settings は **5 つの単一概念グループ**と、宣言的な設定レジストリに裏打ちされたトップレベルの **Quick Search（`⌘K` / `Ctrl+K`）** を採用します。
 
 | グループ | ページ | 将来の拡張先 |
 |---|---|---|
-| **General** | General（言語、起動失敗ポリシー）、Notifications | キーボードショートカット、一般動作 |
-| **Appearance** | Themes（ビジュアルギャラリー＋モード選択＋将来のカスタムテーマ入口）、Splash、Pets | フォント、密度、レイアウト設定 |
+| **Appearance** | Themes（モード選択、カテゴリフィルターと JSON 読み込みを備えたビジュアルギャラリー）、Splash、Pets | フォント、密度、レイアウト設定 |
 | **Automation** | Browser、Computer | 追加のエージェントツールおよび連携 |
-| **Environment** | Runtimes（DSH と Node）、Profiles（一覧 -> 詳細、バックアップ、Import from DSH）、Plugins（サードパーティ、Upgrade All、公式ローダーツリー、組み込みコンポーネント） | プロキシ、環境変数、モデルプロバイダー |
+| **Environment** | Runtimes（DSH と Node、起動失敗時のロールバックポリシー）、Profiles（一覧 -> 詳細、バックアップ、Import from DSH）、Plugins（サードパーティ、Upgrade All、公式ローダーツリー、組み込みコンポーネント） | プロキシ、環境変数、モデルプロバイダー |
 | **Security** | Permissions（ブラウザー／コンピューターのサイトおよびアプリルール、確認カテゴリ、許可期間、アクティビティ履歴）、Privacy（管理下プロファイルのプライバシー契約状態） | サンドボックス、監査制御 |
-| **System** | Storage（App data および User data パス＋移行）、Diagnostics（7 日間の問題、詳細ログ、バンドルエクスポート）、About（バージョン、更新チャネルおよびインストーラー） | CLI ツール、メンテナンス |
+| **System** | 設定と通知（言語、デスクトップ通知）、Storage（App data および User data パス＋移行）、Diagnostics（7 日間の問題、詳細ログ、バンドルエクスポート）、About（バージョン、クイックスタート、更新チャネルおよびインストーラー） | CLI ツール、メンテナンス |
 
 情報量の多いページ（`Browser`、`Computer`、`Plugins`）では長い縦スクロールを防ぐためページ内サブタブ（`Setup` / `Components` など）を使用します。セクション切り替え時は選択状態、スクロール位置、および復帰フォーカスを保持します。
 
@@ -103,11 +102,11 @@ Settings は **6 つの単一概念グループ**と、宣言的な設定レジ�
 - 操作エラーはトリガーとなった操作の横に表示し、失敗した操作ログは自動展開します。一時的な成功通知は、アクティブなエラーや進捗を消すことなく 5 秒後にクリアされます。
 - `features/settings/CapabilityNotice.tsx`（`core/capabilities.ts` 駆動）は、クリック時に生のプラットフォームエラーを出す代わりに、利用できない機能に対する平易な可用性および対処ガイダンスを表示します。
 - 組み込みブラウザーが `CEF_INSTALL_MISSING` を報告した場合、インプレースランディングカード（`internal/desktopbridge/embedded_browser.js` + `frontend/src/embedded-browser.ts`）および Settings -> Browser のワンクリックインストール行（`frontend/src/features/settings/pages/BrowserPage.tsx`）が `EmbeddedBrowserService.GetComponentInstallState` / `InstallComponent` を呼び出し、`"embedded-browser-install"` 進捗をストリーム表示して準備完了時に `"capabilities"` を更新します。
-- `features/settings/pages/` 配下の Solid 2.0 設定ページ（`GeneralPage.tsx`、`NotificationsPage.tsx`、`DiagnosticsPage.tsx`、`AboutPage.tsx`）は `ThemesPage.tsx` および `PrivacyPage.tsx` とともに `mountSettings2.tsx` 経由でマウントされます。
+- `features/settings/pages/` 配下の Solid 2.0 設定ページ（`NotificationsPage.tsx`、`DiagnosticsPage.tsx`、`AboutPage.tsx`、`RuntimesPage.tsx`、`ProfilesPage.tsx`、`PluginsPage.tsx`、`BrowserPage.tsx`、`ComputerPage.tsx`、`PetsPage.tsx`、`SplashPage.tsx`、`StoragePage.tsx`）は `ThemesPage.tsx` および `PrivacyPage.tsx` とともに `mountSettings2.tsx` 経由でマウントされます。
 
 ## Overview 2.0
 
-`features/overview/OverviewDashboard.tsx`（`ConversationTiles.tsx`、`UsageTiles.tsx`、`EnvironmentTiles.tsx`）配下に Solid 2.0 で実装されています。DSH サイドバーアイコン（`sidebar.panellist`）、トップバーの Overview ボタン、または `View -> Overview` から開きます。読み取り専用の表示サーフェス（コンポーザーなし）であり、アクションから既存の会話、Settings ページ、または Environment ダイアログを開けます。
+`features/overview/OverviewDashboard.tsx`（`ConversationTiles.tsx`、`UsageTiles.tsx`、`EnvironmentTiles.tsx`）配下に Solid 2.0 で実装されています。DSH サイドバーアイコン（`sidebar.panellist`）または `View -> Overview` から開きます。読み取り専用の表示サーフェス（コンポーザーなし）であり、アクションから既存の会話、Settings ページ、または Environment ダイアログを開けます。
 
 - ヘッダー: タイトル、日時、`Edit layout`、期間セグメントコントロール（`Today` / `Week` / `Month`）。
 - 12 カラムグリッド（行単位 116 px）上の 3 グループで構成され、`SortableJS` によるドラッグ＆ドロップ並び替え結果を `dsh-work-overview-layout` に永続化します。

@@ -1,4 +1,4 @@
-[English](../../CONTRIBUTING.md) | [简体中文](../zh-CN/CONTRIBUTING.md) | 日本語
+[English](CONTRIBUTING.ja-JP.md) | [简体中文](CONTRIBUTING.zh-CN.md) | 日本語
 
 # DSH Work へのコントリビューション
 
@@ -6,7 +6,7 @@
 
 DSH Work は `AGPL-3.0-only` を採用しており、裁量による書面でのライセンス例外を留保しています。著作権の対象となるコードを提出する前に、[ライセンス問い合わせ](https://github.com/dsh-work-dev/dsh-work/issues) を起票し、AGPL 配布および商用再ライセンスの双方を対象とするコントリビューター合意を締結してください。
 
-プルリクエストや sign-off のみでは商用再ライセンス権は付与されません。メンテナーは署名済み合意書が保管されるまで、外部からの著作権対象コントリビューションをマージしません。合意書は公開 PR ではなく非公開に保管されます。詳細は [licensing.md](licensing.md) を参照してください。
+プルリクエストや sign-off のみでは商用再ライセンス権は付与されません。メンテナーは署名済み合意書が保管されるまで、外部からの著作権対象コントリビューションをマージしません。合意書は公開 PR ではなく非公開に保管されます。詳細は [docs/licensing.ja-JP.md](docs/licensing.ja-JP.md) を参照してください。
 
 ## ツールチェーン
 
@@ -39,7 +39,7 @@ Wails の開発ループを開始します。
 wails3 task dev
 ```
 
-マウスやキーボードを奪わずに実行中の UI を検査するには、[verification.md](verification.md) に従ってください。
+マウスやキーボードを奪わずに実行中の UI を検査するには、[docs/verification.ja-JP.md](docs/verification.ja-JP.md) に従ってください。
 
 PR を作成する前に、すべてのローカルチェックを実行します。
 
@@ -100,7 +100,7 @@ bin/dsh-work-cli plugin list --data-directory dsh-work --profile dsh-work
 - 既定でユーザー所有の DSH データを保持してください。永続化形式やワイヤーフォーマットを変更する場合は互換性契約を文書化してください。
 - 任意のネイティブメソッドを WebView コンテンツに公開しないでください。また、認証情報、トークン、Cookie、機密フォーム入力、またはページ全文をログに出力しないでください。
 - プラットフォーム差分はプラットフォームアダプター内に閉じ込め、未対応の動作は正直に報告してください。
-- すべてのインターフェース変更では [ui-spec.md](ui-spec.md) に従ってください。
+- すべてのインターフェース変更では [docs/ui-spec.ja-JP.md](docs/ui-spec.ja-JP.md) に従ってください。
 
 ## RED ナレッジワークフロー
 

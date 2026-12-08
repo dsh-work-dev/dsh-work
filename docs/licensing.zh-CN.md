@@ -1,15 +1,15 @@
-[English](../licensing.md) | 简体中文 | [日本語](../ja-JP/licensing.md)
+[English](licensing.md) | 简体中文 | [日本語](licensing.ja-JP.md)
 
 # 许可说明
 
-DSH Work 采用 `AGPL-3.0-only` 许可（[LICENSE](../../LICENSE)，未修改的 AGPLv3 正文，仅限第 3 版）。需要许可例外的使用场景须获得相关版权方的明示[书面许可](COMMERCIAL.md)。
+DSH Work 采用 `AGPL-3.0-only` 许可（[LICENSE](../LICENSE)，未修改的 AGPLv3 正文，仅限第 3 版）。需要许可例外的使用场景须获得相关版权方的明示[书面许可](../COMMERCIAL.zh-CN.md)。
 
 ## 适用范围与独立许可组件
 
 除非文件或组件另有明示许可，`AGPL-3.0-only` 覆盖本项目拥有的源码、文档与资产：
 - `browser-extension/` 保留其 `Apache-2.0` 许可（`browser-extension/LICENSE`、`browser-extension/NOTICE`、`browser-extension/PROVENANCE.txt`）。
 - 第三方依赖、外部 DSH 运行时与用户插件继续受各自许可约束。
-- 代码许可不授予商标权利；详见 [branding.md](branding.md)。
+- 代码许可不授予商标权利；详见 [branding.zh-CN.md](branding.zh-CN.md)。
 
 ## 分发与网络使用
 

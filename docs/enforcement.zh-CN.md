@@ -1,8 +1,8 @@
-[English](../enforcement.md) | 简体中文 | [日本語](../ja-JP/enforcement.md)
+[English](enforcement.md) | 简体中文 | [日本語](enforcement.ja-JP.md)
 
 # 疑似侵权应对流程
 
-任何维权主张均需具备四项要素：可识别的权利人、受保护材料、适用许可或权利，以及有据可查的侵权事实。详见 [COMMERCIAL.md](COMMERCIAL.md) 与 [licensing.md](licensing.md)。
+任何维权主张均需具备四项要素：可识别的权利人、受保护材料、适用许可或权利，以及有据可查的侵权事实。详见 [COMMERCIAL.zh-CN.md](../COMMERCIAL.zh-CN.md) 与 [licensing.zh-CN.md](licensing.zh-CN.md)。
 
 ## 1. 核实权利主体与权属
 
@@ -43,6 +43,6 @@
 ## 5. 先寻求合规，再逐步升级
 
 1. 发送基于事实的合规通知，载明权利人、涉事版本/URL、比对匹配材料、违反条款、诉求的补救措施及合理的回复期限。留存全部送达与回复记录。
-2. 针对 AGPL 违约，遵守 [LICENSE](../../LICENSE) 第 8 条（许可终止、60 天通知条件及首次通知的 30 天补救/恢复机制）。
+2. 针对 AGPL 违约，遵守 [LICENSE](../LICENSE) 第 8 条（许可终止、60 天通知条件及首次通知的 30 天补救/恢复机制）。
 3. 若未能解决，在法律顾问协助下评估平台投诉（如针对已核实版权主张的 GitHub DMCA 通知；商标投诉走独立流程）、和解或司法救济。
 4. 公开陈述必须限于已核实事实，明确区分指控与定论。对缺乏依据的说法应及时撤回或更正，并私下归档已结案件。

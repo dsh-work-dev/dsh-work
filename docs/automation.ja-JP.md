@@ -1,4 +1,4 @@
-[English](../automation.md) | [简体中文](../zh-CN/automation.md) | 日本語
+[English](automation.md) | [简体中文](automation.zh-CN.md) | 日本語
 
 # 自動化: ブラウザー、コンピューター操作、およびコンポーネント
 

@@ -1,4 +1,4 @@
-English | [简体中文](zh-CN/recovery-and-releases.md) | [日本語](ja-JP/recovery-and-releases.md)
+English | [简体中文](recovery-and-releases.zh-CN.md) | [日本語](recovery-and-releases.ja-JP.md)
 
 # Version Recovery and Release Channels
 

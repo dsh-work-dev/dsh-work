@@ -1,4 +1,4 @@
-English | [简体中文](zh-CN/automation.md) | [日本語](ja-JP/automation.md)
+English | [简体中文](automation.zh-CN.md) | [日本語](automation.ja-JP.md)
 
 # Automation: Browser, Computer Control, and Components
 

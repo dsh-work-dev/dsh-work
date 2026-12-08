@@ -1,4 +1,4 @@
-[English](../automation.md) | 简体中文 | [日本語](../ja-JP/automation.md)
+[English](automation.md) | 简体中文 | [日本語](automation.ja-JP.md)
 
 # 自动化：浏览器、电脑控制与组件
 
