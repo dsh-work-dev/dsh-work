@@ -17,9 +17,28 @@
   --frame-fill: var(--shell-frame-bg, var(--nav-bg));
   background: linear-gradient(var(--frame-fill), var(--frame-fill)), var(--canvas);
 }
-.shell-nav { min-height: 0; overflow-y: auto; padding: var(--space-4) var(--space-2); border-right: 0; background: transparent; }
+.shell-nav {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  border-right: 0;
+  background: transparent;
+}
+.shell-nav-header {
+  flex: none;
+  padding: var(--space-3) var(--space-2) var(--space-2);
+}
+.shell-nav-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--space-2) var(--space-4);
+}
 .nav-group { display: grid; gap: var(--nav-list-gap); margin-top: var(--space-4); }
-.nav-heading { margin: 0 0 var(--space-1); padding: 0 var(--nav-pad-x); color: var(--nav-heading-fg); font-size: var(--nav-heading-size); font-weight: var(--nav-heading-weight); }
+.shell-nav-scroll > .nav-group:first-child { margin-top: var(--space-2); }
+.nav-heading { margin: 0 0 var(--space-1); padding: 0 var(--nav-pad-x); color: color-mix(in srgb, var(--shell-frame-fg, var(--nav-heading-fg)) 72%, transparent); font-size: var(--nav-heading-size); font-weight: var(--nav-heading-weight); }
 .nav-item {
   position: relative;
   display: flex;
@@ -31,12 +50,12 @@
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--nav-fg);
+  color: var(--shell-frame-fg, var(--nav-fg));
   font-weight: var(--nav-weight);
   text-align: left;
 }
-.nav-item:hover { background: var(--nav-hover-bg); }
-.nav-item[aria-current] { background: var(--nav-active-bg); color: var(--nav-active-fg); font-weight: var(--nav-active-weight); box-shadow: inset var(--nav-active-bar) 0 var(--accent); }
+.nav-item:hover { background: var(--shell-frame-hover, var(--nav-hover-bg)); }
+.nav-item[aria-current] { background: var(--shell-frame-active, var(--nav-active-bg)); color: var(--shell-frame-active-fg, var(--nav-active-fg)); font-weight: var(--nav-active-weight); box-shadow: inset var(--nav-active-bar) 0 var(--accent); }
 .nav-badge { margin-left: auto; padding: 1px 6px; border-radius: var(--radius-tag); background: var(--badge-bg); color: var(--badge-fg); font-size: 11px; font-weight: 500; }
 .nav-picker { display: none; width: 100%; }
 .shell-content {
@@ -51,37 +70,69 @@
 html[data-platform="darwin"] .shell-content {
   scrollbar-gutter: auto;
 }
-html[data-platform="darwin"] :is(.shell-content, .shell-nav)::-webkit-scrollbar {
+html[data-platform="darwin"] :is(.shell-content, .shell-nav-scroll)::-webkit-scrollbar {
   width: 6px;
   height: 6px;
   background: transparent;
 }
-html[data-platform="darwin"] :is(.shell-content, .shell-nav)::-webkit-scrollbar-track,
-html[data-platform="darwin"] :is(.shell-content, .shell-nav)::-webkit-scrollbar-corner {
+html[data-platform="darwin"] :is(.shell-content, .shell-nav-scroll)::-webkit-scrollbar-track,
+html[data-platform="darwin"] :is(.shell-content, .shell-nav-scroll)::-webkit-scrollbar-corner {
   background: transparent;
 }
-html[data-platform="darwin"] :is(.shell-content, .shell-nav)::-webkit-scrollbar-thumb {
+html[data-platform="darwin"] :is(.shell-content, .shell-nav-scroll)::-webkit-scrollbar-thumb {
   border-radius: 999px;
   background: transparent;
 }
-html[data-platform="darwin"] :is(.shell-content, .shell-nav):hover::-webkit-scrollbar-thumb {
+html[data-platform="darwin"] :is(.shell-content, .shell-nav-scroll):hover::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--text) 24%, transparent);
 }
-html[data-platform="darwin"] :is(.shell-content, .shell-nav)::-webkit-scrollbar-thumb:hover {
+html[data-platform="darwin"] :is(.shell-content, .shell-nav-scroll)::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--text) 38%, transparent);
 }
-.page { max-width: var(--page-width); margin-inline: auto; padding: var(--space-6) var(--page-pad) var(--space-8); }
+.page { max-width: var(--page-width); margin-inline: auto; padding: var(--space-5) var(--page-pad) var(--space-8); }
 .page-wide { max-width: calc(var(--page-width) + 240px); }
 
 .skip-link { position: fixed; top: var(--space-2); left: var(--space-2); z-index: 10; padding: var(--space-3) var(--space-4); transform: translateY(-200%); background: var(--accent); color: var(--on-accent); }
 .skip-link:focus { transform: none; }
 
 /* ---------- page header ---------- */
-.page-head { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-5); padding-bottom: var(--page-head-pad); border-bottom: var(--page-head-border); }
+.page-head { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-4); padding-bottom: var(--page-head-pad); border-bottom: var(--page-head-border); }
 .page-head h1 { margin-right: auto; font: var(--title-weight) var(--fs-title)/1.25 var(--font-heading); letter-spacing: var(--title-tracking); overflow-wrap: anywhere; }
 
 /* ---------- sections ---------- */
-.section + .section, .section + .group, .group + .section, .group + .group, .notice + .section, .section + .notice, .notice + .group, .group + .notice { margin-top: var(--space-5); }
+/* Three-tier vertical rhythm across all Settings pages:
+   - 8px  (--space-2): status text directly beneath its owning card
+   - 12px (--space-3): adjacent cards/blocks within the same logical group
+   - 24px (--space-5): separation between distinct top-level sections */
+.panel:not([hidden]),
+.panel > div:not(.group):not(.notice):not(.section-head):not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.panel:not([hidden]) > .button {
+  align-self: flex-start;
+}
+:is(.panel, .panel > div) > * + .section,
+:is(.panel, .panel > div) > .section + * {
+  margin-top: var(--space-3);
+}
+:is(.panel, .panel > div) > .group + :is(.note, .result) {
+  margin-top: calc(var(--space-2) - var(--space-3));
+  padding-inline: var(--space-1);
+}
+.section > .group + :is(.note, .result) {
+  margin-top: var(--space-2);
+  padding-inline: var(--space-1);
+}
+/* Fallback spacing outside flex .panel stacks (e.g. dialogs or nested non-flex wrappers) */
+:not(.panel):not(.panel > div) > :is(.group, .notice) + :is(.group, .notice) {
+  margin-top: var(--space-3);
+}
+:not(.panel):not(.panel > div) > * + .section,
+:not(.panel):not(.panel > div) > .section + * {
+  margin-top: var(--space-5);
+}
 .section-head { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; min-height: var(--control-h); margin-bottom: var(--space-2); }
 .section-head h2 { margin-right: auto; font: var(--heading-weight) var(--fs-section)/1.4 var(--font-heading); }
 .section-head > h2:has(+ .note) { margin-right: 0; }
@@ -150,9 +201,9 @@ html[data-platform="darwin"] :is(.shell-content, .shell-nav)::-webkit-scrollbar-
 /* ---------- responsive ---------- */
 @media (max-width: 760px) {
   .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .shell-nav { padding: var(--space-3) var(--page-pad); }
-  .shell-nav > nav { display: none; }
-  .nav-picker { display: block; }
+  .shell-nav-header { padding: var(--space-3) var(--page-pad); }
+  .shell-nav-scroll { display: none; }
+  .nav-picker { display: block; margin-top: var(--space-2); }
 }
 @media (max-width: 520px) {
   .row-trail { width: 100%; justify-content: flex-start; margin-left: 0; }

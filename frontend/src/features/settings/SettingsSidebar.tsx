@@ -51,79 +51,81 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
 
   return (
     <>
-      <button id="manager-close" class="nav-item manager-back" type="button" onClick={props.onClose}>
-        <Icon name="chevron-left" />
-        <span>{t("manager.close")}</span>
-      </button>
+      <div class="shell-nav-header">
+        <button id="manager-close" class="nav-item manager-back" type="button" onClick={props.onClose}>
+          <Icon name="chevron-left" />
+          <span>{t("manager.close")}</span>
+        </button>
 
-      <div class="settings-search">
-        <span class="settings-search-icon" aria-hidden="true">
-          <Icon name="search" />
-        </span>
-        <input
-          ref={searchRef}
-          type="search"
-          value={query()}
-          placeholder={t("settings.searchPlaceholder", {shortcut})}
-          aria-label={t("settings.searchLabel")}
-          aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
-          onInput={(e) => setQuery(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && matches().length > 0) {
-              e.preventDefault();
-              pick(matches()[0].id);
-            } else if (e.key === "Escape" && query()) {
-              e.stopPropagation();
-              setQuery("");
-            }
-          }}
-        />
+        <div class="settings-search">
+          <span class="settings-search-icon" aria-hidden="true">
+            <Icon name="search" />
+          </span>
+          <input
+            ref={searchRef}
+            type="search"
+            value={query()}
+            placeholder={t("settings.searchPlaceholder", {shortcut})}
+            aria-label={t("settings.searchLabel")}
+            aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
+            onInput={(e) => setQuery(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && matches().length > 0) {
+                e.preventDefault();
+                pick(matches()[0].id);
+              } else if (e.key === "Escape" && query()) {
+                e.stopPropagation();
+                setQuery("");
+              }
+            }}
+          />
+        </div>
+
+        <Show when={query().trim().length > 0}>
+          <div class="settings-search-results" role="listbox">
+            <Show
+              when={matches().length > 0}
+              fallback={<span class="note">{t("settings.searchEmpty")}</span>}
+            >
+              <For each={matches()}>
+                {(item) => {
+                  const group = settingsNavGroups.find((g) => g.id === item.group);
+                  return (
+                    <button
+                      type="button"
+                      class="settings-search-hit"
+                      onClick={() => pick(item.id)}
+                    >
+                      <span>{t(item.labelKey)}</span>
+                      <small>{group ? t(group.labelKey) : ""}</small>
+                    </button>
+                  );
+                }}
+              </For>
+            </Show>
+          </div>
+        </Show>
+
+        <select
+          id="manager-section-select"
+          class="nav-picker"
+          aria-label={t("manager.settingsSections")}
+          value={props.activeSection()}
+          onChange={(e) => props.onSelect(e.currentTarget.value as SettingsSectionId)}
+        >
+          <For each={settingsNavGroups}>
+            {(group) => (
+              <optgroup label={t(group.labelKey)}>
+                <For each={itemsInGroup(group.id)}>
+                  {(item) => <option value={item.id}>{t(item.labelKey)}</option>}
+                </For>
+              </optgroup>
+            )}
+          </For>
+        </select>
       </div>
 
-      <Show when={query().trim().length > 0}>
-        <div class="settings-search-results" role="listbox">
-          <Show
-            when={matches().length > 0}
-            fallback={<span class="note">{t("settings.searchEmpty")}</span>}
-          >
-            <For each={matches()}>
-              {(item) => {
-                const group = settingsNavGroups.find((g) => g.id === item.group);
-                return (
-                  <button
-                    type="button"
-                    class="settings-search-hit"
-                    onClick={() => pick(item.id)}
-                  >
-                    <span>{t(item.labelKey)}</span>
-                    <small>{group ? t(group.labelKey) : ""}</small>
-                  </button>
-                );
-              }}
-            </For>
-          </Show>
-        </div>
-      </Show>
-
-      <select
-        id="manager-section-select"
-        class="nav-picker"
-        aria-label={t("manager.settingsSections")}
-        value={props.activeSection()}
-        onChange={(e) => props.onSelect(e.currentTarget.value as SettingsSectionId)}
-      >
-        <For each={settingsNavGroups}>
-          {(group) => (
-            <optgroup label={t(group.labelKey)}>
-              <For each={itemsInGroup(group.id)}>
-                {(item) => <option value={item.id}>{t(item.labelKey)}</option>}
-              </For>
-            </optgroup>
-          )}
-        </For>
-      </select>
-
-      <nav aria-label={t("manager.settingsSections")}>
+      <nav class="shell-nav-scroll" aria-label={t("manager.settingsSections")}>
         <For each={settingsNavGroups}>
           {(group) => (
             <div class="nav-group" role="group" aria-labelledby={`settings-group-${group.id}`}>

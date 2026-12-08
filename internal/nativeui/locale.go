@@ -25,6 +25,19 @@ type Labels struct {
 	About                 string
 	RestartDSH            string
 	Quit                  string
+	QuickStart            string
+	View                  string
+	Reload                string
+	ZoomIn                string
+	ZoomOut               string
+	ActualSize            string
+	Fullscreen            string
+	Docs                  string
+	Diagnostics           string
+	CopyDiagnostics       string
+	DevTools              string
+	ReportDesktopIssue    string
+	ReportDSHIssue        string
 	TrayTooltip           string
 	UpdateAvailableMenu   string
 	UpdateDownloadMenu    string
@@ -72,6 +85,19 @@ var labelsByLocale = map[settings.Locale]Labels{
 		About:                 "About DSH Work",
 		RestartDSH:            "Restart DSH",
 		Quit:                  "Quit",
+		QuickStart:            "Quick Start…",
+		View:                  "View",
+		Reload:                "Reload",
+		ZoomIn:                "Zoom In",
+		ZoomOut:               "Zoom Out",
+		ActualSize:            "Actual Size",
+		Fullscreen:            "Toggle Full Screen",
+		Docs:                  "Documentation",
+		Diagnostics:           "Diagnostics",
+		CopyDiagnostics:       "Copy Diagnostics",
+		DevTools:              "Developer Tools",
+		ReportDesktopIssue:    "Report a DSH Work Problem",
+		ReportDSHIssue:        "Report a DSH Problem",
 		TrayTooltip:           "DSH Work",
 		trayStatus:            "DSH: {state}",
 		UpdateAvailableMenu:   "Update ready to install",
@@ -126,6 +152,19 @@ var labelsByLocale = map[settings.Locale]Labels{
 		About:                 "关于 DSH Work",
 		RestartDSH:            "重启 DSH",
 		Quit:                  "退出",
+		QuickStart:            "快速开始…",
+		View:                  "视图",
+		Reload:                "重新加载",
+		ZoomIn:                "放大",
+		ZoomOut:               "缩小",
+		ActualSize:            "实际大小",
+		Fullscreen:            "切换全屏",
+		Docs:                  "文档",
+		Diagnostics:           "排查信息",
+		CopyDiagnostics:       "复制排查信息",
+		DevTools:              "开发者工具",
+		ReportDesktopIssue:    "报告 DSH Work 问题",
+		ReportDSHIssue:        "报告 DSH 问题",
 		TrayTooltip:           "DSH Work",
 		trayStatus:            "DSH：{state}",
 		UpdateAvailableMenu:   "有新版本可安装",
@@ -180,6 +219,19 @@ var labelsByLocale = map[settings.Locale]Labels{
 		About:                 "DSH Work について",
 		RestartDSH:            "DSH を再起動",
 		Quit:                  "終了",
+		QuickStart:            "クイックスタート…",
+		View:                  "表示",
+		Reload:                "再読み込み",
+		ZoomIn:                "拡大",
+		ZoomOut:               "縮小",
+		ActualSize:            "実際のサイズ",
+		Fullscreen:            "フルスクリーンを切り替え",
+		Docs:                  "ドキュメント",
+		Diagnostics:           "診断情報",
+		CopyDiagnostics:       "診断情報をコピー",
+		DevTools:              "開発者ツール",
+		ReportDesktopIssue:    "DSH Work の問題を報告",
+		ReportDSHIssue:        "DSH の問題を報告",
 		TrayTooltip:           "DSH Work",
 		trayStatus:            "DSH：{state}",
 		UpdateAvailableMenu:   "インストールできる更新があります",

@@ -61,8 +61,8 @@ test("trilingual i18n catalogs have 100% key parity and zero stale Codex brandin
   assert.equal(localeCatalog("en")["pets.empty.description"].includes("Codex"), false);
 });
 
-test("Settings 2.0 navigation uses 6 single-concept groups and valid i18n keys", () => {
-  assert.equal(settingsNavGroups.length, 6);
+test("Settings 2.0 navigation uses 5 single-concept groups and valid i18n keys", () => {
+  assert.equal(settingsNavGroups.length, 5);
   for (const group of settingsNavGroups) {
     assert.equal(hasTranslationInEveryLocale(group.labelKey), true, `missing ${group.labelKey}`);
   }

@@ -1,6 +1,5 @@
 /* Shell chrome around the framed DSH document. */
 html[data-shell] { --shell-bar-height: 40px; }
-html[data-platform="darwin"] { --shell-bar-height: 46px; }
 html[data-shell] body { display: flex; flex-direction: column; height: 100vh; margin: 0; overflow: hidden; }
 html[data-shell] #host-surface { flex: 1; min-height: 0; overflow: auto; }
 /* While DSH loads behind it, the startup surface covers the frame below the top bar. */
@@ -11,13 +10,13 @@ html[data-shell][data-shell-framed] #host-surface:not([hidden]) { position: fixe
   flex: none; display: flex; align-items: center; height: var(--shell-bar-height, 40px);
   user-select: none;
 }
-html[data-platform="darwin"] .shell-bar { height: 46px; padding-left: 78px; padding-right: 12px; }
+html[data-platform="darwin"] .shell-bar { padding-left: 80px; padding-right: 10px; }
 html[data-platform="darwin"][data-shell-fullscreen] .shell-bar { padding-left: 12px; }
 html[data-platform="darwin"] .shell-brand { display: none; }
 html[data-platform="darwin"] .shell-menubar { display: none; }
 .shell-utility-button {
   display: none;
-  width: 30px; height: 30px; border: 0; padding: 0; border-radius: var(--radius-control);
+  width: 28px; height: 28px; border: 0; padding: 0; border-radius: var(--radius-control);
   background: transparent; color: inherit; cursor: default; --wails-draggable: no-drag;
 }
 html[data-platform="darwin"] .shell-utility-button { display: grid; place-items: center; }
@@ -116,5 +115,5 @@ html[data-shell] #manager-surface:not([hidden]) {
   --frame-fill: var(--shell-frame-bg, var(--nav-bg));
   background: linear-gradient(var(--frame-fill), var(--frame-fill)), var(--canvas);
 }
-.manager-back { margin-bottom: var(--space-3); }
+.manager-back { margin-bottom: var(--space-2); }
 .manager-back svg { width: 16px; height: 16px; flex: none; }

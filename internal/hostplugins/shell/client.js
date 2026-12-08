@@ -108,25 +108,38 @@ ${D} [data-question-key] :is([role="radio"], [role="checkbox"])[aria-checked="tr
 ${D} [data-question-key] :is([role="radio"], [role="checkbox"])[aria-checked="true"] > :not(:first-child) * { color: inherit !important; }
 ${D} [data-question-key] :is([role="radio"], [role="checkbox"])[aria-checked="true"] > :first-child {
   background-color: var(--dsh-work-marker-bg) !important; color: var(--dsh-work-marker-fg) !important; }
+`;
 /* L-shaped host window frame: title bar and left sidebar form one continuous surface,
    while the right workspace pane is framed cleanly on its top and left inner corner
-   using the exact same --radius-group (--dsw-radius-panel) radius as Settings & Overview. */
-html[data-dsh-work-lframe] div[style*="grid-template-columns"] {
+   using the exact same --radius-group (--dsw-radius-panel) radius as Settings & Overview.
+   Mounted unconditionally for all themes (including native dsh) and scoped strictly to
+   AppFrame (:has(> [data-shell-overlay])) so dockkit/rightbar grids are never painted. */
+const LFRAME_STYLE = `
+html[data-dsh-work-lframe] div[style*="grid-template-columns"]:has(> [data-shell-overlay]) {
   background: var(--dsw-specific-sidebar-fill) !important;
 }
-html[data-dsh-work-lframe] div[style*="grid-template-columns"] > :nth-child(1) {
+html[data-dsh-work-lframe] div[style*="grid-template-columns"]:has(> [data-shell-overlay]):not([data-sidebar-drawer]) > :nth-child(1) {
   border-right: 0 !important;
 }
-html[data-dsh-work-lframe] div[style*="grid-template-columns"] > :nth-child(2) {
+html[data-dsh-work-lframe] div[style*="grid-template-columns"]:has(> [data-shell-overlay]):not([data-sidebar-drawer]) > :nth-child(2) {
   background: var(--dsw-alias-bg-base) !important;
-  border-top: 1px solid var(--dsw-alias-border-l1) !important;
-  border-left: 1px solid var(--dsw-alias-border-l1) !important;
+  border-top: 1px solid var(--dsw-alias-border-l3) !important;
+  border-left: 1px solid var(--dsw-alias-border-l3) !important;
   border-top-left-radius: var(--dsw-radius-panel, 0px) !important;
   box-sizing: border-box !important;
 }
-html[data-dsh-work-lframe] div[style*="grid-template-columns"][data-sidebar-collapsed] > :nth-child(2) {
-  border-left: 0 !important;
-  border-top-left-radius: 0 !important;
+html[data-dsh-work-lframe] div[style*="grid-template-columns"]:has(> [data-shell-overlay]):not([data-sidebar-drawer]) > :nth-child(3) {
+  border-top: 1px solid var(--dsw-alias-border-l3) !important;
+  box-sizing: border-box !important;
+}
+html[data-dsh-work-lframe] div[style*="grid-template-columns"]:has(> [data-shell-overlay])[data-sidebar-drawer] > :nth-child(3) {
+  background: var(--dsw-alias-bg-base) !important;
+  border-top: 1px solid var(--dsw-alias-border-l3) !important;
+  box-sizing: border-box !important;
+}
+html[data-dsh-work-lframe] div[style*="grid-template-columns"]:has(> [data-shell-overlay])[data-sidebar-drawer] > :nth-child(4) {
+  border-top: 1px solid var(--dsw-alias-border-l3) !important;
+  box-sizing: border-box !important;
 }
 `;
 // Mark the buttons and fields DSH draws as framed controls so the sheet can give
@@ -648,6 +661,13 @@ window.__ModuleLoader__.load({id: '@dsh-work/shell', factory: () => ({
   apply(ctx) {
     if (window.parent && window.parent !== window) {
       document?.documentElement?.setAttribute?.('data-dsh-work-lframe', '');
+      if (typeof document?.createElement === 'function' && document?.head?.append) {
+        const lframeStyle = document.createElement('style');
+        lframeStyle.dataset.dshWork = 'lframe';
+        lframeStyle.textContent = LFRAME_STYLE;
+        document.head.append(lframeStyle);
+        ctx.effect(() => () => lframeStyle.remove());
+      }
     }
     connectShell(ctx);
     installLinkPolicy();

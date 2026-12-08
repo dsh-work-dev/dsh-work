@@ -115,6 +115,38 @@
   }
 
   /* Visual Theme Gallery */
+  .theme-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--row-pad-x);
+  }
+  .theme-filter-tab {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 var(--space-3);
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: var(--fs-meta);
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color var(--motion), color var(--motion), border-color var(--motion);
+  }
+  .theme-filter-tab:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .theme-filter-tab[aria-selected="true"] {
+    background: var(--selection);
+    color: var(--selection-fg);
+    border-color: var(--line);
+    font-weight: 600;
+  }
   .theme-gallery-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));

@@ -209,6 +209,7 @@ export function mountShell() {
       case "refresh": reloadFrame(); break;
       case "restart": void busyAction(async () => { menuState.lifecycle = (await HostService.Restart()).state; }); break;
       case "quit": void busyAction(() => HostService.Quit()); break;
+      case "quickstart": openQuickStart(true); break;
       // A DSH command shows its result in DSH, so Settings steps aside.
       case "dsh": closeOverview(); closeSettingsPanel(); sendCommand(action.id); break;
     }
@@ -233,7 +234,7 @@ export function mountShell() {
     settingsButton.setAttribute("aria-label", label);
   };
   labelSettingsButton();
-  settingsButton.addEventListener("click", () => void ShellService.OpenSettings("settings").catch(report("open settings")));
+  settingsButton.addEventListener("click", () => void ShellService.OpenSettings("themes").catch(report("open settings")));
   menuBar.render(menuState);
   bar.append(brand, menuBar.element, statusSlot, drag, settingsButton, modalMask, controls);
   document.body.prepend(bar);
@@ -466,12 +467,28 @@ export function mountShell() {
     sendFrameMessage({type: "dsh-work/modal-mask-click"});
     frame.contentWindow?.focus();
   });
-  document.getElementById("manager-close")?.addEventListener("click", closeSettingsPanel);
   window.addEventListener("dsh-work:settings-open", openSettingsPanel);
+  window.addEventListener("dsh-work:settings-close", closeSettingsPanel);
   window.addEventListener("dsh-work:open-quickstart", () => openQuickStart(true));
   window.addEventListener("dsh-work:appearance", sendAppearance);
   sendAppearance();
   Events.On("settings-close", closeSettingsPanel);
+  Events.On("shell-menu-action", event => {
+    const action = typeof event.data === "string" ? event.data : "";
+    switch (action) {
+      case "check-updates": run({kind: "update"}); break;
+      case "open-quickstart": run({kind: "quickstart"}); break;
+      case "restart": run({kind: "restart"}); break;
+      case "quit": run({kind: "quit"}); break;
+      case "refresh": run({kind: "refresh"}); break;
+      case "zoom-in": run({kind: "window", action: "zoom-in"}); break;
+      case "zoom-out": run({kind: "window", action: "zoom-out"}); break;
+      case "zoom-reset": run({kind: "window", action: "zoom-reset"}); break;
+      case "fullscreen": run({kind: "window", action: "fullscreen"}); break;
+      case "copy-diagnostics": run({kind: "diagnostics"}); break;
+      case "devtools": run({kind: "devtools"}); break;
+    }
+  });
   if (new URLSearchParams(window.location.search).get("section") === "overview") openOverview();
   else if (new URLSearchParams(window.location.search).has("section")) openSettingsPanel();
 
@@ -646,7 +663,7 @@ export function mountShell() {
     }
     if (event.code === "Comma" && !event.altKey && !event.shiftKey && (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) {
       event.preventDefault();
-      void ShellService.OpenSettings("settings");
+      void ShellService.OpenSettings("themes");
       return;
     }
     const windowAction = windowKeyAction(event);

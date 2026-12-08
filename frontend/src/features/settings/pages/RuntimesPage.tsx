@@ -1,7 +1,7 @@
 import {Events} from "@wailsio/runtime";
 import {createEffect, createSignal, For, Show} from "solid-js";
 import type {OperationStatus} from "../../../../bindings/github.com/local/dsh-work/internal/acquisition/models";
-import {ManagerService} from "../../../../bindings/github.com/local/dsh-work/internal/desktopclient";
+import {ManagerService, SettingsService} from "../../../../bindings/github.com/local/dsh-work/internal/desktopclient";
 import {
   NodeSelectionKind,
   type RunContext,
@@ -10,7 +10,7 @@ import {
 import type {Status as HostLifecycleStatus} from "../../../../bindings/github.com/local/dsh-work/internal/lifecycle/models";
 import {acquisitionPreparation, formatRuntimeBytes, runtimePreparationText} from "../../../acquisition-view";
 import {useLocale} from "../../../core/reactive/solid";
-import {Button, SettingsGroup, SettingsSection, Tag} from "../../../design-system/primitives/index";
+import {Button, SettingRow, SettingsGroup, SettingsSection, Tag} from "../../../design-system/primitives/index";
 import type {RuntimePreparation} from "../../../lifecycle";
 import {CapabilityNotice} from "../CapabilityNotice";
 import {
@@ -45,6 +45,35 @@ export function RuntimesPage(props: RuntimesPageProps) {
   const [nodePrep, setNodePrep] = createSignal<RuntimePreparation | undefined>(undefined);
   const [dshFeedback, setDshFeedback] = createSignal("");
   const [nodeFeedback, setNodeFeedback] = createSignal("");
+  const [rollback, setRollback] = createSignal<"automatic" | "choose">("automatic");
+  const [rollbackBusy, setRollbackBusy] = createSignal(false);
+  const [rollbackFeedback, setRollbackFeedback] = createSignal("");
+
+  createEffect(
+    () => undefined,
+    () => {
+      void SettingsService.GetSettings()
+        .then((values) => setRollback(values.automaticRuntimeRollback ? "automatic" : "choose"))
+        .catch(() => {});
+    },
+  );
+
+  async function onRollbackChange(next: "automatic" | "choose") {
+    if (rollbackBusy()) return;
+    const previous = rollback();
+    setRollback(next);
+    setRollbackBusy(true);
+    setRollbackFeedback("");
+    try {
+      const values = await SettingsService.SetAutomaticRuntimeRollback(next === "automatic");
+      setRollback(values.automaticRuntimeRollback ? "automatic" : "choose");
+    } catch {
+      setRollback(previous);
+      setRollbackFeedback(t("error.saveSettings"));
+    } finally {
+      setRollbackBusy(false);
+    }
+  }
 
   const dshLog = createOperationLogState();
   const nodeLog = createOperationLogState();
@@ -608,6 +637,31 @@ export function RuntimesPage(props: RuntimesPageProps) {
           </Show>
         </SettingsSection>
       </div>
+
+      <SettingsSection title={t("general.startupSection")}>
+        <SettingsGroup>
+          <SettingRow
+            title={<label for="settings-automatic-runtime-rollback">{t("points.failurePolicy")}</label>}
+            detail={t("points.policyHelp")}
+            trail={
+              <select
+                id="settings-automatic-runtime-rollback"
+                value={rollback()}
+                disabled={rollbackBusy()}
+                onChange={(e) => void onRollbackChange(e.currentTarget.value as "automatic" | "choose")}
+              >
+                <option value="automatic">{t("points.policyAuto")}</option>
+                <option value="choose">{t("points.policyChoose")}</option>
+              </select>
+            }
+          />
+        </SettingsGroup>
+        <Show when={rollbackFeedback()}>
+          <p class="result" role="status">
+            {rollbackFeedback()}
+          </p>
+        </Show>
+      </SettingsSection>
     </>
   );
 }

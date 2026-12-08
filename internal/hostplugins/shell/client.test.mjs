@@ -320,8 +320,9 @@ test('changes the interface font but keeps the DSH conversation font', async () 
 test('redeclares DSH elevation from the dsh-work decoration values', async () => {
   const shell = await framed([]);
   shell.emit('message', {...appearance('light', {'--dsh-work-raised': '0 0 0 3px #111111, 6px 6px 0 #111111', '--dsh-work-floating': 'none', '--dsh-work-stroke': '0 0 0 3px #111111'}), source: shell.parent});
-  assert.equal(shell.appended.length, 1);
-  assert.ok(shell.appended[0].textContent.includes('--dsw-elevation-panel: var(--dsh-work-raised)'));
+  const decorStyles = () => shell.appended.filter(node => node.dataset?.dshWork === 'decor');
+  assert.equal(decorStyles().length, 1);
+  assert.ok(decorStyles()[0].textContent.includes('--dsw-elevation-panel: var(--dsh-work-raised)'));
   assert.ok('data-dsh-work-decor' in globalThis.document.body.attributes);
   shell.emit('message', {...appearance('light', {'--dsh-work-raised': 'url(https://example.com/x)'}), source: shell.parent});
   assert.equal(shell.theme.themes.find(item => item.id === shell.theme.preference).tokens['--dsh-work-raised'], '0 0 0 3px #111111, 6px 6px 0 #111111');
@@ -334,14 +335,15 @@ test('removes dsh-work decoration and control marks when switching to empty toke
   }));
   const shell = await framed([], {controls});
   shell.emit('message', {...appearance('light', {'--dsh-work-raised': '0 1px 2px #0003'}), source: shell.parent});
-  assert.equal(shell.appended.length, 1);
+  const decorStyles = () => shell.appended.filter(node => node.dataset?.dshWork === 'decor');
+  assert.equal(decorStyles().length, 1);
   assert.equal(globalThis.document.body.attributes['data-dsh-work-decor'], '');
   assert.ok(controls.every(element => element.attributes['data-dsh-work-control']));
 
   shell.emit('message', {...appearance('light', {}), source: shell.parent});
   assert.equal(globalThis.document.body.attributes['data-dsh-work-decor'], undefined);
   assert.ok(controls.every(element => !('data-dsh-work-control' in element.attributes)));
-  assert.equal(shell.appended.length, 0, 'the injected decoration stylesheet is removed');
+  assert.equal(decorStyles().length, 0, 'the injected decoration stylesheet is removed');
   assert.deepEqual(shell.theme.themes.find(item => item.id === shell.theme.preference).tokens, {});
 });
 
@@ -359,7 +361,7 @@ test('styles DSH switches by structure with the measured dsh-work switch', async
   const tokens = shell.theme.themes.find(item => item.id === shell.theme.preference).tokens;
   assert.equal(tokens['--dsh-work-switch-w'], '38px');
   assert.equal(tokens['--dsh-work-button-border'], '3px solid #111111');
-  const css = shell.appended[0].textContent;
+  const css = shell.appended.find(node => node.dataset?.dshWork === 'decor').textContent;
   assert.ok(css.includes('[role="switch"][aria-checked="true"]:has(> :only-child):not(:has(> :only-child > *))'));
   assert.ok(css.includes('[data-dsh-work-control="button"]'));
   assert.ok(!/class[$*^]?=/.test(css), 'no CSS-module class selectors');
@@ -459,7 +461,7 @@ test('classifies joined primary and secondary split buttons with flat inner corn
   assert.deepEqual(sharpStart.attributes, {'data-dsh-work-control': 'primary', 'data-dsh-work-join': 'start'});
   assert.deepEqual(sharpEnd.attributes, {'data-dsh-work-control': 'primary', 'data-dsh-work-join': 'end'});
 
-  const css = shell.appended[0].textContent;
+  const css = shell.appended.find(node => node.dataset?.dshWork === 'decor').textContent;
   assert.ok(css.includes('[data-dsh-work-control][data-dsh-work-join="start"]'));
   assert.ok(css.includes('[data-dsh-work-control][data-dsh-work-join="end"]'));
   assert.ok(css.includes('[data-dsh-work-control][data-dsh-work-join="middle"]'));

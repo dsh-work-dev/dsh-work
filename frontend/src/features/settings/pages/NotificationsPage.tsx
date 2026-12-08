@@ -2,8 +2,9 @@ import {Events} from "@wailsio/runtime";
 import {createEffect, createSignal, Show} from "solid-js";
 import {SettingsService} from "../../../../bindings/github.com/local/dsh-work/internal/desktopclient";
 import type {Values} from "../../../../bindings/github.com/local/dsh-work/internal/settings";
+import {applyLocale, normalizeLocale} from "../../../core/i18n/index";
 import {useCapabilities, useLocale} from "../../../core/reactive/solid";
-import {Button, SettingRow, SettingsGroup, SwitchControl} from "../../../design-system/primitives/index";
+import {Button, SettingRow, SettingsGroup, SettingsSection, SwitchControl} from "../../../design-system/primitives/index";
 import {CapabilityNotice} from "../CapabilityNotice";
 
 type NotificationPreferenceKey = "enabled" | "completed" | "interactionRequired" | "errors" | "lifecycle";
@@ -34,7 +35,7 @@ export interface NotificationsPageProps {
 }
 
 export function NotificationsPage(props: NotificationsPageProps) {
-  const {t} = useLocale();
+  const {locale, t} = useLocale();
   const capabilities = useCapabilities();
   const [loaded, setLoaded] = createSignal(false);
   const [loading, setLoading] = createSignal(true);
@@ -91,6 +92,23 @@ export function NotificationsPage(props: NotificationsPageProps) {
     },
   );
 
+  async function onLocaleChange(nextRaw: string) {
+    if (busy()) return;
+    const next = normalizeLocale(nextRaw);
+    setBusy(true);
+    try {
+      const values = await SettingsService.SetLocale(next);
+      applyLocale(values.locale);
+      applyValues(values);
+      setFeedback("");
+    } catch (error) {
+      setFeedback(settingsErrorMessage(error, t("error.saveSettings")));
+      console.error("Could not update dsh-work language", error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function toggle(key: NotificationPreferenceKey, next: boolean) {
     if (busy() || hostUnavailable()) return;
     const previous = prefs();
@@ -112,81 +130,103 @@ export function NotificationsPage(props: NotificationsPageProps) {
 
   return (
     <>
-      <CapabilityNotice capability="notifications" />
-
-      <Show when={loaded()}>
-        <SettingsGroup class="settings-list">
+      <SettingsSection title={t("general.interfaceSection")}>
+        <SettingsGroup>
           <SettingRow
-            title={t("notifications.desktop")}
-            detail={t("notifications.desktopDetail")}
+            title={<label for="settings-locale">{t("general.language")}</label>}
             trail={
-              <SwitchControl
-                id="settings-notifications-enabled"
-                checked={prefs().enabled}
-                disabled={busy() || hostUnavailable()}
-                ariaLabel={t("notifications.desktop")}
-                onChange={(checked) => void toggle("enabled", checked)}
-              />
-            }
-          />
-          <SettingRow
-            nested
-            title={t("notifications.completed")}
-            detail={t("notifications.completedDetail")}
-            trail={
-              <SwitchControl
-                id="settings-notifications-completed"
-                checked={prefs().completed}
-                disabled={nestedDisabled()}
-                ariaLabel={t("notifications.completed")}
-                onChange={(checked) => void toggle("completed", checked)}
-              />
-            }
-          />
-          <SettingRow
-            nested
-            title={t("notifications.interactionRequired")}
-            detail={t("notifications.interactionRequiredDetail")}
-            trail={
-              <SwitchControl
-                id="settings-notifications-interaction-required"
-                checked={prefs().interactionRequired}
-                disabled={nestedDisabled()}
-                ariaLabel={t("notifications.interactionRequired")}
-                onChange={(checked) => void toggle("interactionRequired", checked)}
-              />
-            }
-          />
-          <SettingRow
-            nested
-            title={t("notifications.errors")}
-            detail={t("notifications.errorsDetail")}
-            trail={
-              <SwitchControl
-                id="settings-notifications-errors"
-                checked={prefs().errors}
-                disabled={nestedDisabled()}
-                ariaLabel={t("notifications.errors")}
-                onChange={(checked) => void toggle("errors", checked)}
-              />
-            }
-          />
-          <SettingRow
-            nested
-            title={t("notifications.lifecycle")}
-            detail={t("notifications.lifecycleDetail")}
-            trail={
-              <SwitchControl
-                id="settings-notifications-lifecycle"
-                checked={prefs().lifecycle}
-                disabled={nestedDisabled()}
-                ariaLabel={t("notifications.lifecycle")}
-                onChange={(checked) => void toggle("lifecycle", checked)}
-              />
+              <select
+                id="settings-locale"
+                value={locale()}
+                disabled={busy()}
+                onChange={(e) => void onLocaleChange(e.currentTarget.value)}
+              >
+                <option value="en">{t("locale.english")}</option>
+                <option value="zh-CN">{t("locale.chinese")}</option>
+                <option value="ja-JP">{t("locale.japanese")}</option>
+              </select>
             }
           />
         </SettingsGroup>
-      </Show>
+      </SettingsSection>
+
+      <SettingsSection title={t("notifications.sectionTitle")}>
+        <CapabilityNotice capability="notifications" />
+
+        <Show when={loaded()}>
+          <SettingsGroup class="settings-list">
+            <SettingRow
+              title={t("notifications.desktop")}
+              detail={t("notifications.desktopDetail")}
+              trail={
+                <SwitchControl
+                  id="settings-notifications-enabled"
+                  checked={prefs().enabled}
+                  disabled={busy() || hostUnavailable()}
+                  ariaLabel={t("notifications.desktop")}
+                  onChange={(checked) => void toggle("enabled", checked)}
+                />
+              }
+            />
+            <SettingRow
+              nested
+              title={t("notifications.completed")}
+              detail={t("notifications.completedDetail")}
+              trail={
+                <SwitchControl
+                  id="settings-notifications-completed"
+                  checked={prefs().completed}
+                  disabled={nestedDisabled()}
+                  ariaLabel={t("notifications.completed")}
+                  onChange={(checked) => void toggle("completed", checked)}
+                />
+              }
+            />
+            <SettingRow
+              nested
+              title={t("notifications.interactionRequired")}
+              detail={t("notifications.interactionRequiredDetail")}
+              trail={
+                <SwitchControl
+                  id="settings-notifications-interaction-required"
+                  checked={prefs().interactionRequired}
+                  disabled={nestedDisabled()}
+                  ariaLabel={t("notifications.interactionRequired")}
+                  onChange={(checked) => void toggle("interactionRequired", checked)}
+                />
+              }
+            />
+            <SettingRow
+              nested
+              title={t("notifications.errors")}
+              detail={t("notifications.errorsDetail")}
+              trail={
+                <SwitchControl
+                  id="settings-notifications-errors"
+                  checked={prefs().errors}
+                  disabled={nestedDisabled()}
+                  ariaLabel={t("notifications.errors")}
+                  onChange={(checked) => void toggle("errors", checked)}
+                />
+              }
+            />
+            <SettingRow
+              nested
+              title={t("notifications.lifecycle")}
+              detail={t("notifications.lifecycleDetail")}
+              trail={
+                <SwitchControl
+                  id="settings-notifications-lifecycle"
+                  checked={prefs().lifecycle}
+                  disabled={nestedDisabled()}
+                  ariaLabel={t("notifications.lifecycle")}
+                  onChange={(checked) => void toggle("lifecycle", checked)}
+                />
+              }
+            />
+          </SettingsGroup>
+        </Show>
+      </SettingsSection>
 
       <Show when={loadFailed()}>
         <Button disabled={loading()} onClick={() => void refresh()}>
