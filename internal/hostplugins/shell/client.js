@@ -334,9 +334,21 @@ function connectShell(ctx) {
   if (!shellOrigin || shellOrigin === 'null') return;
   const documentToken = globalThis.__DSH_WORK_EMBEDDED_VERSION__ ? decodeURIComponent((location.hash || '').slice(1).match(/(?:^|&)__dsh_work_doc=([^&]+)/)?.[1] || '') : undefined;
   const post = message => window.parent.postMessage({version: 1, ...(documentToken ? {document: documentToken} : {}), ...message}, shellOrigin);
-  // The workspace and layout services are optional: the menu keeps working
-  // without them, and the commands they serve report unavailable.
-  const services = {uiWorkspace: undefined, layout: undefined};
+  // The workspace, layout and sidebarRight services are optional: the menu and
+  // link policy keep working without them and fall back cleanly.
+  const services = {uiWorkspace: undefined, layout: undefined, sidebarRight: undefined};
+  openEmbeddedLink = url => {
+    const sr = services.sidebarRight;
+    if (typeof sr?.openTab !== 'function') return false;
+    if (typeof sr.commandTarget === 'function' && sr.commandTarget(document.activeElement) === undefined) return false;
+    try {
+      sr.openTab('browser', {params: {url}});
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  ctx.effect(() => () => { openEmbeddedLink = () => false; });
   let report = () => {};
   let pendingAppearance;
   let applyHostAppearance = () => {};
@@ -532,6 +544,10 @@ function connectShell(ctx) {
         }
         return;
       }
+      if (data.type === 'dsh-work/link-policy' && (data.target === 'external' || data.target === 'embedded')) {
+        linkOpenTarget = data.target;
+        return;
+      }
       if (data.type === 'dsh-work/modal-mask-click') {
         const modal = visibleModal();
         const mask = modal && modalMaskFor(modal);
@@ -607,8 +623,12 @@ function connectShell(ctx) {
     });
   });
 }
-// Other origins open in the system browser. DSH itself lives only in the shell
+// Other origins open in the system browser by default, or in DSH's right
+// sidebar browser tab when the host enables embedded link opening (requiring
+// the built-in browser to be available). DSH itself lives only in the shell
 // frame: same-origin new windows would be unmanaged DSH pages.
+let linkOpenTarget = 'external';
+let openEmbeddedLink = () => false;
 const recentlyOpenedExternal = new Map();
 function openExternal(raw) {
   const url = new URL(raw, location.href);
@@ -636,6 +656,7 @@ function installLinkPolicy() {
     const url = new URL(anchor.href, location.href);
     if (!globalThis.__DSH_WORK_ORIGINS__?.same(url,location.href)) {
       event.preventDefault();
+      if (linkOpenTarget === 'embedded' && !event.metaKey && !event.ctrlKey && openEmbeddedLink(url.href)) return;
       openExternal(url.href);
     } else if (isNewWindowTarget(anchor.target)) {
       event.preventDefault();

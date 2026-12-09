@@ -53,7 +53,7 @@ export const settingsNavItems: readonly SettingsNavItem[] = [
   {id: "themes", group: "appearance", labelKey: "manager.themes", icon: "sparkles", keywords: ["theme", "dark", "light", "mode", "color", "custom", "appearance", "主题", "外观", "深色", "浅色", "テーマ"]},
   {id: "splash", group: "appearance", labelKey: "manager.splash", icon: "image", keywords: ["whale", "video", "image", "boot", "启动画面", "开屏", "スプラッシュ"]},
   {id: "pets", group: "appearance", labelKey: "manager.pets", icon: "paw-print", keywords: ["pet", "sprite", "size", "topmost", "桌宠", "宠物", "ペット"]},
-  {id: "browser", group: "automation", labelKey: "manager.browser", icon: "globe", keywords: ["chrome", "edge", "extension", "playwright", "mcp", "浏览器", "扩展", "ブラウザ"]},
+  {id: "browser", group: "automation", labelKey: "manager.browser", icon: "globe", keywords: ["chrome", "edge", "extension", "playwright", "mcp", "link", "open links", "embedded", "external", "浏览器", "内置浏览器", "外部浏览器", "链接", "扩展", "ブラウザ", "リンク"]},
   {id: "computer", group: "automation", labelKey: "manager.computer", icon: "monitor", keywords: ["cua", "auv", "desktop", "screen", "电脑", "桌面控制", "コンピュータ"]},
   {id: "runtimes", group: "environment", labelKey: "manager.runtimes", icon: "square-terminal", keywords: ["dsh", "node", "version", "download", "startup", "rollback", "运行时", "启动", "回滚", "ランタイム"]},
   {id: "profiles", group: "environment", labelKey: "manager.profiles", icon: "sliders-horizontal", keywords: ["profile", "backup", "clone", "import", "配置", "备份", "导入", "プロファイル"]},

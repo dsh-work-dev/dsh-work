@@ -22,6 +22,15 @@ func (s *SettingsService) SetAutomaticRuntimeRollback(ctx context.Context, enabl
 	return value, err
 }
 
+func (s *SettingsService) SetLinkOpenTarget(ctx context.Context, target string) (settings.Values, error) {
+	if s.Local != nil {
+		return s.Local.SetLinkOpenTarget(ctx, target)
+	}
+	var value settings.Values
+	err := call(ctx, s.Client, "SettingsService", "SetLinkOpenTarget", []any{target}, &value)
+	return value, err
+}
+
 func (s *SettingsService) SetVerboseLogging(ctx context.Context, enabled bool) (settings.Values, error) {
 	if s.Local != nil {
 		return s.Local.SetVerboseLogging(ctx, enabled)

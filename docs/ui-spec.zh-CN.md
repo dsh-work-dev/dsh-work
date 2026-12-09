@@ -87,7 +87,7 @@ Settings 采用 **5 个单一概念分组**，配合由声明式设置注册表�
 | 分组 | 页面 | 后续扩展归属 |
 |---|---|---|
 | **Appearance** | Themes（模式选择、带分类筛选与 JSON 导入的可视化主题画廊）、Splash、Pets | 字体、密度、布局偏好 |
-| **Automation** | Browser、Computer | 更多 Agent 工具与集成 |
+| **Automation** | Browser（内置浏览器安装、内置浏览器可用时的链接打开方式切换、浏览器自动化）、Computer | 更多 Agent 工具与集成 |
 | **Environment** | Runtimes（DSH 与 Node、启动失败回滚策略）、Profiles（列表 -> 详情、备份、Import from DSH）、Plugins（第三方、Upgrade All、官方加载器树、内置组件） | 代理、环境变量、模型提供商 |
 | **Security** | Permissions（浏览器/电脑站点与应用规则、确认类别、授权时长、活动历史）、Privacy（受管 Profile 隐私契约状态） | 沙箱、审计控制 |
 | **System** | 偏好与通知（语言、桌面通知）、Storage（App data 与 User data 路径及迁移）、Diagnostics（7 天问题、详细日志、导出诊断包）、About（版本、快速开始、更新通道与安装器） | CLI 工具、维护 |

@@ -5,10 +5,12 @@ import test from 'node:test';
 const SHELL = 'http://wails.localhost';
 
 // Load the DSH client plugin framed by a fake shell, with a fake shortcut catalog.
-async function framed(entries, {status = 'ready', fixed = [], handles = () => true, publicServices = true, sidebarCollapsed = false, servicesPresent = true, modals = [], controls = [], candidates = [], headerParts = [], primaryFill = 'rgb(17, 17, 17)'} = {}) {
+async function framed(entries, {status = 'ready', fixed = [], handles = () => true, publicServices = true, sidebarCollapsed = false, servicesPresent = true, sidebarRight = undefined, modals = [], controls = [], candidates = [], headerParts = [], primaryFill = 'rgb(17, 17, 17)'} = {}) {
   const source = await readFile(new URL('./client.js', import.meta.url), 'utf8');
   let definition;
   const listeners = {};
+  const docListeners = {};
+  const externalCalls = [];
   const posted = [];
   const dispatched = [];
   const fontEvents = [];
@@ -36,6 +38,9 @@ async function framed(entries, {status = 'ready', fixed = [], handles = () => tr
     return element.computed ?? {getPropertyValue: () => ''};
   };
   globalThis.KeyboardEvent = class { constructor(type, init) { Object.assign(this, init, {type}); } };
+  globalThis.location = {href: 'http://127.0.0.1:4000/', hash: ''};
+  globalThis.__DSH_WORK_ORIGINS__ = {same: (a, b) => new URL(a).origin === new URL(b).origin};
+  globalThis.WorkerBridge = {workerFetch: async path => { externalCalls.push(path); return {ok: true}; }};
   globalThis.window = {
     parent,
     location: {ancestorOrigins: [SHELL]},
@@ -46,7 +51,10 @@ async function framed(entries, {status = 'ready', fixed = [], handles = () => tr
   globalThis.fetch = () => new Promise(() => {});
   globalThis.document = {
     visibilityState: 'visible',
+    activeElement: null,
     hasFocus: () => true,
+    addEventListener: (type, fn) => { (docListeners[type] ??= []).push(fn); },
+    removeEventListener: (type, fn) => { docListeners[type] = (docListeners[type] ?? []).filter(x => x !== fn); },
     fonts: {dispatchEvent: event => { fontEvents.push(event.type); return true; }},
     head: {append: element => { appended.push(element); }},
     createElement: tag => ({tagName: tag, dataset: {}, style: {}, isConnected: false, remove() { appended.splice(appended.indexOf(this), 1); }}),
@@ -111,11 +119,13 @@ async function framed(entries, {status = 'ready', fixed = [], handles = () => tr
     },
     uiWorkspace: servicesPresent ? uiWorkspace : undefined,
     layout: servicesPresent ? layout : undefined,
+    sidebarRight,
   };
   definition.factory(() => undefined).apply(ctx);
   await new Promise(resolve => setTimeout(resolve, 0));
   const emit = (type, event) => (listeners[type] ?? []).forEach(fn => fn(event));
-  return {posted, dispatched, fontEvents, publicCalls, emit, parent, theme, themeListeners, slotEntries, appended, update(next) { snapshot = next; notify(); }};
+  const emitDoc = (type, event) => (docListeners[type] ?? []).forEach(fn => fn(event));
+  return {posted, dispatched, fontEvents, publicCalls, externalCalls, emit, emitDoc, parent, theme, themeListeners, slotEntries, appended, update(next) { snapshot = next; notify(); }};
 }
 const entry = (id, binding, keys = [], extra = {}) => ({id, label: id, keys, binding, conflicts: [], issue: null, ...extra});
 const messages = (posted, type) => posted.filter(p => p.message.type === type).map(p => p.message);
@@ -489,4 +499,46 @@ test('triggers sticky header re-measurement when applying a theme', async () => 
   assert.equal(nudged.length, 1);
   assert.equal(nudged[0].nodeType, 8);
   assert.equal(nudged[0].removed, true);
+});
+
+test('routes clicked external links according to host link-policy with safe fallbacks', async () => {
+  const openedTabs = [];
+  let activeTarget = {sessionId: 's1', paneId: 'p1', host: 'dock'};
+  const sidebarRight = {
+    commandTarget: () => activeTarget,
+    openTab: (kind, options) => openedTabs.push({kind, options}),
+  };
+  const shell = await framed([], {sidebarRight});
+  const clickLink = (href, extra = {}) => {
+    let prevented = false;
+    const anchor = {href, target: '_blank'};
+    shell.emitDoc('click', {
+      target: {closest: sel => sel === 'a[href]' ? anchor : null},
+      preventDefault: () => { prevented = true; },
+      ...extra,
+    });
+    return prevented;
+  };
+
+  // Default policy opens in the external browser.
+  assert.equal(clickLink('https://example.com/a'), true);
+  assert.equal(openedTabs.length, 0);
+  assert.deepEqual(shell.externalCalls, ['/__work/external?url=' + encodeURIComponent('https://example.com/a')]);
+
+  // Enabling embedded policy routes anchor clicks to DSH's right-sidebar browser tab.
+  shell.emit('message', {origin: SHELL, source: shell.parent, data: {version: 1, type: 'dsh-work/link-policy', target: 'embedded'}});
+  assert.equal(clickLink('https://example.com/b'), true);
+  assert.deepEqual(openedTabs, [{kind: 'browser', options: {params: {url: 'https://example.com/b'}}}]);
+  assert.equal(shell.externalCalls.length, 1);
+
+  // window.open (OAuth login / embedded browser external button) always stays external.
+  window.open('https://example.com/oauth', '_blank', 'noopener,noreferrer');
+  assert.equal(openedTabs.length, 1);
+  assert.equal(shell.externalCalls.at(-1), '/__work/external?url=' + encodeURIComponent('https://example.com/oauth'));
+
+  // Without an active session target, embedded mode falls back to the external browser.
+  activeTarget = undefined;
+  assert.equal(clickLink('https://example.com/c'), true);
+  assert.equal(openedTabs.length, 1);
+  assert.equal(shell.externalCalls.at(-1), '/__work/external?url=' + encodeURIComponent('https://example.com/c'));
 });

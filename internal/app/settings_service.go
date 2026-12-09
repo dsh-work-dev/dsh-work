@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strings"
 
 	"github.com/local/dsh-work/internal/lifecycle"
 	"github.com/local/dsh-work/internal/notifications"
@@ -78,6 +79,18 @@ func (s *SettingsService) SetAutomaticRuntimeRollback(ctx context.Context, enabl
 		s.onRuntimeRollbackChanged(values.AutomaticRuntimeRollback)
 	}
 	return values, nil
+}
+
+func (s *SettingsService) SetLinkOpenTarget(ctx context.Context, target string) (settings.Values, error) {
+	if s == nil || s.manager == nil {
+		return settings.Values{}, settingsUnavailable()
+	}
+	if !isTrustedWindow(ctx, "workspace") {
+		return settings.Values{}, trustedSurfaceRequired("DSH Work settings are available only in DSH Work Settings.")
+	}
+	ctx, cancel := managerContext(ctx)
+	defer cancel()
+	return s.manager.SetLinkOpenTarget(ctx, settings.LinkOpenTarget(strings.TrimSpace(target)))
 }
 
 func (s *SettingsService) SetVerboseLogging(ctx context.Context, enabled bool) (settings.Values, error) {

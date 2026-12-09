@@ -3,6 +3,7 @@
 
 export {
     AppearanceMode,
+    LinkOpenTarget,
     Locale,
     PetVisibilityIntent,
     ThemeID,

@@ -7,6 +7,7 @@ import {bridgeOrigin} from "../../internal/desktopbridge/origin-policy";
 import {HostService, SettingsService, ShellService} from "../bindings/github.com/local/dsh-work/internal/desktopclient";
 import {UpdateAction} from "../bindings/github.com/local/dsh-work/internal/daemon/models";
 import {currentAppearance, subscribeAppearance} from "./core/theme/appearance";
+import {fetchCapabilities, subscribeCapabilities} from "./core/capabilities";
 import {copyReport, latestProblem} from "./diagnostics";
 import {controlTokenProperty, measureControls} from "./dsh-controls";
 import {dshDecorTokens, dshThemeTokens, dshTokenProperty, pageFrame, windowFrame, type Rgba} from "./dsh-theme";
@@ -472,6 +473,28 @@ export function mountShell() {
   window.addEventListener("dsh-work:open-quickstart", () => openQuickStart(true));
   window.addEventListener("dsh-work:appearance", sendAppearance);
   sendAppearance();
+
+  let linkOpenTarget: "external" | "embedded" = "external";
+  let embeddedBrowserAvailable = false;
+  const sendLinkPolicy = () => {
+    const target = linkOpenTarget === "embedded" && embeddedBrowserAvailable ? "embedded" : "external";
+    sendFrameMessage({type: "dsh-work/link-policy", target});
+  };
+  const applySettingsLinkTarget = (value: unknown) => {
+    const raw = (value as {linkOpenTarget?: unknown} | undefined)?.linkOpenTarget;
+    linkOpenTarget = raw === "embedded" ? "embedded" : "external";
+    sendLinkPolicy();
+  };
+  Events.On("settings", event => applySettingsLinkTarget(event.data));
+  subscribeCapabilities(caps => {
+    embeddedBrowserAvailable = Boolean(caps?.embeddedBrowser?.available);
+    sendLinkPolicy();
+  });
+  void SettingsService.GetSettings().then(applySettingsLinkTarget).catch(() => {});
+  void fetchCapabilities().then(caps => {
+    embeddedBrowserAvailable = Boolean(caps?.embeddedBrowser?.available);
+    sendLinkPolicy();
+  }).catch(() => {});
   Events.On("settings-close", closeSettingsPanel);
   Events.On("shell-menu-action", event => {
     const action = typeof event.data === "string" ? event.data : "";
@@ -605,7 +628,10 @@ export function mountShell() {
     if (message.type === "catalog") setMenu({dsh: message.commands});
     else if (message.type === "component-ready") {
       void ShellService.ReportBuiltinComponent(message.id).catch(report(`component ${message.id}`));
-      if (message.id === "shell") sendAppearance();
+      if (message.id === "shell") {
+        sendAppearance();
+        sendLinkPolicy();
+      }
     }
     else if (message.type === "open-session-result") {
       if (message.id.startsWith("overview:")) {sessionRequests.get(message.id)?.(message.error);return;}

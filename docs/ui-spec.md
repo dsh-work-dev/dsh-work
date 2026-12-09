@@ -87,7 +87,7 @@ Settings uses **5 single-concept groups** plus a top-level **Quick Search (`⌘K
 | Group | Pages | Future expansion home |
 |---|---|---|
 | **Appearance** | Themes (mode picker, categorized visual gallery with filter bar & JSON import), Splash, Pets | Fonts, density, layout preferences |
-| **Automation** | Browser, Computer | Additional agent tools & integrations |
+| **Automation** | Browser (built-in browser setup, Open links in external/built-in browser when available, browser automation), Computer | Additional agent tools & integrations |
 | **Environment** | Runtimes (DSH & Node, startup failure rollback policy), Profiles (list -> detail, backups, import from DSH), Plugins (third-party, Upgrade All, official loader tree, built-in components) | Proxies, environment variables, model providers |
 | **Security** | Permissions (browser/computer site & app rules, confirmation categories, grant duration, activity history), Privacy (managed profile privacy contract status) | Sandboxing, audit controls |
 | **System** | Preferences & Notifications (language, desktop notifications), Storage (App data & User data paths + migration), Diagnostics (7-day problems, verbose logging, export bundle), About (version, Quick Start, update channel & installer) | CLI tools, maintenance |

@@ -29,6 +29,10 @@ export function SetAutomaticRuntimeRollback(enabled: boolean): $CancellablePromi
     return $Call.ByID(1677788962, enabled);
 }
 
+export function SetLinkOpenTarget(target: string): $CancellablePromise<settings$0.Values> {
+    return $Call.ByID(145183290, target);
+}
+
 export function SetLocale(locale: string): $CancellablePromise<settings$0.Values> {
     return $Call.ByID(4070290345, locale);
 }
