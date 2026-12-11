@@ -70,23 +70,23 @@
 html[data-platform="darwin"] .shell-content {
   scrollbar-gutter: auto;
 }
-html[data-platform="darwin"] :is(.shell-content, .shell-nav-scroll)::-webkit-scrollbar {
+html[data-platform="darwin"] :is(.shell-content, .shell-nav-scroll, .dashboard-host, .overview-environment-dialog, .dash-failure)::-webkit-scrollbar {
   width: 6px;
   height: 6px;
   background: transparent;
 }
-html[data-platform="darwin"] :is(.shell-content, .shell-nav-scroll)::-webkit-scrollbar-track,
-html[data-platform="darwin"] :is(.shell-content, .shell-nav-scroll)::-webkit-scrollbar-corner {
+html[data-platform="darwin"] :is(.shell-content, .shell-nav-scroll, .dashboard-host, .overview-environment-dialog, .dash-failure)::-webkit-scrollbar-track,
+html[data-platform="darwin"] :is(.shell-content, .shell-nav-scroll, .dashboard-host, .overview-environment-dialog, .dash-failure)::-webkit-scrollbar-corner {
   background: transparent;
 }
-html[data-platform="darwin"] :is(.shell-content, .shell-nav-scroll)::-webkit-scrollbar-thumb {
+html[data-platform="darwin"] :is(.shell-content, .shell-nav-scroll, .dashboard-host, .overview-environment-dialog, .dash-failure)::-webkit-scrollbar-thumb {
   border-radius: 999px;
   background: transparent;
 }
-html[data-platform="darwin"] :is(.shell-content, .shell-nav-scroll):hover::-webkit-scrollbar-thumb {
+html[data-platform="darwin"] :is(.shell-content, .shell-nav-scroll, .dashboard-host, .overview-environment-dialog, .dash-failure):hover::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--text) 24%, transparent);
 }
-html[data-platform="darwin"] :is(.shell-content, .shell-nav-scroll)::-webkit-scrollbar-thumb:hover {
+html[data-platform="darwin"] :is(.shell-content, .shell-nav-scroll, .dashboard-host, .overview-environment-dialog, .dash-failure)::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--text) 38%, transparent);
 }
 .page { max-width: var(--page-width); margin-inline: auto; padding: var(--space-5) var(--page-pad) var(--space-8); }
@@ -125,8 +125,8 @@ html[data-platform="darwin"] :is(.shell-content, .shell-nav-scroll)::-webkit-scr
   margin-top: var(--space-2);
   padding-inline: var(--space-1);
 }
-/* Fallback spacing outside flex .panel stacks (e.g. dialogs or nested non-flex wrappers) */
-:not(.panel):not(.panel > div) > :is(.group, .notice) + :is(.group, .notice) {
+/* Fallback spacing outside flex .panel stacks and CSS grids (e.g. dialogs or nested non-flex wrappers) */
+:not(.panel):not(.panel > div):not(.dashboard-grid) > :is(.group, .notice) + :is(.group, .notice) {
   margin-top: var(--space-3);
 }
 :not(.panel):not(.panel > div) > * + .section,

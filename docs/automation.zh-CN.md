@@ -51,7 +51,13 @@
 - 输入采用后台投递（`delivery_mode: "background"`），不抢占前台焦点；不支持的路径直接返回错误。
 - 原生浏览器窗口的内容读取与输入一律拒绝（网页必须使用浏览器工具）。
 - 每次操作都会消耗对应观测；截图通过 DSH 的 `createMcpToolDefinition` 附件服务保存，并附带 `computer_observation` JSON 记录。
-- **macOS 权限**：需要屏幕与系统音频录制权限（截图）及辅助功能权限（点击）。签名包以守护模式通过主 `dsh-work` 可执行文件拉起 AUV LaunchAgent，使 macOS 将权限归属至 **DSH Work**。
+- **macOS 权限**：需要屏幕与系统音频录制权限（截图）及辅助功能权限（点击）。签名包以守护模式通过主 `dsh-work` 可执行文件拉起 AUV LaunchAgent，使 macOS 将权限归属至 **DSH Work**；基础模式则归属至 DSH helper 应用。
+
+### macOS 权限引导
+- 快速开始与 `Settings -> Automation -> Computer` 针对当前所选引擎打开同一个权限弹框：逐项列出辅助功能与屏幕录制的实时状态，逐项打开对应的系统设置隐私页，并以 1 秒间隔轮询直至两项均已授权；关闭弹框即收起原生引导。
+- **基础模式（`"official"`）**：macOS 将两项权限归属至 DSH helper 应用（`DSH Computer Use.app`）。DSH Work 通过短连接 stdio 代理探测 `permissionStatus`（探测后立即关闭连接，避免在开启屏幕录制开关时 helper 仍在运行而触发 macOS「退出并重新打开」提示），并由自身原生悬浮面板承接 `DSH Computer Use.app` 的拖拽引导，在工作台重新获得焦点时自动刷新授权状态。
+- **高级模式（`"auv"`）**：macOS 将两项权限归属至 **DSH Work**。`internal/macpermissions` 在本进程内探测 `AXIsProcessTrusted` 与 `CGPreflightScreenCaptureAccess`，并展示自有原生面板：跟随系统设置窗口、在应用卡片被拖入权限列表时自动避让、支持右键或回车在 Finder 中定位应用，并在授权生效后自动收起。
+- 当无法运行引导时（平台不支持、缺少 helper、应用非 .app 包、系统设置无法打开），服务返回不可用代码，由工作台映射为自身文案；此时弹框不再提供引导操作。
 
 ### 应用标识、权限与桌面租约
 - 首次观测某应用时通过独立权限窗口请求授权。Windows 打包应用按 Package Family Name 识别；其他二进制文件按小写可执行文件名 + 经校验的 Authenticode 签名者（或完整小写路径）识别。

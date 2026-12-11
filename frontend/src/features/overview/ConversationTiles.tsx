@@ -410,9 +410,12 @@ export function TimelineTile(props: {ctx: OverviewTileContext}) {
               }}
             </For>
             <span class="dash-now" style={{left: `${m().x(m().now)}%`}} />
+            <span
+              class="dash-now-label"
+              style={{left: `${Math.min(84, Math.max(16, m().x(m().now)))}%`}}
+            >{`${t("overview.now")} ${m().label(m().now)}`}</span>
             <div class="dash-time-axis">
               <span>{m().label(m().from)}</span>
-              <span>{`${t("overview.now")} ${m().label(m().now)}`}</span>
               <span>{m().label(m().to)}</span>
             </div>
           </div>

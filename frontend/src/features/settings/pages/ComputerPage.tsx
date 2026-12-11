@@ -1,12 +1,15 @@
 import {Events} from "@wailsio/runtime";
 import {createEffect, createSignal, For, Show} from "solid-js";
-import {AutomationService, ShellService} from "../../../../bindings/github.com/local/dsh-work/internal/desktopclient";
+import {AutomationService, HostService, MacPermissionService, ShellService} from "../../../../bindings/github.com/local/dsh-work/internal/desktopclient";
 import type {Component, Snapshot} from "../../../../bindings/github.com/local/dsh-work/internal/automation";
+import type {Status as MacPermissionStatus} from "../../../../bindings/github.com/local/dsh-work/internal/macpermissions/models";
 import type {ComputerPolicy} from "../../../../bindings/github.com/local/dsh-work/internal/settings";
 import {componentIdentity} from "./managerShared";
 import {useCapabilities, useLocale} from "../../../core/reactive/solid";
 import {Button, SettingRow, SettingsGroup, SwitchControl} from "../../../design-system/primitives/index";
 import {CapabilityNotice} from "../CapabilityNotice";
+import {openMacPermissionDialog, openMacPermissionDialogIfNeeded} from "../../permissions/MacPermissionDialog";
+import {isDarwinHost} from "../../permissions/mac-permission-model";
 
 export interface ComputerPageProps {
   onRegisterRefresh?: (refresh: () => Promise<void>) => void;
@@ -28,8 +31,56 @@ export function ComputerPage(props: ComputerPageProps) {
   const [engineError, setEngineError] = createSignal("");
   const [statusError, setStatusError] = createSignal("");
   const [policyError, setPolicyError] = createSignal("");
+  const [macStatus, setMacStatus] = createSignal<MacPermissionStatus | undefined>(undefined);
 
   const hostUnavailable = () => capabilities()?.computerControl.available === false;
+
+  async function refreshMacStatus() {
+    if (!isDarwinHost()) return;
+    try {
+      setMacStatus(await MacPermissionService.GetMacPermissions());
+    } catch {
+      // Keep the last known state; the guide dialog reads it again when it opens.
+    }
+  }
+
+  const macGuideUnavailable = () => {
+    if (!isDarwinHost()) return true;
+    const current = macStatus();
+    if (!current) return false;
+    return current.unavailable === "unsupported-platform";
+  };
+
+  const macPermissionsSummary = () => {
+    const current = macStatus();
+    if (!current) return t("view.loading");
+    const granted = Number(current.accessibility) + Number(current.screenRecording);
+    return t("macPermission.summary", {granted, total: 2});
+  };
+
+  function openMacPermissionGuide() {
+    if (!isDarwinHost()) return;
+    try {
+      openMacPermissionDialog({onClose: () => void refreshMacStatus()});
+    } catch (error) {
+      console.warn("macOS permission guide could not be opened:", error);
+    }
+  }
+
+  function promptMacPermissionGuideIfNeeded(): Promise<void> {
+    if (!isDarwinHost()) return Promise.resolve();
+    return openMacPermissionDialogIfNeeded({onClose: () => void refreshMacStatus()}).catch((error) => {
+      console.warn("macOS permission guide could not be opened:", error);
+    });
+  }
+
+  async function restartHostForOfficialOverlay() {
+    try {
+      await HostService.Restart();
+    } catch (error) {
+      console.warn("Host restart after official computer control change failed:", error);
+    }
+  }
 
   function accept(next: Snapshot) {
     const current = snapshot();
@@ -59,6 +110,7 @@ export function ComputerPage(props: ComputerPageProps) {
     } catch {
       setStatusError(t("error.loadSettings"));
     }
+    void refreshMacStatus();
     void checkComponents(false);
   }
 
@@ -76,14 +128,27 @@ export function ComputerPage(props: ComputerPageProps) {
 
   async function onEngineChange(nextEngine: string) {
     if (engineBusy()) return;
+    const previousEngine = snapshot()?.computerEngine || "official";
+    const wasEnabled = snapshot()?.computer.enabled === true;
     setEngineBusy(true);
+    let switched = false;
     try {
       accept(await AutomationService.SetComputerEngine(nextEngine));
       setEngineError("");
+      switched = true;
     } catch (error) {
       setEngineError(t(String(error).includes("UPDATE_BUSY") ? "components.busy" : "error.saveSettings"));
     } finally {
       setEngineBusy(false);
+    }
+    if (switched) {
+      void refreshMacStatus();
+      if (snapshot()?.computer.enabled) {
+        await promptMacPermissionGuideIfNeeded();
+      }
+      if (wasEnabled && (previousEngine === "official" || nextEngine === "official")) {
+        await restartHostForOfficialOverlay();
+      }
     }
   }
 
@@ -280,9 +345,17 @@ export function ComputerPage(props: ComputerPageProps) {
                 checked={snapshot()?.computer.enabled ?? false}
                 disabled={!snapshot()?.canChange || busy() || hostUnavailable()}
                 ariaLabel={t("automation.computer.title")}
-                onChange={(checked) =>
-                  void runUpdate(() => AutomationService.SetAutomationEnabled("computer", checked))
-                }
+                onChange={(checked) => {
+                  const engine = snapshot()?.computerEngine || "official";
+                  void runUpdate(() => AutomationService.SetAutomationEnabled("computer", checked)).then(async () => {
+                    if (checked && snapshot()?.computer.enabled) {
+                      await promptMacPermissionGuideIfNeeded();
+                    }
+                    if (engine === "official") {
+                      await restartHostForOfficialOverlay();
+                    }
+                  });
+                }}
               />
             }
           />
@@ -410,6 +483,24 @@ export function ComputerPage(props: ComputerPageProps) {
           </div>
         </Show>
       </SettingsGroup>
+
+      <Show when={!macGuideUnavailable()}>
+        <SettingsGroup class="settings-list">
+          <div class="row">
+            <div class="row-main">
+              <strong>{t("macPermission.title")}</strong>
+              <span id="automation-computer-mac-permissions-detail" class="setting-detail" role="status">
+                {macPermissionsSummary()}
+              </span>
+            </div>
+            <div class="row-trail">
+              <Button id="automation-computer-mac-permissions" onClick={openMacPermissionGuide}>
+                {t("macPermission.open")}
+              </Button>
+            </div>
+          </div>
+        </SettingsGroup>
+      </Show>
 
       <p id="automation-computer-components-status" class="note" role="status">
         {componentsStatusText()}

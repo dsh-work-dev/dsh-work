@@ -8,6 +8,11 @@ import {
   type QuickStartStateInput,
 } from "../src/first-run-setup";
 import type {Capabilities} from "../src/core/capabilities";
+import {
+  macPermissionCopy,
+  needsMacPermissionGuide,
+  unavailableCopyKey,
+} from "../src/features/permissions/mac-permission-model";
 
 function capabilitiesWithBrowser(available: boolean, reason = ""): Capabilities {
   return {
@@ -84,6 +89,64 @@ test("optional add-on visibility follows capabilities and computer control selec
   });
 });
 
+test("macOS permission guide keeps the native panel contract", () => {
+  const catalog = JSON.parse(
+    readFileSync(new URL("../src/core/i18n/locales/en.json", import.meta.url), "utf8"),
+  ) as Record<string, string>;
+  const t = (key: string, params?: Record<string, string | number>) => {
+    const template = catalog[key] ?? key;
+    if (!params) return template;
+    return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name) =>
+      Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match,
+    );
+  };
+
+  for (const kind of ["accessibility", "screenRecording"] as const) {
+    const copy = macPermissionCopy(kind, t);
+    assert.equal(copy.kind, kind);
+    assert.equal(copy.pollIntervalMs, 1000);
+    assert.ok(
+      copy.instruction.includes("{application}"),
+      `${kind} instruction must keep the {application} placeholder for the native panel`,
+    );
+    assert.ok(
+      !copy.settingsMessage.includes("{permission}"),
+      `${kind} settings message must interpolate the permission name`,
+    );
+    assert.ok(
+      copy.settingsMessage.includes(
+        t(kind === "accessibility" ? "macPermission.accessibility" : "macPermission.screenRecording"),
+      ),
+      `${kind} settings message must name the permission`,
+    );
+    for (const value of [copy.instruction, copy.backLabel, copy.finderLabel, copy.unavailableMessage, copy.settingsMessage]) {
+      assert.ok(value.trim().length > 0, `${kind} guide copy must not be empty`);
+    }
+  }
+
+  for (const code of [
+    "unsupported-platform",
+    "helper-unavailable",
+    "application-unavailable",
+    "settings-unavailable",
+    "guide-failed",
+  ]) {
+    const key = unavailableCopyKey(code);
+    assert.ok(key, `${code} must map to a copy key`);
+    assert.notEqual(key, code, `${code} must never reach the UI as a raw code`);
+    assert.ok(t(key).trim().length > 0, `${code} copy must not be empty`);
+  }
+  assert.equal(unavailableCopyKey("unknown-code"), undefined);
+  assert.equal(unavailableCopyKey(undefined), undefined);
+
+  assert.equal(needsMacPermissionGuide(undefined), false);
+  assert.equal(needsMacPermissionGuide({supported: false, unavailable: "unsupported-platform"}), false);
+  assert.equal(needsMacPermissionGuide({supported: true, accessibility: true, screenRecording: true}), false);
+  assert.equal(needsMacPermissionGuide({supported: true, accessibility: true, screenRecording: false}), true);
+  assert.equal(needsMacPermissionGuide({supported: true, accessibility: false, screenRecording: true}), true);
+  assert.equal(needsMacPermissionGuide({supported: false, unavailable: "helper-unavailable"}), true);
+});
+
 test("trilingual setup and engine copy have 100% key parity and zero banned internal terms", () => {
   const locales = ["en", "zh-CN", "ja-JP"].map((lang) => ({
     lang,
@@ -91,17 +154,26 @@ test("trilingual setup and engine copy have 100% key parity and zero banned inte
   }));
 
   const enKeys = Object.keys(locales[0].catalog).filter(
-    (k) => k.startsWith("setup.") || k.startsWith("components.engine.") || k === "components.officialCapabilities",
+    (k) =>
+      k.startsWith("setup.") ||
+      k.startsWith("components.engine.") ||
+      k.startsWith("macPermission.") ||
+      k === "components.officialCapabilities",
   );
   assert.ok(enKeys.length >= 20, "expected setup and engine locale keys");
   assert.ok(enKeys.includes("setup.skip"), "expected setup.skip");
   assert.ok(enKeys.includes("setup.applying"), "expected setup.applying");
+  assert.ok(enKeys.includes("macPermission.instruction.accessibility"), "expected macPermission.instruction.accessibility");
 
   const banned = [/\bCEF_INSTALL_MISSING\b/i, /\bdsh-cua-bundle\b/i, /\bcua-driver\b/i, /\bauv\b/i];
 
   for (const {lang, catalog} of locales) {
     const langKeys = Object.keys(catalog).filter(
-      (k) => k.startsWith("setup.") || k.startsWith("components.engine.") || k === "components.officialCapabilities",
+      (k) =>
+        k.startsWith("setup.") ||
+        k.startsWith("components.engine.") ||
+        k.startsWith("macPermission.") ||
+        k === "components.officialCapabilities",
     );
     assert.deepEqual(langKeys.sort(), [...enKeys].sort(), `${lang} key set mismatch`);
     for (const key of enKeys) {

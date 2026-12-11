@@ -10,15 +10,30 @@ export function CostTile(props: {ctx: OverviewTileContext}) {
     <Show when={cost()} fallback={<EmptyState message={t("overview.noData")} />}>
       {(c) => {
         const spentKnown = () => known(c().spent);
-        const big = () => (spentKnown() ? fmt.money(c().spent, c().currency) : fmt.money(c().balance, c().currency));
+        const balanceKnown = () => known(c().balance);
+        const tokensOnly = () => !spentKnown() && !balanceKnown() && known(c().tokens);
+        const big = () =>
+          spentKnown()
+            ? fmt.money(c().spent, c().currency)
+            : balanceKnown()
+              ? fmt.money(c().balance, c().currency)
+              : tokensOnly()
+                ? fmt.num(c().tokens, true)
+                : fmt.money(c().balance, c().currency);
         const caption = () =>
-          spentKnown() ? t("overview.cost.spent", {period: fmt.periodLabel()}) : t("overview.cost.balance");
+          spentKnown()
+            ? t("overview.cost.spent", {period: fmt.periodLabel()})
+            : balanceKnown()
+              ? t("overview.cost.balance")
+              : tokensOnly()
+                ? `${fmt.periodLabel()} · tokens`
+                : t("overview.cost.balance");
         return (
           <div class="dash-cost">
             <div class="dash-big">{big()}</div>
             <span class="dash-label">{caption()}</span>
             <div class="dash-cost-rows">
-              <Show when={known(c().tokens)}>
+              <Show when={known(c().tokens) && !tokensOnly()}>
                 <span>{t("overview.cost.tokens", {period: fmt.periodLabel(), tokens: fmt.num(c().tokens, true)})}</span>
               </Show>
               <Show when={spentKnown() && known(c().balance)}>

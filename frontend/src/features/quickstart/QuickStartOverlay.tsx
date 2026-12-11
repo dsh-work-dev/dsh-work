@@ -18,6 +18,7 @@ import {
   type SetupAddonSelections,
   type SetupComputerMode,
 } from "../../first-run-setup";
+import {openMacPermissionDialogIfNeeded} from "../permissions/MacPermissionDialog";
 import "./quickstart.css";
 
 export interface QuickStartOverlayProps {
@@ -114,10 +115,12 @@ export function QuickStartOverlay(props: QuickStartOverlayProps) {
     const visible = visibility();
     let needsRestart = false;
 
+    let computerControlEnabled = false;
     if (current.computerControl) {
       try {
         await AutomationService.SetComputerEngine(current.computerMode);
         await AutomationService.SetAutomationEnabled("computer", true);
+        computerControlEnabled = true;
         if (current.computerMode === "official") {
           needsRestart = true;
         } else if (current.computerMode === "auv") {
@@ -156,6 +159,16 @@ export function QuickStartOverlay(props: QuickStartOverlayProps) {
       await SettingsService.SetQuickStartCompleted(true);
     } catch (error) {
       console.warn("Failed to persist quick start completion:", error);
+    }
+
+    // On macOS, wait for the optional permission guide before restarting or
+    // dismissing Quick Start so the dialog is never interrupted mid-grant.
+    if (computerControlEnabled && !disposed) {
+      try {
+        await openMacPermissionDialogIfNeeded();
+      } catch (error) {
+        console.warn("macOS permission guide could not be opened:", error);
+      }
     }
 
     if (needsRestart) {

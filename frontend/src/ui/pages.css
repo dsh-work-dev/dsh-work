@@ -44,6 +44,22 @@ dialog.restore-point-preview input { width: 100%; }
 #backup-history-dialog .profile-restore { display: grid; gap: var(--space-3); }
 #backup-history-dialog .row { min-height: 0; font-size: var(--fs-control); }
 
+
+/* ---------- macOS permission guide ---------- */
+.mac-permission-host { display: contents; }
+.mac-permission-dialog { width: min(520px, calc(100vw - 32px)); }
+.mac-permission-description { margin: 0 0 var(--space-4); color: var(--muted); font-size: var(--fs-body); line-height: 1.5; }
+.mac-permission-application { display: flex; align-items: baseline; gap: var(--space-2); margin: 0 0 var(--space-3); }
+.mac-permission-application-label { color: var(--muted); font-size: var(--fs-meta); }
+.mac-permission-list { list-style: none; display: grid; gap: var(--space-2); margin: 0; padding: 0; }
+.mac-permission-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3); border: var(--group-border); border-radius: var(--radius-group); background: var(--group-bg); }
+.mac-permission-item-main { display: grid; gap: 2px; min-width: 0; }
+.mac-permission-state { color: var(--muted); font-size: var(--fs-meta); }
+.mac-permission-state.is-granted { color: var(--accent); }
+.mac-permission-unavailable { margin: 0 0 var(--space-3); padding: var(--space-3); border: var(--notice-border); border-radius: var(--radius-group); background: var(--group-bg); color: var(--text); font-size: var(--fs-body); line-height: 1.5; }
+.mac-permission-error { margin: var(--space-3) 0 0; color: var(--muted); font-size: var(--fs-meta); }
+.mac-permission-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
+
 /* ---------- plugins ---------- */
 .plugin-list .row-main > strong, #manager-plugin-profile { font-family: var(--font-mono); }
 .plugin-official > summary { display: flex; align-items: center; min-height: var(--row-min-h); padding: var(--row-pad-y) var(--row-pad-x); cursor: pointer; font-weight: 500; }

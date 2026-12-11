@@ -93,7 +93,7 @@ Per-user daemon (Go + Wails, --daemon)
 - `@dsh-work/overview` — Worker チャネル上で `GET /__dshwork/overview` を提供し、`sidebar.panellist` の Overview ボタンを登録します。
 - `@dsh-work/automation` — `exec.agent` をトップレベルセッションへマッピングし、認証済み Host ゲートウェイ経由でツール呼び出しを転送します。
 
-macOS または Windows でコンピューター操作が `"official"` モードで実行され、解決された DSH ランタイムが `@deepseek-ai/dsh-cua-bundle` を提供している場合、`internal/hostplugins/overlay.go`（`OfficialCUAEntries`）が同じ起動オーバーレイに公式 CUA Cordis エントリ（`@deepseek-ai/dsh-computer-use`、`@deepseek-ai/dsh-cua-macos` / `@deepseek-ai/dsh-cua-windows`、`@deepseek-ai/dsh-cua`）を追加します。
+macOS または Windows でコンピューター操作が `"official"` モードで実行され、解決された DSH ランタイムが `@deepseek-ai/dsh-cua-bundle` を提供している場合、`internal/hostplugins/overlay.go`（`OfficialCUAEntries`）が同じ起動オーバーレイに公式 CUA Cordis エントリ（`@deepseek-ai/dsh-computer-use`、プラットフォームプロバイダーパッケージ、`@deepseek-ai/dsh-cua`）を追加します。macOS プロバイダーパッケージは DSH `0.2.3-alpha` 以降は `@deepseek-ai/dsh-cua-macos`、`0.2.2` 系では `@deepseek-ai/dsh-experimental-cua-macos` です。オーバーレイはランタイムが同梱するパッケージをマウントし、そのランタイム自身の `dsh-cua-bundle` パッチから Cordis ノード id と inject を取得するため、プロバイダー改名によって公式 CUA が黙って未マウントになることはありません。
 
 ## ストレージ配置
 

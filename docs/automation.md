@@ -51,7 +51,13 @@ Common execution rules:
 - Input uses background delivery (`delivery_mode: "background"`) without stealing foreground focus; unsupported routes return an error.
 - Native browser-window content and input are always refused (web pages must use browser tools).
 - Each action consumes its observation; screenshots are stored via DSH's `createMcpToolDefinition` attachment service alongside a `computer_observation` JSON record.
-- **macOS permissions**: Requires Screen & System Audio Recording (screenshots) and Accessibility (clicks). Signed packages launch the AUV LaunchAgent via the main `dsh-work` executable in guard mode so macOS attributes permissions to **DSH Work**.
+- **macOS permissions**: Requires Screen & System Audio Recording (screenshots) and Accessibility (clicks). Signed packages launch the AUV LaunchAgent via the main `dsh-work` executable in guard mode so macOS attributes permissions to **DSH Work**; Basic mode attributes them to the DSH helper application instead.
+
+### macOS permission guide
+- Quick Start and `Settings -> Automation -> Computer` open one permission dialog for the selected engine. It lists Accessibility and Screen Recording with live state, opens the matching System Settings privacy pane per item, and polls every second until both are granted; closing the dialog dismisses the native guide.
+- **Basic mode (`"official"`)**: macOS attributes both permissions to the DSH helper application (`DSH Computer Use.app`). DSH Work probes `permissionStatus` over a short-lived stdio helper connection (closing it immediately so `DSH Computer Use.app` is not running while Screen Recording is toggled, avoiding macOS's "Quit & Reopen" prompt), hosts the native floating drag panel for `DSH Computer Use.app` itself, and refreshes status when the workspace regains focus.
+- **Advanced mode (`"auv"`)**: macOS attributes both permissions to **DSH Work**. `internal/macpermissions` probes `AXIsProcessTrusted` and `CGPreflightScreenCaptureAccess` in this process and shows its own native panel: it follows the System Settings window, hides while the application card is dragged into the permission list, reveals the application in Finder on right-click or Return, and closes once the permission is granted.
+- When no guide can run (unsupported platform, missing helper, non-bundled application, System Settings unavailable), the service reports an unavailable code that the workspace maps to its own copy, and the dialog offers no guide action.
 
 ### Application identity, permissions, and desktop lease
 - First observation of an app prompts via the independent permission window. Packaged Windows apps are identified by Package Family Name; other binaries by lowercase executable name + verified Authenticode signer (or full lowercase path).

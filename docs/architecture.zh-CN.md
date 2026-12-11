@@ -93,7 +93,7 @@ daemon 持有宿主权限、管理器状态、Worker 生命周期、托盘、桌
 - `@dsh-work/overview` — 在 Worker 通道上提供 `GET /__dshwork/overview`，并注册 `sidebar.panellist` 中的 Overview 按钮。
 - `@dsh-work/automation` — 将 `exec.agent` 映射到顶层会话，并通过受认证的宿主网关转发工具调用。
 
-当电脑控制在 macOS 或 Windows 上以 `"official"` 模式运行且解析到的 DSH 运行时包含 `@deepseek-ai/dsh-cua-bundle` 时，`internal/hostplugins/overlay.go`（`OfficialCUAEntries`）会在同一启动覆层中追加官方 CUA Cordis 条目（`@deepseek-ai/dsh-computer-use`、`@deepseek-ai/dsh-cua-macos` / `@deepseek-ai/dsh-cua-windows`、`@deepseek-ai/dsh-cua`）。
+当电脑控制在 macOS 或 Windows 上以 `"official"` 模式运行且解析到的 DSH 运行时包含 `@deepseek-ai/dsh-cua-bundle` 时，`internal/hostplugins/overlay.go`（`OfficialCUAEntries`）会在同一启动覆层中追加官方 CUA Cordis 条目（`@deepseek-ai/dsh-computer-use`、平台提供方包、`@deepseek-ai/dsh-cua`）。macOS 提供方包自 DSH `0.2.3-alpha` 起为 `@deepseek-ai/dsh-cua-macos`，在 `0.2.2` 线为 `@deepseek-ai/dsh-experimental-cua-macos`；覆层挂载运行时实际提供的那一个，并从该运行时自带的 `dsh-cua-bundle` 补丁读取 Cordis 节点 id 与 inject，使提供方改名不会再静默导致官方 CUA 未挂载。
 
 ## 存储布局
 

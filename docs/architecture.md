@@ -93,7 +93,7 @@ Five embedded DSH plugins are unpacked per application version+digest and mounte
 - `@dsh-work/overview` — serves `GET /__dshwork/overview` on the Worker channel and registers the `sidebar.panellist` Overview button.
 - `@dsh-work/automation` — maps `exec.agent` to top-level sessions and forwards tool calls through the authenticated Host gateway.
 
-When Computer Control runs in `"official"` mode on macOS or Windows and the resolved DSH runtime provides `@deepseek-ai/dsh-cua-bundle`, `internal/hostplugins/overlay.go` (`OfficialCUAEntries`) appends the official CUA Cordis entries (`@deepseek-ai/dsh-computer-use`, `@deepseek-ai/dsh-cua-macos` / `@deepseek-ai/dsh-cua-windows`, `@deepseek-ai/dsh-cua`) to the same launch overlay.
+When Computer Control runs in `"official"` mode on macOS or Windows and the resolved DSH runtime provides `@deepseek-ai/dsh-cua-bundle`, `internal/hostplugins/overlay.go` (`OfficialCUAEntries`) appends the official CUA Cordis entries (`@deepseek-ai/dsh-computer-use`, the platform provider package, `@deepseek-ai/dsh-cua`) to the same launch overlay. The macOS provider package is `@deepseek-ai/dsh-cua-macos` from DSH `0.2.3-alpha` and `@deepseek-ai/dsh-experimental-cua-macos` in the `0.2.2` line; the overlay mounts whichever package the runtime ships and reads the Cordis node id and injections from that runtime's own `dsh-cua-bundle` patch, so a renamed provider never silently leaves official CUA unmounted.
 
 ## Storage layout
 

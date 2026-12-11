@@ -51,7 +51,13 @@
 - 入力はフォアグラウンドフォーカスを奪わないバックグラウンド配信（`delivery_mode: "background"`）を使用します。未対応経路はエラーを返します。
 - ネイティブブラウザーウィンドウのコンテンツおよび入力は常に拒否します（Web ページにはブラウザー用ツールを使用する必要があります）。
 - 各アクションはその観測結果を消費します。スクリーンショットは `computer_observation` JSON レコードとともに DSH の `createMcpToolDefinition` 添付ファイルサービス経由で保存されます。
-- **macOS 権限**: Screen & System Audio Recording（スクリーンショット用）および Accessibility（クリック用）が必要です。署名済みパッケージは、macOS が権限を **DSH Work** に帰属させるよう、ガードモードのメイン `dsh-work` 実行ファイル経由で AUV LaunchAgent を起動します。
+- **macOS 権限**: Screen & System Audio Recording（スクリーンショット用）および Accessibility（クリック用）が必要です。署名済みパッケージは、macOS が権限を **DSH Work** に帰属させるよう、ガードモードのメイン `dsh-work` 実行ファイル経由で AUV LaunchAgent を起動します。ベーシックモードでは権限は DSH ヘルパーアプリケーションに帰属します。
+
+### macOS 権限ガイド
+- クイックスタートと `Settings -> Automation -> Computer` は、選択中のエンジンに対して同一の権限ダイアログを開きます。Accessibility と Screen Recording の最新状態を項目ごとに表示し、項目ごとに対応するシステム設定のプライバシー項目を開き、両方が許可されるまで 1 秒間隔でポーリングします。ダイアログを閉じるとネイティブガイドも閉じます。
+- **ベーシックモード（`"official"`）**: macOS は両方の権限を DSH ヘルパーアプリケーション（`DSH Computer Use.app`）に帰属させます。DSH Work は短命な stdio プロキシ接続で `permissionStatus` を検査して即座に閉じ（画面収録の切り替え時にヘルパーが起動中で macOS の「終了して再度開く」ダイアログが出るのを防ぐため）、DSH Work 自身のネイティブフローティングパネルで `DSH Computer Use.app` のドラッグガイドを提供し、ワークスペースがフォーカスを取り戻した際に状態を更新します。
+- **アドバンスモード（`"auv"`）**: macOS は両方の権限を **DSH Work** に帰属させます。`internal/macpermissions` が自プロセスで `AXIsProcessTrusted` と `CGPreflightScreenCaptureAccess` を検査し、独自のネイティブパネルを表示します。システム設定ウィンドウに追従し、アプリカードが権限リストへドラッグされている間は隠れ、右クリックまたは Return で Finder に表示し、許可が有効になった時点で閉じます。
+- ガイドを実行できない場合（非対応プラットフォーム、ヘルパー不在、.app バンドルでないアプリケーション、システム設定を開けない）、サービスは利用不可コードを返し、ワークスペースが自身の文言へマップします。この場合ダイアログはガイド操作を提供しません。
 
 ### アプリケーション識別、権限、およびデスクトップリース
 - アプリの初回観測時には独立した権限ウィンドウで確認を求めます。パッケージ化された Windows アプリは Package Family Name で識別し、その他のバイナリは小文字の実行ファイル名＋検証済み Authenticode 署名者（または完全な小文字パス）で識別します。

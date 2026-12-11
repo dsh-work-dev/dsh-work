@@ -41,6 +41,7 @@ import (
 	"github.com/local/dsh-work/internal/hostplugins"
 	"github.com/local/dsh-work/internal/lifecycle"
 	"github.com/local/dsh-work/internal/logging"
+	"github.com/local/dsh-work/internal/macpermissions"
 	"github.com/local/dsh-work/internal/maintenance"
 	"github.com/local/dsh-work/internal/nativeui"
 	dshworknotifications "github.com/local/dsh-work/internal/notifications"
@@ -481,6 +482,29 @@ func runDaemon(identity string, resources Resources) {
 	})
 	automationBridge.Attach(automationState)
 	automationService := dshworkapp.NewAutomationService(automationState)
+	macPermissions := macpermissions.New(
+		func() string { return automationState.InspectInstalled().ComputerEngine },
+		func(ctx context.Context) (string, error) {
+			snapshot, err := manager.Snapshot(ctx)
+			if err != nil {
+				return "", err
+			}
+			selection := snapshot.Current
+			if selection == nil {
+				selection = snapshot.Configured
+			}
+			if selection == nil {
+				return "", errors.New("no active Run context")
+			}
+			resolved, err := manager.ResolveLaunch(ctx, dshmanager.LaunchRequest{RuntimeID: selection.RuntimeID, Node: selection.Node, Profile: selection.Profile})
+			if err != nil {
+				return "", err
+			}
+			return resolved.Runtime.Path, nil
+		},
+	)
+	defer macPermissions.Dismiss()
+	macPermissionService := dshworkapp.NewMacPermissionService(macPermissions)
 	dshworkapp.SetBrowserPermissionLocale(automationService, func() dshworksettings.Locale { return loadNativeLocale(&activeLocale) })
 	dshworkapp.SetBrowserPermissionAppearance(automationService, func() dshworksettings.Appearance {
 		v, _ := settingsManager.Snapshot(context.Background())
@@ -702,7 +726,7 @@ func runDaemon(identity string, resources Resources) {
 		"OverviewService": overview, "HostService": daemonHostService, "WindowService": &daemon.WindowService{Settings: settingsManager, Presence: tracker, Interactions: interactions},
 		"EmbeddedBrowserService": embeddedService,
 		"DSHPageService":         &daemon.DSHPageService{Activity: petActivity, Interactions: interactions},
-		"AutomationService":      automationService, "ManagerService": managerService, "SettingsService": settingsService, "StorageService": storageService, "PetSettingsService": petSettingsService, "DiagnosticsService": diagnosticsService,
+		"AutomationService":      automationService, "MacPermissionService": macPermissionService, "ManagerService": managerService, "SettingsService": settingsService, "StorageService": storageService, "PetSettingsService": petSettingsService, "DiagnosticsService": diagnosticsService,
 	}, Maintenance: maintenance.InstallerInProgress}
 	server.PrepareQuit = downloadShutdown.prepare
 	if registry := embeddedService.Registry; registry != nil {
@@ -799,6 +823,7 @@ func runDaemon(identity string, resources Resources) {
 			application.NewService(&desktopclient.PetSettingsService{Local: petSettingsService, Maintenance: maintenance.InstallerInProgress}),
 			application.NewService(nativeNotificationHost),
 			application.NewService(&desktopclient.AutomationService{Local: automationService}),
+			application.NewService(&desktopclient.MacPermissionService{Local: macPermissionService}),
 		},
 		Assets: application.AssetOptions{Handler: dshworkapp.PetMediaHandler(petSettingsService, application.AssetFileServerFS(resources.Assets))},
 		Mac: application.MacOptions{
