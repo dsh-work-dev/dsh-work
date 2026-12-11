@@ -36,16 +36,16 @@ wails3 task build:dsh-work
 
 ## ドキュメント
 
-仕様全体は [docs/ja-JP/README.md](docs/ja-JP/README.md) を参照してください。
+仕様全体は [docs/README.ja-JP.md](docs/README.ja-JP.md) を参照してください。
 
-- [プロダクト仕様](docs/ja-JP/product.md) — 目的、用語集、所有権境界、およびプラットフォーム対応状況
-- [アーキテクチャ](docs/ja-JP/architecture.md) — プロセストポロジー、IPC、ホストプラグイン、ストレージ、およびランタイム不変条件
-- [UI 仕様](docs/ja-JP/ui-spec.md) — マルチサーフェスレイアウト、デザインシステム、テーマ、Settings、Overview、および Desktop Pet
-- [自動化](docs/ja-JP/automation.md) — ブラウザー制御、組み込みブラウザー、コンピューター操作、およびコンポーネント管理
-- [リカバリーとリリース](docs/ja-JP/recovery-and-releases.md) — バージョンスナップショット、リカバリーポリシー、リリースチャネル、および更新フィード
-- [検証と安全性](docs/ja-JP/verification.md) — セキュリティ境界、ローカル検証、および CDP UI チェック
-- [コントリビューション](docs/ja-JP/CONTRIBUTING.md) — ツールチェーン、ワークフロー、CLI の使い方、およびエンジニアリングルール
+- [プロダクト仕様](docs/product.ja-JP.md) — 目的、用語集、所有権境界、およびプラットフォーム対応状況
+- [アーキテクチャ](docs/architecture.ja-JP.md) — プロセストポロジー、IPC、ホストプラグイン、ストレージ、およびランタイム不変条件
+- [UI 仕様](docs/ui-spec.ja-JP.md) — マルチサーフェスレイアウト、デザインシステム、テーマ、Settings、Overview、および Desktop Pet
+- [自動化](docs/automation.ja-JP.md) — ブラウザー制御、組み込みブラウザー、コンピューター操作、およびコンポーネント管理
+- [リカバリーとリリース](docs/recovery-and-releases.ja-JP.md) — バージョンスナップショット、リカバリーポリシー、リリースチャネル、および更新フィード
+- [検証と安全性](docs/verification.ja-JP.md) — セキュリティ境界、ローカル検証、および CDP UI チェック
+- [コントリビューション](CONTRIBUTING.ja-JP.md) — ツールチェーン、ワークフロー、CLI の使い方、およびエンジニアリングルール
 
 ## ライセンスとブランド
 
-DSH Work は、別ライセンスを宣言するコンポーネント（Apache-2.0 の `browser-extension/` など）を除き、[AGPL-3.0-only](LICENSE) でライセンスされています。AGPL-3.0-only の下での商用利用は許可されています。裁量による書面での例外については [COMMERCIAL.md](docs/ja-JP/COMMERCIAL.md) を参照してください。ライセンス、帰属表示、およびブランドルールについては [docs/ja-JP/licensing.md](docs/ja-JP/licensing.md) および [docs/ja-JP/branding.md](docs/ja-JP/branding.md) を参照してください。
+DSH Work は、別ライセンスを宣言するコンポーネント（Apache-2.0 の `browser-extension/` など）を除き、[AGPL-3.0-only](LICENSE) でライセンスされています。AGPL-3.0-only の下での商用利用は許可されています。裁量による書面での例外については [COMMERCIAL.md](COMMERCIAL.ja-JP.md) を参照してください。ライセンス、帰属表示、およびブランドルールについては [docs/licensing.ja-JP.md](docs/licensing.ja-JP.md) および [docs/branding.ja-JP.md](docs/branding.ja-JP.md) を参照してください。

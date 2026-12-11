@@ -41,6 +41,7 @@ import (
 	"github.com/local/dsh-work/internal/hostplugins"
 	"github.com/local/dsh-work/internal/lifecycle"
 	"github.com/local/dsh-work/internal/logging"
+	"github.com/local/dsh-work/internal/macpermissions"
 	"github.com/local/dsh-work/internal/maintenance"
 	"github.com/local/dsh-work/internal/nativeui"
 	dshworknotifications "github.com/local/dsh-work/internal/notifications"
@@ -148,33 +149,6 @@ func runDaemon(identity string, resources Resources) {
 	hostPlugins := hostplugins.NewOverlay(filepath.Join(filepath.Dir(config.SettingsPath), "host-plugins"), version.String())
 	automationBridge := automation.NewBridge()
 	defer automationBridge.Stop()
-	coreOverlay := func(generation string) (string, error) {
-		petConfig, err := petActivity.Begin(generation)
-		if err != nil {
-			return "", err
-		}
-		automationConfig, err := automationBridge.Begin(generation)
-		if err != nil {
-			return "", err
-		}
-		return hostPlugins.Prepare(generation, map[string]map[string]string{
-			"automation": automationConfig,
-			"shell":      {"generation": generation},
-			"pet":        petConfig,
-		})
-	}
-	if os.Getenv("DSH_WORK_DESKTOP_REPORT") != "" {
-		probePatch := desktopprobe.Patch(filepath.Join(storage.Root, "probe"), config.DiscoveryRoot)
-		withProbe := coreOverlay
-		coreOverlay = func(generation string) (string, error) {
-			patch, err := withProbe(generation)
-			if err != nil {
-				return "", err
-			}
-			return probePatch(patch)
-		}
-	}
-	dsh.SetCoreOverlayPatch(coreOverlay)
 	managerConfig := dshmanager.Config{
 		StatePath:          statePath,
 		AutomationVersions: automation.CurrentVersionInputs,
@@ -251,6 +225,39 @@ func runDaemon(identity string, resources Resources) {
 		Path:     config.SettingsPath,
 		Replacer: dependencies.FileReplacer,
 	})
+	coreOverlay := func(generation, runtimePath string) (string, error) {
+		petConfig, err := petActivity.Begin(generation)
+		if err != nil {
+			return "", err
+		}
+		automationConfig, err := automationBridge.Begin(generation)
+		if err != nil {
+			return "", err
+		}
+		var extraEntries []map[string]any
+		if settingsManager != nil {
+			if values, err := settingsManager.Snapshot(context.Background()); err == nil && values.Automation.Computer.Enabled && values.Automation.Computer.Engine == "official" {
+				extraEntries = hostplugins.OfficialCUAEntries(runtimePath)
+			}
+		}
+		return hostPlugins.Prepare(generation, map[string]map[string]string{
+			"automation": automationConfig,
+			"shell":      {"generation": generation},
+			"pet":        petConfig,
+		}, extraEntries...)
+	}
+	if os.Getenv("DSH_WORK_DESKTOP_REPORT") != "" {
+		probePatch := desktopprobe.Patch(filepath.Join(storage.Root, "probe"), config.DiscoveryRoot)
+		withProbe := coreOverlay
+		coreOverlay = func(generation, runtimePath string) (string, error) {
+			patch, err := withProbe(generation, runtimePath)
+			if err != nil {
+				return "", err
+			}
+			return probePatch(patch)
+		}
+	}
+	dsh.SetCoreOverlayPatch(coreOverlay)
 	localePreference := dshworksettings.DefaultLocale
 	notificationPreference := dshworknotifications.DefaultPreferences()
 	if settingsErr != nil {
@@ -475,6 +482,29 @@ func runDaemon(identity string, resources Resources) {
 	})
 	automationBridge.Attach(automationState)
 	automationService := dshworkapp.NewAutomationService(automationState)
+	macPermissions := macpermissions.New(
+		func() string { return automationState.InspectInstalled().ComputerEngine },
+		func(ctx context.Context) (string, error) {
+			snapshot, err := manager.Snapshot(ctx)
+			if err != nil {
+				return "", err
+			}
+			selection := snapshot.Current
+			if selection == nil {
+				selection = snapshot.Configured
+			}
+			if selection == nil {
+				return "", errors.New("no active Run context")
+			}
+			resolved, err := manager.ResolveLaunch(ctx, dshmanager.LaunchRequest{RuntimeID: selection.RuntimeID, Node: selection.Node, Profile: selection.Profile})
+			if err != nil {
+				return "", err
+			}
+			return resolved.Runtime.Path, nil
+		},
+	)
+	defer macPermissions.Dismiss()
+	macPermissionService := dshworkapp.NewMacPermissionService(macPermissions)
 	dshworkapp.SetBrowserPermissionLocale(automationService, func() dshworksettings.Locale { return loadNativeLocale(&activeLocale) })
 	dshworkapp.SetBrowserPermissionAppearance(automationService, func() dshworksettings.Appearance {
 		v, _ := settingsManager.Snapshot(context.Background())
@@ -696,7 +726,7 @@ func runDaemon(identity string, resources Resources) {
 		"OverviewService": overview, "HostService": daemonHostService, "WindowService": &daemon.WindowService{Settings: settingsManager, Presence: tracker, Interactions: interactions},
 		"EmbeddedBrowserService": embeddedService,
 		"DSHPageService":         &daemon.DSHPageService{Activity: petActivity, Interactions: interactions},
-		"AutomationService":      automationService, "ManagerService": managerService, "SettingsService": settingsService, "StorageService": storageService, "PetSettingsService": petSettingsService, "DiagnosticsService": diagnosticsService,
+		"AutomationService":      automationService, "MacPermissionService": macPermissionService, "ManagerService": managerService, "SettingsService": settingsService, "StorageService": storageService, "PetSettingsService": petSettingsService, "DiagnosticsService": diagnosticsService,
 	}, Maintenance: maintenance.InstallerInProgress}
 	server.PrepareQuit = downloadShutdown.prepare
 	if registry := embeddedService.Registry; registry != nil {
@@ -793,6 +823,7 @@ func runDaemon(identity string, resources Resources) {
 			application.NewService(&desktopclient.PetSettingsService{Local: petSettingsService, Maintenance: maintenance.InstallerInProgress}),
 			application.NewService(nativeNotificationHost),
 			application.NewService(&desktopclient.AutomationService{Local: automationService}),
+			application.NewService(&desktopclient.MacPermissionService{Local: macPermissionService}),
 		},
 		Assets: application.AssetOptions{Handler: dshworkapp.PetMediaHandler(petSettingsService, application.AssetFileServerFS(resources.Assets))},
 		Mac: application.MacOptions{

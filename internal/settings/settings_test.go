@@ -57,6 +57,30 @@ func TestBackgroundNoticeAcknowledgementPersistsWithoutSchemaChange(t *testing.T
 	}
 }
 
+func TestQuickStartCompletedPersistsAndReloads(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	manager, err := New(Config{Path: path, Replacer: renameReplacer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := manager.Snapshot(context.Background())
+	if err != nil || initial.QuickStartCompleted {
+		t.Fatalf("initial QuickStartCompleted = %v, err = %v", initial.QuickStartCompleted, err)
+	}
+	saved, err := manager.SetQuickStartCompleted(context.Background(), true)
+	if err != nil || !saved.QuickStartCompleted {
+		t.Fatalf("SetQuickStartCompleted(true) = %v, err = %v", saved.QuickStartCompleted, err)
+	}
+	reloaded, err := New(Config{Path: path, Replacer: renameReplacer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, err := reloaded.Snapshot(context.Background())
+	if err != nil || !values.QuickStartCompleted {
+		t.Fatalf("reloaded QuickStartCompleted = %v, err = %v", values.QuickStartCompleted, err)
+	}
+}
+
 func TestSettingsVersionOneMigratesAutomaticRuntimeRollbackToEnabled(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	if err := os.WriteFile(path, []byte(`{"version":1,"closeToTray":false,"locale":"ja-JP"}`), 0o600); err != nil {
@@ -95,6 +119,33 @@ func TestSettingsPersistAutomaticRuntimeRollback(t *testing.T) {
 	values, err = reloaded.Snapshot(context.Background())
 	if err != nil || values.AutomaticRuntimeRollback {
 		t.Fatalf("reloaded settings = %#v error=%v", values, err)
+	}
+}
+
+func TestSettingsPersistLinkOpenTarget(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	manager, err := New(Config{Path: path, Replacer: renameReplacer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, err := manager.Snapshot(context.Background())
+	if err != nil || values.LinkOpenTarget != LinkOpenExternal {
+		t.Fatalf("initial linkOpenTarget = %q, error = %v", values.LinkOpenTarget, err)
+	}
+	if _, err := manager.SetLinkOpenTarget(context.Background(), "invalid"); err == nil {
+		t.Fatal("expected invalid linkOpenTarget to fail")
+	}
+	values, err = manager.SetLinkOpenTarget(context.Background(), LinkOpenEmbedded)
+	if err != nil || values.LinkOpenTarget != LinkOpenEmbedded {
+		t.Fatalf("updated linkOpenTarget = %q, error = %v", values.LinkOpenTarget, err)
+	}
+	reloaded, err := New(Config{Path: path, Replacer: renameReplacer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, err = reloaded.Snapshot(context.Background())
+	if err != nil || values.LinkOpenTarget != LinkOpenEmbedded {
+		t.Fatalf("reloaded linkOpenTarget = %q, error = %v", values.LinkOpenTarget, err)
 	}
 }
 

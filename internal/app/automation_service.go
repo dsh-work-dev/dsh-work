@@ -124,8 +124,6 @@ func (s *AutomationService) InstallAutomationComponent(ctx context.Context, id s
 	switch id {
 	case "browser-mcp":
 		c = automation.Browser
-	case "cua-driver":
-		c = automation.Computer
 	case "auv":
 		c = automation.AUV
 	}

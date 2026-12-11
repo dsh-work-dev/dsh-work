@@ -20,7 +20,7 @@ test("menus follow the 文件／视图／设置／帮助 layout", () => {
     ["session.new", "session.search", "workspace.add", "-", "terminal.new", "browser.new", "-", "refresh", "restart", "-", "closeWindow", "quit"],
     ["settings.overview", "-", "sidebar.left.toggle", "sidebar.right.toggle", "-", "zoomIn", "zoomOut", "zoomReset", "fullscreen", "-", "appearance.system", "appearance.light", "appearance.dark", "-", "showPet"],
     ["settings.settings", "-", "settings.open"],
-    ["docs", "shortcuts.open", "-", "feedbackDesktop", "feedbackDsh", "-", "logs", "copyDiagnostics", "devtools", "-", "update", "about"],
+    ["docs", "shortcuts.open", "quickStart", "-", "feedbackDesktop", "feedbackDsh", "-", "logs", "copyDiagnostics", "devtools", "-", "update", "about"],
   ]);
 });
 

@@ -48,6 +48,7 @@ func computerTestService(t *testing.T) (*Service, *computerFixture, *ComputerTar
 	s := New(nil, nil)
 	s.Worker("g", true, true)
 	s.Gateway("g", true)
+	s.state.ComputerEngine = "cua-driver"
 	s.slots[Computer].state.Enabled = true
 	s.slots[Computer].state.Dependency = "prepared"
 	f := &computerFixture{}

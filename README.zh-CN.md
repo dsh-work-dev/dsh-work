@@ -36,16 +36,16 @@ wails3 task build:dsh-work
 
 ## 文档
 
-完整端态规格文档见 [docs/zh-CN/README.md](docs/zh-CN/README.md)：
+完整端态规格文档见 [docs/README.zh-CN.md](docs/README.zh-CN.md)：
 
-- [产品规格](docs/zh-CN/product.md) — 定位、术语表、权责边界与平台现状
-- [架构规格](docs/zh-CN/architecture.md) — 进程拓扑、IPC、宿主插件、存储与运行不变量
-- [UI 规格](docs/zh-CN/ui-spec.md) — 多窗口面架构、设计系统、主题引擎、Settings 2.0、Overview 2.0 与桌面宠物
-- [自动化](docs/zh-CN/automation.md) — 浏览器控制、内置浏览器、电脑控制与组件管理
-- [版本恢复与发布通道](docs/zh-CN/recovery-and-releases.md) — 版本快照、恢复策略、发布通道与更新源
-- [验证与安全标准](docs/zh-CN/verification.md) — 安全边界、本地验证门禁与 CDP 界面检查
-- [贡献指南](docs/zh-CN/CONTRIBUTING.md) — 工具链、工作流、CLI 用法与工程规则
+- [产品规格](docs/product.zh-CN.md) — 定位、术语表、权责边界与平台现状
+- [架构规格](docs/architecture.zh-CN.md) — 进程拓扑、IPC、宿主插件、存储与运行不变量
+- [UI 规格](docs/ui-spec.zh-CN.md) — 多窗口面架构、设计系统、主题引擎、Settings 2.0、Overview 2.0 与桌面宠物
+- [自动化](docs/automation.zh-CN.md) — 浏览器控制、内置浏览器、电脑控制与组件管理
+- [版本恢复与发布通道](docs/recovery-and-releases.zh-CN.md) — 版本快照、恢复策略、发布通道与更新源
+- [验证与安全标准](docs/verification.zh-CN.md) — 安全边界、本地验证门禁与 CDP 界面检查
+- [贡献指南](CONTRIBUTING.zh-CN.md) — 工具链、工作流、CLI 用法与工程规则
 
 ## 许可与品牌
 
-除单独声明许可的组件（如 Apache-2.0 的 `browser-extension/`）外，DSH Work 采用 [AGPL-3.0-only](LICENSE) 许可。该许可允许商业使用。书面例外许可说明见 [docs/zh-CN/COMMERCIAL.md](docs/zh-CN/COMMERCIAL.md)。许可、署名与品牌规范见 [docs/zh-CN/licensing.md](docs/zh-CN/licensing.md) 与 [docs/zh-CN/branding.md](docs/zh-CN/branding.md)。
+除单独声明许可的组件（如 Apache-2.0 的 `browser-extension/`）外，DSH Work 采用 [AGPL-3.0-only](LICENSE) 许可。该许可允许商业使用。书面例外许可说明见 [COMMERCIAL.zh-CN.md](COMMERCIAL.zh-CN.md)。许可、署名与品牌规范见 [docs/licensing.zh-CN.md](docs/licensing.zh-CN.md) 与 [docs/branding.zh-CN.md](docs/branding.zh-CN.md)。

@@ -109,3 +109,20 @@ test('consecutive actual messages synchronize rounds in order with the latest Go
   await h.request('reply',{generation:'worker',id:frames()[1].id,value:{lifetime:'renewed-by-Go'}});
  }finally{h.close()}
 });
+
+test('cua pre-execute normalizes stringified or omitted params on frozen arguments',async()=>{
+ const h=harness(false);try{
+  const pre=h.events.get('tools/pre-execute');
+  const execString={name:'cua',arguments:Object.freeze({method:'getCapabilities',params:'{}'})};
+  await pre(execString,()=>Promise.resolve({kind:'allow'}));
+  assert.deepEqual(execString.arguments,{method:'getCapabilities',params:{}});
+
+  const execNested={name:'cua',arguments:Object.freeze({method:'getApp',params:'{"query":"Finder"}'})};
+  await pre(execNested,()=>Promise.resolve({kind:'allow'}));
+  assert.deepEqual(execNested.arguments,{method:'getApp',params:{query:'Finder'}});
+
+  const execOmitted={name:'cua',arguments:Object.freeze({method:'getState'})};
+  await pre(execOmitted,()=>Promise.resolve({kind:'allow'}));
+  assert.deepEqual(execOmitted.arguments,{method:'getState',params:{}});
+ }finally{h.close()}
+});

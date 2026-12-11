@@ -109,6 +109,21 @@ export interface ComputerPolicy {
 }
 
 /**
+ * LinkOpenTarget controls where external links clicked inside DSH open when
+ * the built-in browser is available.
+ */
+export enum LinkOpenTarget {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    LinkOpenExternal = "external",
+    LinkOpenEmbedded = "embedded",
+    DefaultLinkOpenTarget = "external",
+};
+
+/**
  * Locale is the dsh-work-owned language for its own chrome and settings copy.
  */
 export enum Locale {
@@ -229,8 +244,10 @@ export interface Values {
     "pet": PetPreference;
     "appearance": Appearance;
     "updateChannel": UpdateChannel;
+    "linkOpenTarget"?: LinkOpenTarget;
     "verboseLogging": boolean;
     "backgroundNoticeAcknowledged": boolean;
+    "quickStartCompleted"?: boolean;
 }
 
 /**

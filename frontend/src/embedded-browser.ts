@@ -47,7 +47,7 @@ export function embeddedBrowserBridge(frame: HTMLIFrameElement) {
  // Cover can fail after Go has already blocked the window. Unknown must be
  // explicitly cleared through SetOcclusion, never treated as resumed.
  let nativeOverlay:"clear"|"blocked"|"unknown"="clear";
- type OcclusionSource = "shell-menu"|"settings"|"overview"|"dsh-modal"|"provider-modal";
+ type OcclusionSource = "shell-menu"|"settings"|"overview"|"quickstart"|"dsh-modal"|"provider-modal";
  const occlusions=new Set<OcclusionSource>();
  let menuBounds:DOMRect|null=null;
  let overlayBarrier=Promise.resolve();

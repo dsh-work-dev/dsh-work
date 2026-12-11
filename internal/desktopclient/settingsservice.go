@@ -22,6 +22,15 @@ func (s *SettingsService) SetAutomaticRuntimeRollback(ctx context.Context, enabl
 	return value, err
 }
 
+func (s *SettingsService) SetLinkOpenTarget(ctx context.Context, target string) (settings.Values, error) {
+	if s.Local != nil {
+		return s.Local.SetLinkOpenTarget(ctx, target)
+	}
+	var value settings.Values
+	err := call(ctx, s.Client, "SettingsService", "SetLinkOpenTarget", []any{target}, &value)
+	return value, err
+}
+
 func (s *SettingsService) SetVerboseLogging(ctx context.Context, enabled bool) (settings.Values, error) {
 	if s.Local != nil {
 		return s.Local.SetVerboseLogging(ctx, enabled)
@@ -46,6 +55,24 @@ func (s *SettingsService) AcknowledgeBackgroundNotice(ctx context.Context) (sett
 	}
 	var value settings.Values
 	err := call(ctx, s.Client, "SettingsService", "AcknowledgeBackgroundNotice", []any{}, &value)
+	return value, err
+}
+
+func (s *SettingsService) GetQuickStartCompleted(ctx context.Context) (bool, error) {
+	if s.Local != nil {
+		return s.Local.GetQuickStartCompleted(ctx)
+	}
+	var value bool
+	err := call(ctx, s.Client, "SettingsService", "GetQuickStartCompleted", []any{}, &value)
+	return value, err
+}
+
+func (s *SettingsService) SetQuickStartCompleted(ctx context.Context, completed bool) (bool, error) {
+	if s.Local != nil {
+		return s.Local.SetQuickStartCompleted(ctx, completed)
+	}
+	var value bool
+	err := call(ctx, s.Client, "SettingsService", "SetQuickStartCompleted", []any{completed}, &value)
 	return value, err
 }
 

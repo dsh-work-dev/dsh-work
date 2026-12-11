@@ -250,7 +250,7 @@ func runDesktopClient(identity string, resources Resources) error {
 		Mac:     application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: false},
 		Services: []application.Service{
 			application.NewService(hostService), application.NewService(&desktopclient.ManagerService{Client: client}),
-			application.NewService(&desktopclient.OverviewService{Client: client}), application.NewService(&desktopclient.AutomationService{Client: client}), application.NewService(&desktopclient.SettingsService{Client: client}), application.NewService(&desktopclient.StorageService{Client: client}), application.NewService(&desktopclient.PetSettingsService{Client: client}),
+			application.NewService(&desktopclient.OverviewService{Client: client}), application.NewService(&desktopclient.AutomationService{Client: client}), application.NewService(&desktopclient.MacPermissionService{Client: client}), application.NewService(&desktopclient.SettingsService{Client: client}), application.NewService(&desktopclient.StorageService{Client: client}), application.NewService(&desktopclient.PetSettingsService{Client: client}),
 			application.NewService(&desktopclient.DiagnosticsService{Client: client}),
 			application.NewService(shellService), application.NewService(embeddedClient),
 			application.NewService(&desktopclient.LogService{}),
@@ -374,7 +374,14 @@ func runDesktopClient(identity string, resources Resources) error {
 		}
 		workOptions := newOptions(primarySurface)
 		if runtime.GOOS == "darwin" {
-			workOptions.Mac.TitleBar = application.MacTitleBarHiddenInset
+			workOptions.Mac.TitleBar = application.MacTitleBar{
+				AppearsTransparent:   true,
+				HideTitle:            true,
+				FullSizeContent:      true,
+				UseToolbar:           true,
+				HideToolbarSeparator: true,
+				ToolbarStyle:         application.MacToolbarStyleUnifiedCompact,
+			}
 		} else {
 			workOptions.Frameless = true
 		}
@@ -441,6 +448,13 @@ func runDesktopClient(identity string, resources Resources) error {
 	open = func(section, requestedWindow string) string {
 		return showWindow(section, requestedWindow, true)
 	}
+	menuCallbacks := applicationMenuCallbacks{
+		openSettings: func(section string) { open(section, primarySurface) },
+		showWindow:   func() { showWindow("", primarySurface, false) },
+		emitAction:   func(action string) { desktop.Event.Emit("shell-menu-action", action) },
+		openURL:      func(target string) { _ = desktop.Browser.OpenURL(target) },
+	}
+	installApplicationMenu(desktop, current.Preferences.Locale, menuCallbacks)
 	if runtime.GOOS == "darwin" {
 		desktop.Event.RegisterApplicationEventHook(events.Mac.ApplicationShouldHandleReopen, func(event *application.ApplicationEvent) {
 			// Wails would show every hidden window outside the workbench ledger.
@@ -551,10 +565,11 @@ func runDesktopClient(identity string, resources Resources) error {
 			body, err := client.Stream(streamCtx, streamPath)
 			if err == nil {
 				processor := &streamProcessor{
-					current:   &current,
-					currentMu: &mu,
-					emitEvent: func(name string, data any) { desktop.Event.Emit(name, data) },
-					commands:  commands,
+					current:         &current,
+					currentMu:       &mu,
+					emitEvent:       func(name string, data any) { desktop.Event.Emit(name, data) },
+					onLocaleChanged: func(locale settings.Locale) { installApplicationMenu(desktop, locale, menuCallbacks) },
+					commands:        commands,
 				}
 				err = consumeDaemonStream(streamCtx, body, nil, processor.handle)
 			}

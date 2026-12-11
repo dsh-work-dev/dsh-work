@@ -27,6 +27,20 @@ export interface ComputerControlPanel {
     "appearance": settings$0.Appearance;
 }
 
+/**
+ * MacPermissionRequest carries the workspace's localized guide copy; the
+ * native panel renders it verbatim and substitutes {application} itself.
+ */
+export interface MacPermissionRequest {
+    "kind": string;
+    "instruction": string;
+    "backLabel": string;
+    "finderLabel": string;
+    "unavailableMessage": string;
+    "settingsMessage": string;
+    "pollIntervalMs": number;
+}
+
 export interface PetHitRegion {
     "x": number;
     "y": number;

@@ -1,4 +1,4 @@
-English | [简体中文](zh-CN/verification.md) | [日本語](ja-JP/verification.md)
+English | [简体中文](verification.zh-CN.md) | [日本語](verification.ja-JP.md)
 
 # Verification and Safety Standards
 

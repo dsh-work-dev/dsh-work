@@ -1,4 +1,4 @@
-English | [简体中文](zh-CN/product.md) | [日本語](ja-JP/product.md)
+English | [简体中文](product.zh-CN.md) | [日本語](product.ja-JP.md)
 
 # Product Specification
 
@@ -63,14 +63,14 @@ Profile initialization enforces these defaults while preserving unrelated patch 
 
 ## Core capabilities
 
-- **Startup and splash**: Displays a replaceable splash (default Character Tide canvas animation, or imported image/video) above a four-segment startup bar (Node, DSH, profile/plugins, start). Failures open a recovery panel listing retry, snapshot restore, third-party plugin disable/remove (prioritizing plugins named in failure output), and bounded diagnostic logs.
+- **Startup and splash**: Displays a replaceable splash (default Character Tide canvas animation, or imported image/video) above a four-segment startup bar (Node, DSH, profile/plugins, start), automatically preparing Node.js and the pinned DSH runtime on first run. Once DSH is framed and `quickStartCompleted` is `false`, a standalone post-startup Quick Start overlay offers **Apply & start** or **Skip for now** with optional add-ons (Embedded Browser on-demand download, Computer Control with mutually exclusive Basic mode (`"official"`, built-in) vs Advanced mode (`"auv"`, fine-grained), and Desktop Pet), then hands off directly to DSH's desktop login and onboarding without duplicating login, model, or workspace wizards. Failures open a recovery panel listing retry, snapshot restore, third-party plugin disable/remove (prioritizing plugins named in failure output), and bounded diagnostic logs.
 - **Runtime, profile, and plugin management**: Install, switch, and remove DSH and Node runtimes; clone, export, import, rename, back up, and migrate profiles from an existing DSH folder (`Import from DSH`); install, upgrade (individually or via atomic Upgrade All), enable/disable, and remove third-party and official loader entries.
 - **Version recovery**: Automatically records the last successful snapshot on healthy startup and supports manual snapshots. Restoring reinstalls exact DSH and plugin versions via the package manager and verifies readiness before committing.
 - **Overview**: Host-rendered dashboard (conversations orbit, output, recent results, timeline, cost/balance, token usage, models/cache, DSH Work, DSH, this computer, health) with drag-and-drop reordering; stays usable while DSH is stopped or failed.
 - **Account sign-in and deep links**: Opens DeepSeek OAuth in the system browser via a daemon-owned loopback callback listener and handles `dsh://open` and `dsh-work://open` to focus the workbench.
 - **Window lifecycle and tray**: Closing the workbench hides it and retains the WebView; background tasks continue in the daemon. First close explains this once. Explicit Quit checks for active tasks or armed schedules before stopping the Worker tree.
 - **Notifications**: Native OS notifications for completion, interaction-required (questions, approvals with Allow Once / Reject, plan reviews), errors, and optional lifecycle events. Suppressed when the user is actively viewing that conversation.
-- **Automation**: External Chrome/Edge control via unpacked extension, embedded CEF browser, and scoped computer control (Cua Driver on Windows, AUV on Windows/macOS), all gated by an independent Host permission window.
+- **Automation**: External Chrome/Edge control via unpacked extension, embedded CEF browser (pre-packaged in Full or installed on demand in Base via the in-place landing card or Settings -> Browser), and scoped computer control (mutually exclusive Basic mode `"official"` via `@deepseek-ai/dsh-cua-bundle` vs Advanced mode `"auv"` on macOS/Windows), all gated by an independent Host permission window.
 - **Desktop Pet**: Transparent, frameless overlay with 50%–300% sizing, always-on-top toggle, conversation activity bubble, and direct conversation navigation.
 - **Diagnostics and updates**: Local bounded JSONL logs, 7-day problem summary with one-click navigation, anonymized Markdown issue report, diagnostics ZIP export, and in-app update checking/installation across `stable`, `beta`, and `nightly` channels.
 

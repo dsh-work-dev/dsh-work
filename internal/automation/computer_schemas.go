@@ -3,6 +3,9 @@ package automation
 import "encoding/json"
 
 func ComputerToolSchemas(engine ...string) []json.RawMessage {
+	if len(engine) > 0 && engine[0] == "official" {
+		return nil
+	}
 	auv := len(engine) > 0 && engine[0] == "auv"
 	tools := []struct {
 		name, description string

@@ -1,4 +1,4 @@
-English | [简体中文](zh-CN/ui-spec.md) | [日本語](ja-JP/ui-spec.md)
+English | [简体中文](ui-spec.zh-CN.md) | [日本語](ui-spec.ja-JP.md)
 
 # UI Specification
 
@@ -27,7 +27,7 @@ The frontend separates framework-agnostic core logic (~65%) from a thin reactive
   - `src/core/theme/` — declarative `ThemeManifest` schema, runtime Token Compiler with WCAG 4.5:1 contrast guardrails, and `dsh-theme.ts` DSH iframe token mapper.
   - `src/design-system/styles/` — pure CSS cascade layers (`@layer reset, tokens, base, primitives, layout, features, themes`).
   - Pure TS engines retained as-is: `whale-sim.ts` (Startup Character Tide Canvas), `pet_player.ts` (Pet Canvas/WebM), and `SortableJS` (Overview layout reordering).
-- **View layer**: **SolidJS 2.0** + headless unstyled accessibility primitives (`@ark-ui/solid` or `@kobalte/core` v2) for complex overlays (`Dialog`, `Select`, `DropdownMenu`, `Tabs`, `Slider`, `Tooltip`). Standard controls (`Button`, `Input`, `Tag`, `ProgressBar`, `SettingRow`, `Notice`, `OperationLog`) use semantic HTML + CSS tokens directly. Solid 2.0 feature modules live under `src/features/overview/` (`OverviewDashboard.tsx`, `ConversationTiles.tsx`, `UsageTiles.tsx`, `EnvironmentTiles.tsx`) and `src/features/settings/` (`CapabilityNotice.tsx`, `ThemesPage.tsx`, `PrivacyPage.tsx`, and `pages/{GeneralPage,NotificationsPage,DiagnosticsPage,AboutPage}.tsx`).
+- **View layer**: **SolidJS 2.0** + headless unstyled accessibility primitives (`@ark-ui/solid` or `@kobalte/core` v2) for complex overlays (`Dialog`, `Select`, `DropdownMenu`, `Tabs`, `Slider`, `Tooltip`). Standard controls (`Button`, `Input`, `Tag`, `ProgressBar`, `SettingRow`, `Notice`, `OperationLog`) use semantic HTML + CSS tokens directly. Solid 2.0 feature modules live under `src/features/overview/` (`OverviewDashboard.tsx`, `ConversationTiles.tsx`, `UsageTiles.tsx`, `EnvironmentTiles.tsx`) and `src/features/settings/` (`CapabilityNotice.tsx`, `ThemesPage.tsx`, `PrivacyPage.tsx`, and `pages/{NotificationsPage,DiagnosticsPage,AboutPage,RuntimesPage,ProfilesPage,PluginsPage,BrowserPage,ComputerPage,PetsPage,SplashPage,StoragePage}.tsx`).
 
 ## Design system and dual-layer theme engine
 
@@ -66,8 +66,8 @@ Under `dsh`, DSH keeps its native look (receiving only light/dark mode) while DS
 
 ## Workbench shell
 
-- Frameless window with a 40 px custom top bar sharing the DSH sidebar surface color.
-- Contains: brand icon, menu bar (`File`, `View`, `Settings`, `Help`), explicit **Status Pill slot** (for Overview badge, active browser-control indicator, and update dot — external features publish state to the shell store rather than mutating `.shell-bar` DOM), drag caption region (`--wails-non-client-region: caption`), and native-hit-tested minimize/maximize/close buttons.
+- Frameless window with a custom 40 px top bar sharing the left sidebar surface color as one continuous L-shaped frame (on macOS, a unified compact hybrid title bar with traffic lights vertically centered on the left and a right-side Settings gear button). The right main pane (`DSH`, `Settings`, `Overview`) owns its top and left border with a unified inner corner radius (`--radius-group` / `--dsw-radius-panel`).
+- On Windows/Linux, the top bar contains: brand icon, menu bar (`File`, `View`, `Settings`, `Help`), explicit **Status Pill slot** (for active browser-control indicator and update dot — external features publish state to the shell store rather than mutating `.shell-bar` DOM), drag caption region (`--wails-non-client-region: caption`), and native-hit-tested minimize/maximize/close buttons. On macOS, the in-window menu bar is replaced by the native macOS system menu bar (`internal/desktopapp/menu_darwin.go`: `DSH Work`, `Edit`, `View`, `Window`, `Help`).
 - `Alt` or `F10` focuses menus even while typing in DSH. When DSH opens a modal dialog, the top bar applies the same dimmed mask.
 - Settings opens as an overlay panel inside the workbench below the 40 px bar while DSH stays mounted underneath. `Back to workbench` or `Esc` closes it.
 
@@ -75,22 +75,23 @@ Under `dsh`, DSH keeps its native look (receiving only light/dark mode) while DS
 
 - Full-window replaceable splash (built-in Character Tide whale animation or user-imported image/video) above a 56 px bottom status bar showing current step label, 4 progress segments (Node, DSH, profile/plugins, start), and icon actions (Cancel, Settings, Logs, Quit).
 - On ready, waits up to 1.2 s for closing animation, fades out over 300 ms (instant under `prefers-reduced-motion`), and releases the scene.
+- On first run, `frontend/src/startup.ts` automatically prepares Node.js and the pinned DSH runtime under the splash and progress bar. Once `worker-url` becomes ready and `SettingsService.GetQuickStartCompleted()` returns `false`, `frontend/src/shell.ts` mounts the standalone Solid 2.0 Quick Start overlay (`frontend/src/features/quickstart/QuickStartOverlay.tsx`, backed by `frontend/src/first-run-setup.ts`) with **Apply & start**, **Skip for now**, and optional add-ons (Embedded Browser on-demand download when `CEF_INSTALL_MISSING`, Computer Control with mutually exclusive Basic mode (`"official"`, built-in) vs Advanced mode (`"auv"`, fine-grained), and Desktop Pet). Persisting `quickStartCompleted` dismisses the overlay directly into DSH's desktop login and onboarding (`@dsh-work/account`, `globalThis.dshOnboarding = { setActive, hasApiKey }`) without duplicating login, model, or workspace wizards.
+- On macOS, enabling Computer Control in Quick Start or `Settings -> Automation -> Computer`, switching the computer engine while enabled, or clicking **View permissions** opens one shared permission dialog (`frontend/src/features/permissions/MacPermissionDialog.tsx`) when Accessibility or Screen Recording is missing. It lists live permission states, opens the native guide per item, and closes without blocking the surrounding flow.
 - On failure or required download, dims the splash and raises a recovery panel with Retry, Version Restore dialog, failed-profile third-party plugin Disable/Remove (prioritizing plugins named in error output, plus Disable All when >= 2 enabled), and auto-expanded diagnostic log with Copy and Report Problem.
 
 ## Settings 2.0
 
 ### Navigation and scalability
 
-Settings uses **6 single-concept groups** plus a top-level **Quick Search (`⌘K` / `Ctrl+K`)** backed by a declarative setting registry:
+Settings uses **5 single-concept groups** plus a top-level **Quick Search (`⌘K` / `Ctrl+K`)** backed by a declarative setting registry:
 
 | Group | Pages | Future expansion home |
 |---|---|---|
-| **General** | General (language, startup failure policy), Notifications | Keyboard shortcuts, general behavior |
-| **Appearance** | Themes (visual gallery + mode picker + future custom theme entry), Splash, Pets | Fonts, density, layout preferences |
-| **Automation** | Browser, Computer | Additional agent tools & integrations |
-| **Environment** | Runtimes (DSH & Node), Profiles (list -> detail, backups, import from DSH), Plugins (third-party, Upgrade All, official loader tree, built-in components) | Proxies, environment variables, model providers |
+| **Appearance** | Themes (mode picker, categorized visual gallery with filter bar & JSON import), Splash, Pets | Fonts, density, layout preferences |
+| **Automation** | Browser (built-in browser setup, Open links in external/built-in browser when available, browser automation), Computer | Additional agent tools & integrations |
+| **Environment** | Runtimes (DSH & Node, startup failure rollback policy), Profiles (list -> detail, backups, import from DSH), Plugins (third-party, Upgrade All, official loader tree, built-in components) | Proxies, environment variables, model providers |
 | **Security** | Permissions (browser/computer site & app rules, confirmation categories, grant duration, activity history), Privacy (managed profile privacy contract status) | Sandboxing, audit controls |
-| **System** | Storage (App data & User data paths + migration), Diagnostics (7-day problems, verbose logging, export bundle), About (version, update channel & installer) | CLI tools, maintenance |
+| **System** | Preferences & Notifications (language, desktop notifications), Storage (App data & User data paths + migration), Diagnostics (7-day problems, verbose logging, export bundle), About (version, Quick Start, update channel & installer) | CLI tools, maintenance |
 
 Heavy pages (`Browser`, `Computer`, `Plugins`) use in-page sub-tabs (`Setup` / `Components`, etc.) to prevent long scrolling walls. Switching sections preserves selection, scroll position, and return focus.
 
@@ -101,11 +102,12 @@ Heavy pages (`Browser`, `Computer`, `Plugins`) use in-page sub-tabs (`Setup` / `
 - All modals use the shared `Dialog` / `ConfirmDialog` primitive with consistent header, footer, `Esc` dismissal, and focus restoration.
 - Operation errors appear beside the triggering operation; failed operation logs expand automatically. Transient success notices clear after 5 s without clearing active errors or progress.
 - `features/settings/CapabilityNotice.tsx` (backed by `core/capabilities.ts`) displays plain-language availability and remediation notices for unavailable capabilities instead of surfacing raw platform errors on click.
-- Solid 2.0 Settings pages under `features/settings/pages/` (`GeneralPage.tsx`, `NotificationsPage.tsx`, `DiagnosticsPage.tsx`, `AboutPage.tsx`) alongside `ThemesPage.tsx` and `PrivacyPage.tsx` mount via `mountSettings2.tsx`.
+- When Embedded Browser reports `CEF_INSTALL_MISSING`, an in-place landing card (`internal/desktopbridge/embedded_browser.js` + `frontend/src/embedded-browser.ts`) and a one-click install row in Settings -> Browser (`frontend/src/features/settings/pages/BrowserPage.tsx`) invoke `EmbeddedBrowserService.GetComponentInstallState` / `InstallComponent`, stream `"embedded-browser-install"` progress, and refresh `"capabilities"` once ready.
+- Solid 2.0 Settings pages under `features/settings/pages/` (`NotificationsPage.tsx`, `DiagnosticsPage.tsx`, `AboutPage.tsx`, `RuntimesPage.tsx`, `ProfilesPage.tsx`, `PluginsPage.tsx`, `BrowserPage.tsx`, `ComputerPage.tsx`, `PetsPage.tsx`, `SplashPage.tsx`, `StoragePage.tsx`) alongside `ThemesPage.tsx` and `PrivacyPage.tsx` mount via `mountSettings2.tsx`.
 
 ## Overview 2.0
 
-Implemented in Solid 2.0 under `features/overview/OverviewDashboard.tsx` (`ConversationTiles.tsx`, `UsageTiles.tsx`, `EnvironmentTiles.tsx`). Entered from DSH's sidebar icon (`sidebar.panellist`), the top-bar Overview button, or `View -> Overview`. Read-only presentation surface (no composer); actions open existing conversations, Settings pages, or the Environment dialog.
+Implemented in Solid 2.0 under `features/overview/OverviewDashboard.tsx` (`ConversationTiles.tsx`, `UsageTiles.tsx`, `EnvironmentTiles.tsx`). Entered from DSH's sidebar icon (`sidebar.panellist`) or `View -> Overview`. Read-only presentation surface (no composer); actions open existing conversations, Settings pages, or the Environment dialog.
 
 - Header: title, date/time, `Edit layout`, period segmented control (`Today` / `Week` / `Month`).
 - Three groups over a 12-column grid (116 px row unit) with SortableJS drag-and-drop persisted in `dsh-work-overview-layout`:

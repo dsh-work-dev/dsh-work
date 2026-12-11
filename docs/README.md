@@ -1,4 +1,4 @@
-English | [简体中文](zh-CN/README.md) | [日本語](ja-JP/README.md)
+English | [简体中文](README.zh-CN.md) | [日本語](README.ja-JP.md)
 
 # DSH Work Documentation
 

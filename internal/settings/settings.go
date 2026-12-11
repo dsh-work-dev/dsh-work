@@ -52,6 +52,21 @@ func (c UpdateChannel) Valid() bool {
 	return c == UpdateChannelStable || c == UpdateChannelBeta || c == UpdateChannelNightly
 }
 
+// LinkOpenTarget controls where external links clicked inside DSH open when
+// the built-in browser is available.
+type LinkOpenTarget string
+
+const (
+	LinkOpenExternal LinkOpenTarget = "external"
+	LinkOpenEmbedded LinkOpenTarget = "embedded"
+
+	DefaultLinkOpenTarget = LinkOpenExternal
+)
+
+func (t LinkOpenTarget) Valid() bool {
+	return t == LinkOpenExternal || t == LinkOpenEmbedded
+}
+
 // PetVisibilityIntent is the persisted user choice. It is intentionally
 // separate from the runtime's effective visibility, which can be paused when
 // the selected package is unavailable or the platform cannot host an overlay.
@@ -211,8 +226,10 @@ type Values struct {
 	Pet                          PetPreference             `json:"pet"`
 	Appearance                   Appearance                `json:"appearance"`
 	UpdateChannel                UpdateChannel             `json:"updateChannel"`
+	LinkOpenTarget               LinkOpenTarget            `json:"linkOpenTarget,omitempty"`
 	VerboseLogging               bool                      `json:"verboseLogging"`
 	BackgroundNoticeAcknowledged bool                      `json:"backgroundNoticeAcknowledged"`
+	QuickStartCompleted          bool                      `json:"quickStartCompleted,omitempty"`
 }
 
 func DefaultValues() Values {
@@ -226,6 +243,7 @@ func DefaultValues() Values {
 		Pet:                      DefaultPetPreference(),
 		Appearance:               DefaultAppearance(),
 		UpdateChannel:            DefaultUpdateChannel,
+		LinkOpenTarget:           DefaultLinkOpenTarget,
 	}
 }
 
@@ -239,6 +257,24 @@ func (m *Manager) SetUpdateChannel(ctx context.Context, channel UpdateChannel) (
 	m.mu.Lock()
 	next := m.values
 	next.UpdateChannel = channel
+	next.Version = stateVersion
+	if err := m.store.Save(ctx, m.path, next); err != nil {
+		m.mu.Unlock()
+		return Values{}, err
+	}
+	return m.commit(next), nil
+}
+
+func (m *Manager) SetLinkOpenTarget(ctx context.Context, target LinkOpenTarget) (Values, error) {
+	if err := contextError(ctx); err != nil {
+		return Values{}, err
+	}
+	if !target.Valid() {
+		return Values{}, failure(lifecycle.ErrorSettingsStateInvalid, "Link open target is not supported", "choose external or embedded")
+	}
+	m.mu.Lock()
+	next := m.values
+	next.LinkOpenTarget = target
 	next.Version = stateVersion
 	if err := m.store.Save(ctx, m.path, next); err != nil {
 		m.mu.Unlock()
@@ -403,6 +439,20 @@ func (m *Manager) AcknowledgeBackgroundNotice(ctx context.Context) (Values, erro
 	return m.commit(next), nil
 }
 
+func (m *Manager) SetQuickStartCompleted(ctx context.Context, completed bool) (Values, error) {
+	if err := contextError(ctx); err != nil {
+		return Values{}, err
+	}
+	m.mu.Lock()
+	next := m.values
+	next.QuickStartCompleted = completed
+	if err := m.store.Save(ctx, m.path, next); err != nil {
+		m.mu.Unlock()
+		return Values{}, err
+	}
+	return m.commit(next), nil
+}
+
 func (m *Manager) SetNotificationPreference(ctx context.Context, key notifications.PreferenceKey, enabled bool) (Values, error) {
 	if err := contextError(ctx); err != nil {
 		return Values{}, err
@@ -478,8 +528,10 @@ func (FileStore) Load(ctx context.Context, path string) (*Values, error) {
 		Pet                          json.RawMessage `json:"pet"`
 		Appearance                   *Appearance     `json:"appearance"`
 		UpdateChannel                *UpdateChannel  `json:"updateChannel"`
+		LinkOpenTarget               *LinkOpenTarget `json:"linkOpenTarget"`
 		VerboseLogging               *bool           `json:"verboseLogging"`
 		BackgroundNoticeAcknowledged bool            `json:"backgroundNoticeAcknowledged"`
+		QuickStartCompleted          bool            `json:"quickStartCompleted"`
 		Automation                   json.RawMessage `json:"automation"`
 		BrowserProfiles              json.RawMessage `json:"browserProfiles"`
 	}
@@ -509,6 +561,7 @@ func (FileStore) Load(ctx context.Context, path string) (*Values, error) {
 		}
 	}
 	values.BackgroundNoticeAcknowledged = raw.BackgroundNoticeAcknowledged
+	values.QuickStartCompleted = raw.QuickStartCompleted
 	values.WorkspaceWindow = raw.WorkspaceWindow
 	if validZoom(raw.WorkspaceZoom) {
 		values.WorkspaceZoom = raw.WorkspaceZoom
@@ -524,6 +577,9 @@ func (FileStore) Load(ctx context.Context, path string) (*Values, error) {
 	// existing but unsupported value is also replaced instead of failing the load.
 	if raw.UpdateChannel != nil && raw.UpdateChannel.Valid() {
 		values.UpdateChannel = *raw.UpdateChannel
+	}
+	if raw.LinkOpenTarget != nil && raw.LinkOpenTarget.Valid() {
+		values.LinkOpenTarget = *raw.LinkOpenTarget
 	}
 	if raw.VerboseLogging != nil {
 		values.VerboseLogging = *raw.VerboseLogging

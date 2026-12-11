@@ -13,6 +13,10 @@ export function AcknowledgeBackgroundNotice(): $CancellablePromise<settings$0.Va
     return $Call.ByID(1083464915);
 }
 
+export function GetQuickStartCompleted(): $CancellablePromise<boolean> {
+    return $Call.ByID(1330209371);
+}
+
 export function GetSettings(): $CancellablePromise<settings$0.Values> {
     return $Call.ByID(100181646);
 }
@@ -25,12 +29,20 @@ export function SetAutomaticRuntimeRollback(enabled: boolean): $CancellablePromi
     return $Call.ByID(1677788962, enabled);
 }
 
+export function SetLinkOpenTarget(target: string): $CancellablePromise<settings$0.Values> {
+    return $Call.ByID(145183290, target);
+}
+
 export function SetLocale(locale: string): $CancellablePromise<settings$0.Values> {
     return $Call.ByID(4070290345, locale);
 }
 
 export function SetNotificationPreference(key: string, enabled: boolean): $CancellablePromise<settings$0.Values> {
     return $Call.ByID(2103107557, key, enabled);
+}
+
+export function SetQuickStartCompleted(completed: boolean): $CancellablePromise<boolean> {
+    return $Call.ByID(2959473703, completed);
 }
 
 export function SetUpdateChannel(channel: string): $CancellablePromise<settings$0.Values> {

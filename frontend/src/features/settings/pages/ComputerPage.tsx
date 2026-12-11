@@ -1,12 +1,15 @@
 import {Events} from "@wailsio/runtime";
 import {createEffect, createSignal, For, Show} from "solid-js";
-import {AutomationService, ShellService} from "../../../../bindings/github.com/local/dsh-work/internal/desktopclient";
+import {AutomationService, HostService, MacPermissionService, ShellService} from "../../../../bindings/github.com/local/dsh-work/internal/desktopclient";
 import type {Component, Snapshot} from "../../../../bindings/github.com/local/dsh-work/internal/automation";
+import type {Status as MacPermissionStatus} from "../../../../bindings/github.com/local/dsh-work/internal/macpermissions/models";
 import type {ComputerPolicy} from "../../../../bindings/github.com/local/dsh-work/internal/settings";
 import {componentIdentity} from "./managerShared";
 import {useCapabilities, useLocale} from "../../../core/reactive/solid";
 import {Button, SettingRow, SettingsGroup, SwitchControl} from "../../../design-system/primitives/index";
 import {CapabilityNotice} from "../CapabilityNotice";
+import {openMacPermissionDialog, openMacPermissionDialogIfNeeded} from "../../permissions/MacPermissionDialog";
+import {isDarwinHost} from "../../permissions/mac-permission-model";
 
 export interface ComputerPageProps {
   onRegisterRefresh?: (refresh: () => Promise<void>) => void;
@@ -28,8 +31,56 @@ export function ComputerPage(props: ComputerPageProps) {
   const [engineError, setEngineError] = createSignal("");
   const [statusError, setStatusError] = createSignal("");
   const [policyError, setPolicyError] = createSignal("");
+  const [macStatus, setMacStatus] = createSignal<MacPermissionStatus | undefined>(undefined);
 
   const hostUnavailable = () => capabilities()?.computerControl.available === false;
+
+  async function refreshMacStatus() {
+    if (!isDarwinHost()) return;
+    try {
+      setMacStatus(await MacPermissionService.GetMacPermissions());
+    } catch {
+      // Keep the last known state; the guide dialog reads it again when it opens.
+    }
+  }
+
+  const macGuideUnavailable = () => {
+    if (!isDarwinHost()) return true;
+    const current = macStatus();
+    if (!current) return false;
+    return current.unavailable === "unsupported-platform";
+  };
+
+  const macPermissionsSummary = () => {
+    const current = macStatus();
+    if (!current) return t("view.loading");
+    const granted = Number(current.accessibility) + Number(current.screenRecording);
+    return t("macPermission.summary", {granted, total: 2});
+  };
+
+  function openMacPermissionGuide() {
+    if (!isDarwinHost()) return;
+    try {
+      openMacPermissionDialog({onClose: () => void refreshMacStatus()});
+    } catch (error) {
+      console.warn("macOS permission guide could not be opened:", error);
+    }
+  }
+
+  function promptMacPermissionGuideIfNeeded(): Promise<void> {
+    if (!isDarwinHost()) return Promise.resolve();
+    return openMacPermissionDialogIfNeeded({onClose: () => void refreshMacStatus()}).catch((error) => {
+      console.warn("macOS permission guide could not be opened:", error);
+    });
+  }
+
+  async function restartHostForOfficialOverlay() {
+    try {
+      await HostService.Restart();
+    } catch (error) {
+      console.warn("Host restart after official computer control change failed:", error);
+    }
+  }
 
   function accept(next: Snapshot) {
     const current = snapshot();
@@ -59,6 +110,7 @@ export function ComputerPage(props: ComputerPageProps) {
     } catch {
       setStatusError(t("error.loadSettings"));
     }
+    void refreshMacStatus();
     void checkComponents(false);
   }
 
@@ -76,14 +128,27 @@ export function ComputerPage(props: ComputerPageProps) {
 
   async function onEngineChange(nextEngine: string) {
     if (engineBusy()) return;
+    const previousEngine = snapshot()?.computerEngine || "official";
+    const wasEnabled = snapshot()?.computer.enabled === true;
     setEngineBusy(true);
+    let switched = false;
     try {
       accept(await AutomationService.SetComputerEngine(nextEngine));
       setEngineError("");
+      switched = true;
     } catch (error) {
       setEngineError(t(String(error).includes("UPDATE_BUSY") ? "components.busy" : "error.saveSettings"));
     } finally {
       setEngineBusy(false);
+    }
+    if (switched) {
+      void refreshMacStatus();
+      if (snapshot()?.computer.enabled) {
+        await promptMacPermissionGuideIfNeeded();
+      }
+      if (wasEnabled && (previousEngine === "official" || nextEngine === "official")) {
+        await restartHostForOfficialOverlay();
+      }
     }
   }
 
@@ -156,7 +221,9 @@ export function ComputerPage(props: ComputerPageProps) {
     },
   );
 
-  const computerComponents = () => (snapshot()?.components ?? []).filter((c) => c.capability !== "browser");
+  const computerComponents = () =>
+    (snapshot()?.components ?? []).filter((c) => c.id === "auv");
+  const isOfficialEngine = () => snapshot()?.computerEngine === "official";
 
   const engineDisabled = () => {
     const current = snapshot();
@@ -170,12 +237,14 @@ export function ComputerPage(props: ComputerPageProps) {
     const current = snapshot();
     if (current?.computerAccess?.failure) return t("automation.computerAccess.cleanupFailed");
     if (current?.computer.availability === "available") return t("automation.computerAccess.ready");
+    if (isOfficialEngine()) return t("automation.computerAccess.ready");
     if (current?.computer.dependency === "preparing") return t("components.state.preparing");
     if (current?.computer.dependency !== "prepared") return t("components.engineNeedsInstall");
     return t("components.backendPending");
   };
 
   const componentsStatusText = () => {
+    if (isOfficialEngine()) return "";
     if (checkError()) return checkError();
     const rows = computerComponents();
     if (rows.some((c) => c.checkFailure)) return t("components.checkFailed");
@@ -276,9 +345,17 @@ export function ComputerPage(props: ComputerPageProps) {
                 checked={snapshot()?.computer.enabled ?? false}
                 disabled={!snapshot()?.canChange || busy() || hostUnavailable()}
                 ariaLabel={t("automation.computer.title")}
-                onChange={(checked) =>
-                  void runUpdate(() => AutomationService.SetAutomationEnabled("computer", checked))
-                }
+                onChange={(checked) => {
+                  const engine = snapshot()?.computerEngine || "official";
+                  void runUpdate(() => AutomationService.SetAutomationEnabled("computer", checked)).then(async () => {
+                    if (checked && snapshot()?.computer.enabled) {
+                      await promptMacPermissionGuideIfNeeded();
+                    }
+                    if (engine === "official") {
+                      await restartHostForOfficialOverlay();
+                    }
+                  });
+                }}
               />
             }
           />
@@ -313,97 +390,117 @@ export function ComputerPage(props: ComputerPageProps) {
               {engineStatusText()}
             </span>
             <span id="automation-computer-engine-capabilities" class="setting-detail">
-              {t(snapshot()?.computerEngine === "auv" ? "components.auvCapabilities" : "components.cuaCapabilities")}
+              {t(isOfficialEngine() ? "components.officialCapabilities" : "components.auvCapabilities")}
             </span>
           </div>
           <div class="row-trail">
             <select
               id="automation-computer-engine"
-              value={snapshot()?.computerEngine || "cua-driver"}
+              value={snapshot()?.computerEngine || "official"}
               disabled={engineDisabled()}
               onChange={(e) => void onEngineChange(e.currentTarget.value)}
             >
-              <option value="cua-driver">Cua Driver</option>
-              <option value="auv">AUV</option>
+              <option value="official">{t("components.engine.official")}</option>
+              <option value="auv">{t("components.engine.auv")}</option>
             </select>
           </div>
         </div>
 
-        <div class="row">
-          <div class="row-main">
-            <strong>{t("automation.components")}</strong>
+        <Show when={!isOfficialEngine()}>
+          <div class="row">
+            <div class="row-main">
+              <strong>{t("automation.components")}</strong>
+            </div>
+            <div class="row-trail">
+              <Button
+                id="automation-computer-check-components"
+                disabled={checking() || !snapshot()}
+                onClick={() => void checkComponents(true)}
+              >
+                {t(checking() ? "components.checking" : "components.check")}
+              </Button>
+            </div>
           </div>
-          <div class="row-trail">
-            <Button
-              id="automation-computer-check-components"
-              disabled={checking() || !snapshot()}
-              onClick={() => void checkComponents(true)}
-            >
-              {t(checking() ? "components.checking" : "components.check")}
-            </Button>
-          </div>
-        </div>
 
-        <div id="automation-computer-components">
-          <For each={computerComponents()}>
-            {(component) => {
-              const action = () =>
-                component.state === "missing" ? "install" : component.state === "update" ? "update" : "repair";
-              const isBusy = () => Boolean(busyComponents()[component.id]);
-              const serviceText = () =>
-                snapshot()?.computerAccess?.use?.engine === (component.id === "cua-driver" ? "cua-driver" : "auv")
-                  ? t("automation.computerAccess.using")
-                  : t("components.serviceNotStarted");
-              return (
-                <div class="row component-row" data-component={component.id}>
-                  <div class="row-main">
-                    <strong>{component.name}</strong>
-                    <span class="setting-detail">{componentVersionText(component)}</span>
-                    <span class="setting-detail" role="status">
-                      {componentStateText(component)}
-                    </span>
-                    <details>
-                      <summary class="setting-detail">{t("components.details")}</summary>
-                      <p class="setting-detail component-location">{component.location}</p>
-                      <Show when={component.source}>
-                        <p class="setting-detail component-location">{component.source}</p>
-                      </Show>
-                      <Show when={component.loadedSource}>
-                        <p class="setting-detail component-location">{component.loadedSource}</p>
-                      </Show>
-                      <Show when={component.adapter}>
-                        <p class="setting-detail">
-                          {t("components.compatibleAdapter", {adapter: component.adapter!})}
-                        </p>
-                      </Show>
-                      <Show when={component.managedWithApp}>
-                        <p class="setting-detail">{t("components.withApp")}</p>
-                      </Show>
-                      <Show when={component.id === "auv"}>
-                        <p class="setting-detail">{t("components.auvService")}</p>
-                      </Show>
-                      <p class="setting-detail">{serviceText()}</p>
-                    </details>
-                  </div>
-                  <div class="row-trail">
-                    <Button
-                      disabled={!snapshot()?.canChange || isBusy() || component.state === "preparing"}
-                      onClick={() => void installComponent(component, action() === "repair")}
-                    >
-                      {t(`components.${action()}`)}
-                    </Button>
-                    <Show when={component.failure === "toolchain"}>
-                      <Button onClick={() => void ShellService.OpenSettings("runtimes")}>
-                        {t("automation.browser.openRuntimes")}
+          <div id="automation-computer-components">
+            <For each={computerComponents()}>
+              {(component) => {
+                const action = () =>
+                  component.state === "missing" ? "install" : component.state === "update" ? "update" : "repair";
+                const isBusy = () => Boolean(busyComponents()[component.id]);
+                const serviceText = () =>
+                  snapshot()?.computerAccess?.use?.engine === "auv"
+                    ? t("automation.computerAccess.using")
+                    : t("components.serviceNotStarted");
+                return (
+                  <div class="row component-row" data-component={component.id}>
+                    <div class="row-main">
+                      <strong>{component.name}</strong>
+                      <span class="setting-detail">{componentVersionText(component)}</span>
+                      <span class="setting-detail" role="status">
+                        {componentStateText(component)}
+                      </span>
+                      <details>
+                        <summary class="setting-detail">{t("components.details")}</summary>
+                        <p class="setting-detail component-location">{component.location}</p>
+                        <Show when={component.source}>
+                          <p class="setting-detail component-location">{component.source}</p>
+                        </Show>
+                        <Show when={component.loadedSource}>
+                          <p class="setting-detail component-location">{component.loadedSource}</p>
+                        </Show>
+                        <Show when={component.adapter}>
+                          <p class="setting-detail">
+                            {t("components.compatibleAdapter", {adapter: component.adapter!})}
+                          </p>
+                        </Show>
+                        <Show when={component.managedWithApp}>
+                          <p class="setting-detail">{t("components.withApp")}</p>
+                        </Show>
+                        <Show when={component.id === "auv"}>
+                          <p class="setting-detail">{t("components.auvService")}</p>
+                        </Show>
+                        <p class="setting-detail">{serviceText()}</p>
+                      </details>
+                    </div>
+                    <div class="row-trail">
+                      <Button
+                        disabled={!snapshot()?.canChange || isBusy() || component.state === "preparing"}
+                        onClick={() => void installComponent(component, action() === "repair")}
+                      >
+                        {t(`components.${action()}`)}
                       </Button>
-                    </Show>
+                      <Show when={component.failure === "toolchain"}>
+                        <Button onClick={() => void ShellService.OpenSettings("runtimes")}>
+                          {t("automation.browser.openRuntimes")}
+                        </Button>
+                      </Show>
+                    </div>
                   </div>
-                </div>
-              );
-            }}
-          </For>
-        </div>
+                );
+              }}
+            </For>
+          </div>
+        </Show>
       </SettingsGroup>
+
+      <Show when={!macGuideUnavailable()}>
+        <SettingsGroup class="settings-list">
+          <div class="row">
+            <div class="row-main">
+              <strong>{t("macPermission.title")}</strong>
+              <span id="automation-computer-mac-permissions-detail" class="setting-detail" role="status">
+                {macPermissionsSummary()}
+              </span>
+            </div>
+            <div class="row-trail">
+              <Button id="automation-computer-mac-permissions" onClick={openMacPermissionGuide}>
+                {t("macPermission.open")}
+              </Button>
+            </div>
+          </div>
+        </SettingsGroup>
+      </Show>
 
       <p id="automation-computer-components-status" class="note" role="status">
         {componentsStatusText()}

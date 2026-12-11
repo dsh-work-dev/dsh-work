@@ -52,7 +52,7 @@ function switchReason(code: string): string {
 
 function sectionName(value: string | null): ManagerSection {
   if (value === "backups") return "profiles";
-  if (value === "overview") return "settings";
+  if (value === "overview" || value === "settings") return "themes";
   if (
     value === "environment" ||
     value === "profiles" ||
@@ -60,7 +60,6 @@ function sectionName(value: string | null): ManagerSection {
     value === "runtimes" ||
     value === "data-directories" ||
     value === "diagnostics" ||
-    value === "settings" ||
     value === "notifications" ||
     value === "themes" ||
     value === "permissions" ||
@@ -73,12 +72,11 @@ function sectionName(value: string | null): ManagerSection {
   ) {
     return value;
   }
-  return "settings";
+  return "themes";
 }
 
 const sectionCopy: Record<ManagerSection, {title: string}> = {
   environment: {title: "manager.currentEnvironment"},
-  settings: {title: "manager.general"},
   themes: {title: "manager.themes"},
   permissions: {title: "manager.permissions"},
   privacy: {title: "manager.privacy"},
@@ -212,7 +210,7 @@ export function mountManager() {
   }
 
   const settings2 = mountSettings2({
-    initialSection: currentSection === "environment" ? "settings" : currentSection,
+    initialSection: currentSection === "environment" ? "themes" : currentSection,
     initialRuntimeVersion,
     onSelect: (section) => {
       if (section === "profiles" && profileView === "detail") {
@@ -222,7 +220,7 @@ export function mountManager() {
       showSection(section);
     },
     onClose: () => {
-      /* #manager-close click listener in shell.ts closes the settings panel */
+      window.dispatchEvent(new Event("dsh-work:settings-close"));
     },
     onRestartHost: () => HostService.Restart(),
     onAdoptSnapshot: (next, restoredProfile) => {
@@ -700,7 +698,6 @@ export function mountManager() {
     }
     loadRetry.disabled = false;
     await Promise.all([
-      settings2.refreshGeneral(),
       settings2.refreshNotifications(),
       settings2.refreshAbout(),
       settings2.refreshPets(),

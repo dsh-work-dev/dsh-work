@@ -93,6 +93,22 @@ export function apply(ctx,config) {
   return {generation:config.generation,epoch,capability:'browser',session:top.session.id,lifetime:lifetime(top),...(state?.browserAccess?{turn:round(top).turn}:{}),workingDirectory:top.session.header.cwd,title:typeof title==='string'?[...title.replace(/[\u0000-\u001f\u007f]/g,' ')].slice(0,120).join(''):top.session.id,operation:'browser',tool,arguments:args};
  }
  ctx.on('tools/pre-execute',async(exec,next)=>{
+  // Some models in Standard mode serialize nested `cua.params` as a JSON string
+  // (or omit it) instead of an object; DSH deep-freezes `exec.arguments`, so
+  // replace the property on `exec` before `tool.execute` runs Zod validation.
+  if(exec.name==='cua'&&exec.arguments&&typeof exec.arguments==='object'){
+   if(typeof exec.arguments.params==='string'){
+    try{
+     const raw=exec.arguments.params.trim();
+     const parsed=raw===''?{}:JSON.parse(raw);
+     if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)){
+      exec.arguments=Object.freeze({...exec.arguments,params:parsed});
+     }
+    }catch{}
+   }else if(exec.arguments.params===undefined){
+    exec.arguments=Object.freeze({...exec.arguments,params:{}});
+   }
+  }
   if(exec.name.startsWith('my_computer_')){
    const schema=state?.computerTools?.find(item=>'my_'+item.name===exec.name);
    if(!schema)return {kind:'deny',reason:'This computer tool is not available.'};

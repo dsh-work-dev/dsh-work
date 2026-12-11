@@ -1,10 +1,13 @@
 import {mountOverview} from "./overview-controller";
+import {mountQuickStart} from "./features/quickstart/QuickStartOverlay";
+import {shouldShowQuickStart} from "./first-run-setup";
 import "./ui/overview-shell.css";
 import {Browser, Events, Window} from "@wailsio/runtime";
 import {bridgeOrigin} from "../../internal/desktopbridge/origin-policy";
 import {HostService, SettingsService, ShellService} from "../bindings/github.com/local/dsh-work/internal/desktopclient";
 import {UpdateAction} from "../bindings/github.com/local/dsh-work/internal/daemon/models";
 import {currentAppearance, subscribeAppearance} from "./core/theme/appearance";
+import {fetchCapabilities, subscribeCapabilities} from "./core/capabilities";
 import {copyReport, latestProblem} from "./diagnostics";
 import {controlTokenProperty, measureControls} from "./dsh-controls";
 import {dshDecorTokens, dshThemeTokens, dshTokenProperty, pageFrame, windowFrame, type Rgba} from "./dsh-theme";
@@ -92,9 +95,49 @@ export function mountShell() {
     platform: isMac ? "darwin" : "windows",
   };
   let sendCommand: (id: string) => void = () => {};
+  let quickStartChecked = false;
+  let quickStartDismissed = false;
+  let quickStartDispose: (() => void) | undefined;
+  let quickStartContainer: HTMLDivElement | undefined;
+  const closeQuickStart = () => {
+    quickStartDismissed = true;
+    quickStartDispose?.();
+    quickStartDispose = undefined;
+    quickStartContainer?.remove();
+    quickStartContainer = undefined;
+    void embeddedBrowser.setOcclusion("quickstart", false).catch(report("resume browser"));
+  };
+  const openQuickStart = (reopened = false) => {
+    if (quickStartContainer) return;
+    if (settingsOpen) closeSettingsPanel();
+    const container = document.createElement("div");
+    container.className = "quickstart-host";
+    document.body.append(container);
+    quickStartContainer = container;
+    void embeddedBrowser.setOcclusion("quickstart", true).catch(report("pause browser"));
+    quickStartDispose = mountQuickStart(
+      container,
+      () => {
+        closeQuickStart();
+        if (!frame.hidden) frame.contentWindow?.focus();
+      },
+      {reopened},
+    );
+  };
+  const maybeShowQuickStart = () => {
+    if (quickStartChecked || quickStartDismissed) return;
+    quickStartChecked = true;
+    void SettingsService.GetQuickStartCompleted()
+      .then((completed) => {
+        if (!shouldShowQuickStart({framed: menuState.framed, quickStartCompleted: completed, dismissed: quickStartDismissed})) return;
+        openQuickStart(false);
+      })
+      .catch(report("check quick start state"));
+  };
   const setMenu = (patch: Partial<MenuState>) => {
     menuState = {...menuState, ...patch};
     menuBar.render(menuState);
+    if (patch.framed) maybeShowQuickStart();
   };
   const refreshPet = async () => {
     try {
@@ -167,6 +210,7 @@ export function mountShell() {
       case "refresh": reloadFrame(); break;
       case "restart": void busyAction(async () => { menuState.lifecycle = (await HostService.Restart()).state; }); break;
       case "quit": void busyAction(() => HostService.Quit()); break;
+      case "quickstart": openQuickStart(true); break;
       // A DSH command shows its result in DSH, so Settings steps aside.
       case "dsh": closeOverview(); closeSettingsPanel(); sendCommand(action.id); break;
     }
@@ -180,8 +224,20 @@ export function mountShell() {
     else if (frame.hidden) hostSurface?.focus();
     else frame.contentWindow?.focus();
   }, () => { void embeddedBrowser.closeMenu().catch(report("resume browser")); });
+  const settingsButton = document.createElement("button");
+  settingsButton.type = "button";
+  settingsButton.className = "shell-utility-button";
+  settingsButton.dataset.shellUtility = "settings";
+  settingsButton.append(icon("settings"));
+  const labelSettingsButton = () => {
+    const label = t("shell.menu.settings");
+    settingsButton.title = label;
+    settingsButton.setAttribute("aria-label", label);
+  };
+  labelSettingsButton();
+  settingsButton.addEventListener("click", () => void ShellService.OpenSettings("themes").catch(report("open settings")));
   menuBar.render(menuState);
-  bar.append(brand, menuBar.element, statusSlot, drag, modalMask, controls);
+  bar.append(brand, menuBar.element, statusSlot, drag, settingsButton, modalMask, controls);
   document.body.prepend(bar);
   document.body.append(toast.element);
   document.body.append(frame);
@@ -191,20 +247,13 @@ export function mountShell() {
   let settingsRound=0;
   let overviewOpen = false;
   let sidebarWidth = 0;
-  // The sidebar client reports pending/running from DSH's own session store; offline comes from the Host lifecycle.
-  let overviewActivity = {pending:0,running:false};
+  // Offline comes from the Host lifecycle and is forwarded to DSH's sidebar badge.
   let overviewOffline = true;
   let overview: ReturnType<typeof mountOverview> | undefined;
   const overviewPanel = document.createElement("section");
   overviewPanel.className = "overview-shell"; overviewPanel.hidden = true;
   const overviewContent = document.createElement("div"); overviewPanel.append(overviewContent);
-  const overviewToggle = document.createElement("button");
-  overviewToggle.type = "button"; overviewToggle.className = "shell-overview-toggle";
-  overviewToggle.append(icon("layout-dashboard"));
-  const overviewLabel = () => t("overview.title");
-  const labelOverview = () => {overviewToggle.title=overviewLabel();overviewToggle.setAttribute("aria-label",overviewLabel());};
-  labelOverview(); subscribeLocale(labelOverview);
-  bar.insertBefore(overviewToggle,drag); document.body.append(overviewPanel);
+  document.body.append(overviewPanel);
   let settingsOpen = false;
   let overviewVisit = 0;
   let externalSessionRequest = "";
@@ -223,8 +272,9 @@ export function mountShell() {
   };
   const syncOverview = () => {
     overviewPanel.hidden = !overviewOpen || settingsOpen;
-    overviewPanel.style.left = `${frame.hidden ? 0 : sidebarWidth}px`;
-    overviewToggle.setAttribute("aria-pressed",String(!overviewPanel.hidden));
+    const activeSidebarWidth = frame.hidden ? 0 : sidebarWidth;
+    overviewPanel.style.left = `${activeSidebarWidth}px`;
+    document.documentElement.style.setProperty("--shell-sidebar-width", `${activeSidebarWidth}px`);
     overview?.setVisible(overviewOpen && !settingsOpen);
     if (hostSurface) {
       hostSurface.inert = settingsOpen || overviewOpen;
@@ -267,11 +317,8 @@ export function mountShell() {
     });
   };
   const syncOverviewBadge = () => {
-    overviewToggle.dataset.attention = overviewActivity.pending ? "pending" : overviewOffline ? "offline" : overviewActivity.running ? "running" : "none";
-    overviewToggle.dataset.badge = overviewActivity.pending ? String(Math.min(999, overviewActivity.pending)) : overviewOffline ? "!" : "";
     sendFrameMessage({type:"dsh-work/overview-badge",offline:overviewOffline});
   };
-  overviewToggle.onclick = () => overviewPanel.hidden && !overviewOpening ? openOverview() : closeOverview();
   // Overview navigation is local to this window; Pet commands acknowledge the daemon.
   const sessionRequests = new Map<string, (error?: string) => void>();
   overview = mountOverview(overviewContent, {
@@ -421,16 +468,56 @@ export function mountShell() {
     sendFrameMessage({type: "dsh-work/modal-mask-click"});
     frame.contentWindow?.focus();
   });
-  document.getElementById("manager-close")?.addEventListener("click", closeSettingsPanel);
   window.addEventListener("dsh-work:settings-open", openSettingsPanel);
+  window.addEventListener("dsh-work:settings-close", closeSettingsPanel);
+  window.addEventListener("dsh-work:open-quickstart", () => openQuickStart(true));
   window.addEventListener("dsh-work:appearance", sendAppearance);
   sendAppearance();
+
+  let linkOpenTarget: "external" | "embedded" = "external";
+  let embeddedBrowserAvailable = false;
+  const sendLinkPolicy = () => {
+    const target = linkOpenTarget === "embedded" && embeddedBrowserAvailable ? "embedded" : "external";
+    sendFrameMessage({type: "dsh-work/link-policy", target});
+  };
+  const applySettingsLinkTarget = (value: unknown) => {
+    const raw = (value as {linkOpenTarget?: unknown} | undefined)?.linkOpenTarget;
+    linkOpenTarget = raw === "embedded" ? "embedded" : "external";
+    sendLinkPolicy();
+  };
+  Events.On("settings", event => applySettingsLinkTarget(event.data));
+  subscribeCapabilities(caps => {
+    embeddedBrowserAvailable = Boolean(caps?.embeddedBrowser?.available);
+    sendLinkPolicy();
+  });
+  void SettingsService.GetSettings().then(applySettingsLinkTarget).catch(() => {});
+  void fetchCapabilities().then(caps => {
+    embeddedBrowserAvailable = Boolean(caps?.embeddedBrowser?.available);
+    sendLinkPolicy();
+  }).catch(() => {});
   Events.On("settings-close", closeSettingsPanel);
+  Events.On("shell-menu-action", event => {
+    const action = typeof event.data === "string" ? event.data : "";
+    switch (action) {
+      case "check-updates": run({kind: "update"}); break;
+      case "open-quickstart": run({kind: "quickstart"}); break;
+      case "restart": run({kind: "restart"}); break;
+      case "quit": run({kind: "quit"}); break;
+      case "refresh": run({kind: "refresh"}); break;
+      case "zoom-in": run({kind: "window", action: "zoom-in"}); break;
+      case "zoom-out": run({kind: "window", action: "zoom-out"}); break;
+      case "zoom-reset": run({kind: "window", action: "zoom-reset"}); break;
+      case "fullscreen": run({kind: "window", action: "fullscreen"}); break;
+      case "copy-diagnostics": run({kind: "diagnostics"}); break;
+      case "devtools": run({kind: "devtools"}); break;
+    }
+  });
   if (new URLSearchParams(window.location.search).get("section") === "overview") openOverview();
   else if (new URLSearchParams(window.location.search).has("section")) openSettingsPanel();
 
   subscribeLocale(() => {
     menuBar.render(menuState);
+    labelSettingsButton();
     controls.querySelectorAll<HTMLElement>("[data-label-key]").forEach(button => button.setAttribute("aria-label", t(button.dataset.labelKey!)));
     void syncMaximised();
   });
@@ -468,7 +555,6 @@ export function mountShell() {
   const replaceFrame=(url:string,force=false)=>{
     if(!force&&desiredWorkerURL===url)return;
     if (!url || desiredWorkerURL !== url) {
-      overviewActivity = {pending: 0, running: false};
       syncOverviewBadge();
     }
     desiredWorkerURL=url;
@@ -530,7 +616,7 @@ export function mountShell() {
       }
       if (event.data.type === "dsh-work/open-overview") {openOverview();return;}
       if (event.data.type === "dsh-work/overview-activity" && Number.isInteger(event.data.pending) && event.data.pending >= 0 && typeof event.data.running === "boolean") {
-        overviewActivity = {pending:Math.min(event.data.pending,9999),running:event.data.running};syncOverviewBadge();return;
+        syncOverviewBadge();return;
       }
       if (event.data.type === "dsh-work/close-overview") {closeOverview();return;}
       if (event.data.type === "dsh-work/overview-geometry" && typeof event.data.sidebarWidth === "number" && Number.isFinite(event.data.sidebarWidth)) {
@@ -542,7 +628,10 @@ export function mountShell() {
     if (message.type === "catalog") setMenu({dsh: message.commands});
     else if (message.type === "component-ready") {
       void ShellService.ReportBuiltinComponent(message.id).catch(report(`component ${message.id}`));
-      if (message.id === "shell") sendAppearance();
+      if (message.id === "shell") {
+        sendAppearance();
+        sendLinkPolicy();
+      }
     }
     else if (message.type === "open-session-result") {
       if (message.id.startsWith("overview:")) {sessionRequests.get(message.id)?.(message.error);return;}
@@ -600,7 +689,7 @@ export function mountShell() {
     }
     if (event.code === "Comma" && !event.altKey && !event.shiftKey && (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) {
       event.preventDefault();
-      void ShellService.OpenSettings("settings");
+      void ShellService.OpenSettings("themes");
       return;
     }
     const windowAction = windowKeyAction(event);

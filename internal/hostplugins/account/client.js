@@ -1,7 +1,11 @@
+function postShellMessage(payload) {
+  const shellOrigin = window.parent && window.parent !== window ? window.location?.ancestorOrigins?.[0] : undefined;
+  if (shellOrigin && shellOrigin !== 'null') window.parent.postMessage({version: 1, ...payload}, shellOrigin);
+}
+
 // The shell shows sign-out progress in its own localized, themed status line.
 function showSignOutFeedback(state) {
-  const shellOrigin = window.parent && window.parent !== window ? window.location?.ancestorOrigins?.[0] : undefined;
-  if (shellOrigin && shellOrigin !== 'null') window.parent.postMessage({version: 1, type: 'dsh-work/account-signout', state}, shellOrigin);
+  postShellMessage({type: 'dsh-work/account-signout', state});
 }
 
 async function finishSignOutFeedback(value) {
@@ -20,8 +24,35 @@ async function finishSignOutFeedback(value) {
 }
 
 function reportComponentReady(id) {
-  const shellOrigin = window.parent && window.parent !== window ? window.location?.ancestorOrigins?.[0] : undefined;
-  if (shellOrigin && shellOrigin !== 'null') window.parent.postMessage({version: 1, type: 'dsh-work/component-ready', id}, shellOrigin);
+  postShellMessage({type: 'dsh-work/component-ready', id});
+}
+
+function installOnboardingBridge(ctx) {
+  if (!('dshDesktop' in globalThis)) return;
+  const hadPrevious = Object.prototype.hasOwnProperty.call(globalThis, 'dshOnboarding');
+  const previous = globalThis.dshOnboarding;
+  const onboarding = {
+    setActive(active) {
+      postShellMessage({type: 'dsh-work/onboarding-active', active: Boolean(active)});
+    },
+    async hasApiKey() {
+      try {
+        const config = ctx.remote?.config;
+        if (typeof config?.get === 'function') {
+          const value = await config.get();
+          const key = value?.apiKey ?? value?.deepseek?.apiKey;
+          if (typeof key === 'string' && key.trim() !== '') return true;
+        }
+      } catch { /* Fall back to false when config lookup is unavailable. */ }
+      return false;
+    },
+  };
+  globalThis.dshOnboarding = onboarding;
+  ctx.effect(() => () => {
+    if (globalThis.dshOnboarding !== onboarding) return;
+    if (hadPrevious) globalThis.dshOnboarding = previous;
+    else delete globalThis.dshOnboarding;
+  });
 }
 
 // DSH's desktop account UI starts sign-in and waits; the desktop shell opens the
@@ -76,6 +107,7 @@ window.__ModuleLoader__.load({id: '@dsh-work/account', factory: () => ({
   inject: [],
   apply(ctx) {
     reportComponentReady('account');
+    installOnboardingBridge(ctx);
     openAccountSignIn(ctx);
   }
 })});

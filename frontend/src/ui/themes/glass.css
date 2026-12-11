@@ -134,7 +134,7 @@
 
 :root[data-theme-id="glass"] body { background: var(--aurora) fixed; }
 :root[data-theme-id="glass"] :is(.shell-content, .startup-backdrop, .overview-shell) { background: var(--aurora); background-attachment: fixed; }
-:root[data-theme-id="glass"] :is(.shell-nav, .group, .notice, dialog, .startup-diagnostics) {
+:root[data-theme-id="glass"] :is(.group, .notice, dialog, .startup-diagnostics) {
   -webkit-backdrop-filter: var(--surface-blur);
   backdrop-filter: var(--surface-blur);
 }
