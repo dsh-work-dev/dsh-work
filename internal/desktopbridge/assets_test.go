@@ -176,7 +176,8 @@ func TestPinnedArtifactCompositionProjection(t *testing.T) {
 		t.Fatal("pinned seam drift admitted")
 	}
 	body := projected[strings.Index(projected, "function HtmlBody("):strings.Index(projected, "function LegacyHtmlBody(")]
-	if strings.Count(body, "_deepseek_ai_dsh_client_ui_primitives.Button") != 2 || !strings.Contains(body, "var(--dsh-work-control-gap-size)") || strings.Contains(body, `jsx)("button"`) || strings.Contains(body, "gap:8") {
+	if !strings.Contains(source, `_deepseek_ai_dsh_client_ui_primitives_client=require("@deepseek-ai/dsh-client-ui-primitives/client")`) ||
+		strings.Count(body, "_deepseek_ai_dsh_client_ui_primitives_client.Button") != 2 || !strings.Contains(body, "var(--dsh-work-control-gap-size)") || strings.Contains(body, `jsx)("button"`) || strings.Contains(body, "gap:8") {
 		t.Fatal("artifact controls bypass public primitive or semantic spacing")
 	}
 	file := filepath.Join(t.TempDir(), "artifact.js")

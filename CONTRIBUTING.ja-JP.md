@@ -14,7 +14,7 @@ DSH Work は `AGPL-3.0-only` を採用しており、裁量による書面での
 
 - Go `1.25.14`
 - Wails CLI および Go モジュール `v3.0.0-beta.16`
-- Node.js `>= 24.9.0`
+- Node.js `^24.22.3 || >=26.13.1`
 - npm `>= 11`（フロントエンド依存関係は `frontend/package-lock.json` で固定）
 
 マシン上で解決された Go、Node、npm、および Wails 環境を使用してください。サンドボックスエラーを回避する目的で `GOPROXY`、`GOCACHE`、`GOMODCACHE`、npm キャッシュ、または pnpm ストアのパスを移動しないでください。

@@ -5,7 +5,7 @@
 #
 #   .github/workflows/stable.yml   push tag vX.Y.Z
 #   .github/workflows/beta.yml     push tag vX.Y.Z-beta.N
-#   .github/workflows/nightly.yml  push to main, manual dispatch, daily schedule
+#   .github/workflows/nightly.yml  manual dispatch, daily schedule
 #
 # The channel is an input, never a branch name, so all three channels run the
 # same code and the same gates. Nothing here may be called with
@@ -24,7 +24,7 @@
 # this pipeline builds and keeps CI artifacts for diagnosis and refuses to
 # publish.
 #
-# See docs/release-channels.md for the channel, feed and promotion contract.
+# See docs/recovery-and-releases.md for the channel, feed and promotion contract.
 
 name: Release
 
@@ -51,9 +51,8 @@ on:
         default: ""
     secrets:
       # Base64 of the PFX that holds the Authenticode code-signing
-      # certificate and its private key, and the PFX password. Without the
-      # certificate a run builds unsigned diagnostic packages and publishes
-      # nothing.
+      # certificate and its private key, and the PFX password. Configure
+      # the certificate and publisher together or omit both for unsigned builds.
       WINDOWS_SIGNING_CERTIFICATE:
         required: false
       WINDOWS_SIGNING_CERTIFICATE_PASSWORD:
@@ -132,7 +131,7 @@ jobs:
         if: steps.unchanged.outputs.skip != 'true'
         uses: actions/setup-node@v5
         with:
-          node-version: ">=24"
+          node-version: "24.22.3"
           check-latest: true
           package-manager-cache: false
 
@@ -333,7 +332,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v5
         with:
-          node-version: ">=24"
+          node-version: "24.22.3"
           check-latest: true
           package-manager-cache: false
 
@@ -364,6 +363,13 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci --prefix frontend
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install locked animator sources
+        run: npm ci --prefix tools/dsh --ignore-scripts --no-audit --no-fund
 
       # The production binaries embed the built frontend, so the bundle is
       # built from the same commit as the binaries that carry it.
@@ -430,7 +436,7 @@ jobs:
           $installer = "bin/dsh-work-$env:RELEASE_VERSION-windows-amd64-installer.exe"
           $cefLock = Get-Content internal/embeddedbrowser/distribution/cef-lock.json -Raw | ConvertFrom-Json
           $cefBinaries = @($cefLock.requiredFiles | Where-Object { $_ -match '\.(exe|dll)$' } | ForEach-Object { Join-Path 'bin/windows-cef-build/Release' $_ })
-          foreach ($file in (@('bin/dsh-work.exe', 'bin/dsh-work-cli.exe', $installer) + $cefBinaries)) {
+          foreach ($file in (@('bin/dsh-work.exe', 'bin/dsh-work-cli.exe', 'bin/animator/dsh-cua-animator.exe', $installer) + $cefBinaries)) {
             Assert-AuthenticodePublisher -Path $file -Publisher $env:RELEASE_PUBLISHER
             Write-Host "$file is signed by $env:RELEASE_PUBLISHER"
           }
@@ -480,6 +486,11 @@ jobs:
             bin/dsh-work-${{ needs.plan.outputs.version }}-windows-amd64-installer.exe.sha256
           if-no-files-found: error
           retention-days: 14
+
+      - name: Verify computer controls before publication
+        if: needs.plan.outputs.publishable == 'true'
+        timeout-minutes: 12
+        uses: ./.github/actions/verify-computer-package
 
   publish:
     name: Publish the release record and the channel manifest
@@ -849,7 +860,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v5
         with:
-          node-version: ">=24"
+          node-version: "24.22.3"
           check-latest: true
           package-manager-cache: false
 

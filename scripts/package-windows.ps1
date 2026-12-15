@@ -16,7 +16,7 @@ param(
     # for a signed release. The binaries are checked against it before they are
     # wrapped.
     [string]$Publisher,
-    # Require both binaries to be signed by -Publisher and Authenticode-sign
+    # Require all Work executables to be signed by -Publisher and Authenticode-sign
     # the installer before its checksum is written. The certificate is read
     # from the environment (scripts/windows-signing.ps1).
     [switch]$Sign
@@ -33,6 +33,9 @@ $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $nsisDir = Join-Path $root 'build/windows/nsis'
 $appPath = Join-Path $root "$($layout.Directory)/dsh-work.exe"
 $cliPath = Join-Path $root "$($layout.Directory)/dsh-work-cli.exe"
+$animatorDir = Join-Path $root "$($layout.Directory)/animator"
+$animatorPath = Join-Path $animatorDir 'dsh-cua-animator.exe'
+if (-not (Test-Path -LiteralPath $animatorPath -PathType Leaf)) { throw 'Work animator is missing; run scripts/build-windows.ps1 first' }
 $release = Resolve-ReleaseVersion -ReleaseVersion $ReleaseVersion
 $version = $release.Version
 if (-not (Test-Path -LiteralPath $appPath)) { throw "missing application binary: $appPath" }
@@ -59,7 +62,7 @@ if ($identity.Release) {
 }
 if ($Sign) {
     # A signed installer must not wrap unsigned binaries.
-    foreach ($binary in @($appPath, $cliPath)) {
+    foreach ($binary in @($appPath, $cliPath, $animatorPath)) {
         Assert-AuthenticodePublisher -Path $binary -Publisher $identity.Publisher
     }
     if ($Arch -eq 'amd64' -and $Edition -eq 'full') {
@@ -133,6 +136,7 @@ try {
         "-DDSH_WORK_INSTALLER_EDITION_SUFFIX=$($layout.InstallerSuffix)",
         "-D$mainDefine=$appPath",
         "-D$cliDefine=$cliPath",
+        "-DARG_DSH_WORK_ANIMATOR_DIR=$animatorDir",
         $cefDefine,
         'project.nsi'
     )

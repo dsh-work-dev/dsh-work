@@ -29,6 +29,10 @@ export function SetAutomaticRuntimeRollback(enabled: boolean): $CancellablePromi
     return $Call.ByID(1677788962, enabled);
 }
 
+export function SetComputerView(view: string): $CancellablePromise<settings$0.Values> {
+    return $Call.ByID(4147562407, view);
+}
+
 export function SetLinkOpenTarget(target: string): $CancellablePromise<settings$0.Values> {
     return $Call.ByID(145183290, target);
 }

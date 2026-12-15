@@ -4,6 +4,7 @@
 export type {
     BrowserPermissionPanel,
     ComputerControlPanel,
+    ComputerView,
     MacPermissionRequest,
     PetHitRegion,
     PetOverlayState,

@@ -97,6 +97,7 @@ type DSHReleaseInfo struct {
 // system observation. Paths remain trusted-Settings data and are never copied
 // into acquisition provenance.
 type NodeInstallationInfo struct {
+	Unsupported   bool                  `json:"unsupported,omitempty"`
 	ID            string                `json:"id"`
 	Version       string                `json:"version"`
 	Platform      string                `json:"platform"`
@@ -491,6 +492,7 @@ type LaunchRequest struct {
 }
 
 type ResolvedNode struct {
+	Unsupported      bool              `json:"unsupported,omitempty"`
 	Selection        NodeSelection     `json:"selection"`
 	Version          string            `json:"version"`
 	NodePath         string            `json:"nodePath"`

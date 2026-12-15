@@ -120,7 +120,9 @@ func TestManagerNodeCatalogRefreshIsExplicit(t *testing.T) {
 
 func TestSnapshotIncludesLocalSystemNodeObservationWithoutAcquisition(t *testing.T) {
 	resolver := &nodeResolverFake{resolved: ResolvedNode{Version: "23.4.5", NodePath: `C:\Program Files\nodejs\node.exe`}}
-	manager, err := New(Config{StatePath: filepath.Join(t.TempDir(), "manager.json"), NodeResolver: resolver})
+	verifier := &recordingRuntimeVerifier{nodeCompatibilityErr: errors.New("incompatible Node")}
+	manager, err := New(Config{StatePath: filepath.Join(t.TempDir(), "manager.json"), NodeResolver: resolver,
+		MinimumDSHVersion: "0.3.0-rc.2", RuntimeVerifier: verifier})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +130,7 @@ func TestSnapshotIncludesLocalSystemNodeObservationWithoutAcquisition(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snapshot.SystemNode == nil || snapshot.SystemNode.Version != "23.4.5" || snapshot.SystemNode.Selection.Kind != NodeSelectionSystem {
+	if snapshot.SystemNode == nil || !snapshot.SystemNode.Unsupported || snapshot.SystemNode.Version != "23.4.5" || snapshot.SystemNode.Selection.Kind != NodeSelectionSystem {
 		t.Fatalf("system Node observation = %#v", snapshot.SystemNode)
 	}
 }

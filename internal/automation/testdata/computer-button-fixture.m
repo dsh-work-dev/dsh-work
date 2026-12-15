@@ -21,7 +21,8 @@
 @end
 
 int main(int argc, const char **argv) {
-    if (argc != 2) return 2;
+    BOOL offscreen = argc == 3 && strcmp(argv[2], "--offscreen") == 0;
+    if (argc != 2 && !offscreen) return 2;
     @autoreleasepool {
         NSApplication *app = NSApplication.sharedApplication;
         [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
@@ -29,12 +30,17 @@ int main(int argc, const char **argv) {
         ButtonFixture *fixture = [ButtonFixture new];
         fixture.witness = @(argv[1]);
         fixture.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(180, 180, 320, 200)
-            styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+            styleMask:offscreen ? NSWindowStyleMaskBorderless : NSWindowStyleMaskTitled
+            backing:NSBackingStoreBuffered defer:NO];
         fixture.window.animationBehavior = NSWindowAnimationBehaviorNone;
         fixture.window.title = @"DSH Work AUV button fixture";
         NSButton *button = [NSButton buttonWithTitle:@"Click me" target:fixture action:@selector(clicked:)];
         button.frame = NSMakeRect(60, 50, 200, 100);
         [fixture.window.contentView addSubview:button];
+        if (offscreen) {
+            fixture.window.ignoresMouseEvents = YES;
+            [fixture.window setFrameOrigin:NSMakePoint(-24000, -24000)];
+        }
         [fixture.window orderFront:nil];
         [fixture record];
         [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:YES block:^(__unused NSTimer *timer) {

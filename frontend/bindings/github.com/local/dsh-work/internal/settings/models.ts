@@ -48,6 +48,7 @@ export interface AutomationCapability {
 }
 
 export interface AutomationComputer {
+    "defaultView"?: string;
     "policy"?: ComputerPolicy | null;
     "enabled": boolean;
     "engine"?: string;

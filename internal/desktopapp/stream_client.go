@@ -102,6 +102,7 @@ func consumeDaemonStream(ctx context.Context, body io.ReadCloser, clock clientSt
 }
 
 type streamProcessor struct {
+	onComputerView  func()
 	current         *daemon.Snapshot
 	currentMu       *sync.Mutex
 	emitEvent       func(string, any)
@@ -138,6 +139,10 @@ func (p *streamProcessor) handle(message hostevents.Message) {
 
 func (p *streamProcessor) handleState(message hostevents.Message) {
 	switch message.Topic {
+	case "computer-view":
+		if p.onComputerView != nil {
+			p.onComputerView()
+		}
 	case "automation":
 		var value automation.Snapshot
 		if p.decode(message, &value) == nil {

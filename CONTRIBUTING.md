@@ -14,7 +14,7 @@ Use the versions pinned in `toolchain.lock.json`:
 
 - Go `1.25.14`
 - Wails CLI and Go module `v3.0.0-beta.16`
-- Node.js `>= 24.9.0`
+- Node.js `^24.22.3 || >=26.13.1`
 - npm `>= 11` (frontend dependencies pinned by `frontend/package-lock.json`)
 
 Use your machine's resolved Go, Node, npm, and Wails environment. Do not relocate `GOPROXY`, `GOCACHE`, `GOMODCACHE`, npm cache, or pnpm store paths to work around sandbox errors.

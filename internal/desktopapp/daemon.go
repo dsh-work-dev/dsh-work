@@ -19,6 +19,7 @@ import (
 
 	"github.com/local/dsh-work/internal/accountcallback"
 	"github.com/local/dsh-work/internal/acquisition"
+	"github.com/local/dsh-work/internal/animator"
 	dshworkapp "github.com/local/dsh-work/internal/app"
 	"github.com/local/dsh-work/internal/automation"
 	"github.com/local/dsh-work/internal/automation/browsernative"
@@ -234,12 +235,13 @@ func runDaemon(identity string, resources Resources) {
 		if err != nil {
 			return "", err
 		}
-		var extraEntries []map[string]any
+		officialCUAEnabled := false
 		if settingsManager != nil {
-			if values, err := settingsManager.Snapshot(context.Background()); err == nil && values.Automation.Computer.Enabled && values.Automation.Computer.Engine == "official" {
-				extraEntries = hostplugins.OfficialCUAEntries(runtimePath)
+			if values, err := settingsManager.Snapshot(context.Background()); err == nil {
+				officialCUAEnabled = values.Automation.Computer.Enabled && values.Automation.Computer.Engine == "official"
 			}
 		}
+		extraEntries := hostplugins.OfficialCUAPatch(runtimePath, officialCUAEnabled)
 		return hostPlugins.Prepare(generation, map[string]map[string]string{
 			"automation": automationConfig,
 			"shell":      {"generation": generation},
@@ -638,6 +640,42 @@ func runDaemon(identity string, resources Resources) {
 	hub.SetTopic("automation", automationState.Snapshot())
 	tracker := presence.New()
 	interactions := dshinteraction.New()
+	views := &computerViews{
+		pages: interactions, preferred: tracker.LastFocused, prefs: settingsManager, animator: animator.New(),
+		cancelTurn: automationBridge.CancelTurn, stopUse: automationState.StopComputerUse,
+		turns: make(map[string]*visualTurn), dismissed: make(map[viewTarget]bool), updates: make(chan struct{}, 1),
+	}
+	defer views.animator.Close()
+	automationState.OnVisual(views.visual)
+	dshworkapp.SetComputerViews(automationService, views)
+	interactions.OnAdded(func(surface, instance, session string, _ dshinteraction.Interaction) {
+		if _, current, _, _ := interactions.Page(surface); current == session {
+			views.pageChanged(surface, true)
+		}
+	})
+	interactions.OnRemoved(func(instance, session string, _ dshinteraction.Interaction) {
+		if surface, ok := interactions.Owner(instance); ok {
+			views.pageChanged(surface, false)
+		}
+	})
+	stopViews := make(chan struct{})
+	defer close(stopViews)
+	go func() {
+		var revision uint64
+		for {
+			select {
+			case <-stopViews:
+				return
+			case <-views.updates:
+				revision++
+				if controls := computerUI.Load(); controls != nil {
+					controls.update(automationState.Snapshot())
+				}
+				// Publish only an invalidation; native clients read their own target.
+				hub.SetTopic("computer-view", revision)
+			}
+		}
+	}()
 	overview.PC = overviewpc.New(overviewpc.Config{DataPath: config.DSHDataDirectory, OwnedProcesses: func(ctx context.Context) (overviewpc.Ownership, error) {
 		g, p, e := host.OwnedProcesses(ctx)
 		return overviewpc.Ownership{Generation: g, PIDs: p}, e
@@ -725,12 +763,17 @@ func runDaemon(identity string, resources Resources) {
 	server := &daemon.Server{Host: host, Channel: channel, Settings: settingsManager, Root: storage.Root, PID: os.Getpid(), Hub: hub, Presence: tracker, Interactions: interactions, CapabilitiesState: capabilitiesProvider, Services: map[string]any{
 		"OverviewService": overview, "HostService": daemonHostService, "WindowService": &daemon.WindowService{Settings: settingsManager, Presence: tracker, Interactions: interactions},
 		"EmbeddedBrowserService": embeddedService,
-		"DSHPageService":         &daemon.DSHPageService{Activity: petActivity, Interactions: interactions},
+		"DSHPageService":         &daemon.DSHPageService{Activity: petActivity, Interactions: interactions, PageChanged: func(surface string) { views.pageChanged(surface, false) }},
+		"ComputerWindowService":  &computerWindowService{views: views},
 		"AutomationService":      automationService, "MacPermissionService": macPermissionService, "ManagerService": managerService, "SettingsService": settingsService, "StorageService": storageService, "PetSettingsService": petSettingsService, "DiagnosticsService": diagnosticsService,
 	}, Maintenance: maintenance.InstallerInProgress}
 	server.PrepareQuit = downloadShutdown.prepare
 	if registry := embeddedService.Registry; registry != nil {
-		clearWindow := func(surface string) { tracker.Clear(surface); interactions.ClearWindow(surface) }
+		clearWindow := func(surface string) {
+			tracker.Clear(surface)
+			interactions.ClearWindow(surface)
+			views.pageChanged(surface, false)
+		}
 		registry.WindowRetired = func(_ embeddedbrowser.PresenterPeer, surface string) { clearWindow(surface) }
 		server.UIStreamScope = func(ctx context.Context, lease string) (daemon.UIStreamAdmission, error) {
 			native, ok := daemon.ProcessPeerFrom(ctx)
@@ -831,7 +874,9 @@ func runDaemon(identity string, resources Resources) {
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
 	})
-	computerUI.Store(newComputerControlWindow(desktop, resources.Assets, applicationShuttingDown.Load))
+	controls := newComputerControlWindow(desktop, resources.Assets, applicationShuttingDown.Load)
+	controls.views = views
+	computerUI.Store(controls)
 	permissionPresenter := &browserPermissionWindow{app: desktop, service: automationState, quitting: applicationShuttingDown.Load}
 	permissionUI.Store(permissionPresenter)
 	dshworkapp.SetBrowserPermissionRendered(automationService, permissionPresenter.rendered)

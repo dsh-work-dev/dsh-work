@@ -164,6 +164,7 @@ func (s *Service) SelectComputerEngine(ctx context.Context, engine string) (Snap
 	}
 	s.mu.Lock()
 	s.state.ComputerEngine = engine
+	generation := s.state.Generation
 	s.slots[Computer].state.Epoch++
 	s.slots[AUV].state.Epoch++
 	old := s.revokeLocked(Computer, "")
@@ -173,6 +174,7 @@ func (s *Service) SelectComputerEngine(ctx context.Context, engine string) (Snap
 	}
 	s.publishLocked()
 	s.mu.Unlock()
+	s.resetVisual(generation)
 	s.release(old)
 	return s.Snapshot(), nil
 }

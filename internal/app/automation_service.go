@@ -10,6 +10,7 @@ import (
 )
 
 type AutomationService struct {
+	views                   ComputerViews
 	permissionLocale        func() settings.Locale
 	permissionAppearance    func() settings.Appearance
 	service                 *automation.Service
@@ -331,7 +332,38 @@ func (s *AutomationService) AnswerComputerConsent(ctx context.Context, id, choic
 	return s.service.AnswerComputerConsent(ctx, id, choice)
 }
 
+// ComputerView exposes presentation state, never an OS window handle.
+type ComputerView struct {
+	ID         string `json:"id"`
+	ReadyToken string `json:"readyToken"`
+	Title      string `json:"title"`
+	Summary    string `json:"summary"`
+	App        string `json:"app"`
+	Action     string `json:"action"`
+	Official   bool   `json:"official"`
+	Observing  bool   `json:"observing"`
+	Collapsed  bool   `json:"collapsed"`
+	CanSwitch  bool   `json:"canSwitch"`
+	Dismissed  bool   `json:"dismissed"`
+	Stopping   bool   `json:"stopping"`
+}
+
+type ComputerViews interface {
+	Control() ComputerView
+	Act(context.Context, string, string) error
+}
+
+func SetComputerViews(s *AutomationService, views ComputerViews) { s.views = views }
+
+func (s *AutomationService) ComputerViewAction(ctx context.Context, id string, action string) error {
+	if !isTrustedWindow(ctx, "computer-control") || s.views == nil {
+		return trustedSurfaceRequired("Open computer controls.")
+	}
+	return s.views.Act(ctx, id, action)
+}
+
 type ComputerControlPanel struct {
+	View       ComputerView                `json:"view"`
 	State      automation.ComputerSnapshot `json:"state"`
 	Locale     settings.Locale             `json:"locale"`
 	Appearance settings.Appearance         `json:"appearance"`
@@ -342,6 +374,9 @@ func (s *AutomationService) GetComputerControl(ctx context.Context) (ComputerCon
 		return ComputerControlPanel{}, trustedSurfaceRequired("Open computer controls.")
 	}
 	p := ComputerControlPanel{Locale: settings.DefaultLocale}
+	if s.views != nil && isTrustedWindow(ctx, "computer-control") {
+		p.View = s.views.Control()
+	}
 	if s.permissionLocale != nil {
 		p.Locale = s.permissionLocale()
 	}

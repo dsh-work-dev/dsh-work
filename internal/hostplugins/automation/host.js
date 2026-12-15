@@ -1,34 +1,20 @@
 import {randomUUID, timingSafeEqual} from 'node:crypto';
 import {createRequire} from 'node:module';
+import {computerVisuals} from './visual.js';
 export const name = 'dsh-work-automation';
 export const inject = ['webServer', 'connection', 'agents', 'sessions', 'tools', 'sessionProjections'];
 
-// Resolve the live automation owner, never from tool parameters. On runtimes
+// Resolve the live automation owner, never from tool parameters. On DSH 0.3.x
 // with a subagent tree, a regular Session fork is its own root.
-export function identity(exec, agents, sessions, subagents) {
+export function identity(exec, agents, _sessions, subagents) {
  if (!exec.agent || agents.get(exec.agent.id) !== exec.agent) throw Error('AUTOMATION_UNTRUSTED_AGENT');
- if (typeof subagents?.rootOf === 'function') {
-  const top=subagents.rootOf(exec.agent);
-  if(!top || agents.get(top.id)!==top || top.session?.id!==top.id) throw Error('AUTOMATION_TOP_SESSION_INACTIVE');
-  return top;
- }
- // Older registries owned the tree themselves. A missing modern provider
- // must not make a fork inherit grants through its creation history.
- if (typeof agents.isOwnedBy !== 'function') {
+ if (typeof subagents?.rootOf !== 'function') {
   const header=exec.agent.session?.header;
-  if(!header || header.parentSession || header.origin==='subagent') throw Error('AUTOMATION_OWNER_UNAVAILABLE');
-  return exec.agent;
+  if(header && !header.parentSession && header.origin!=='subagent' && exec.agent.session.id===exec.agent.id)return exec.agent;
+  throw Error('AUTOMATION_OWNER_UNAVAILABLE');
  }
- let session=exec.agent.session; const seen=new Set();
- while(session) {
-  if(seen.has(session.id)||seen.size>=64) throw Error('AUTOMATION_INVALID_PARENT_CHAIN');
-  seen.add(session.id);
-  if(!session.header.parentSession) break;
-  session=sessions.get(session.header.parentSession);
-  if(!session) throw Error('AUTOMATION_PARENT_NOT_FOUND');
- }
- const top=agents.get(session?.id);
- if(!top || top.session!==session) throw Error('AUTOMATION_TOP_SESSION_INACTIVE');
+ const top = subagents.rootOf(exec.agent);
+ if (!top || agents.get(top.id) !== top || top.session?.id !== top.id) throw Error('AUTOMATION_TOP_SESSION_INACTIVE');
  return top;
 }
 // MCP JSON schema and descriptions pass through unchanged. Validation belongs
@@ -38,7 +24,7 @@ export function projectTool(schema, execute) {
  output:{schema:{type:'object',additionalProperties:true},render:(_args,result)=>result.content??[]},execute};
 }
 // Resolve from the running DSH entry, not the selected workspace or this
-// application-owned plugin directory. rc.5 owns durable image admission.
+// application-owned plugin directory. DSH owns durable image admission.
 export function projectComputerTool(ctx, schema, execute, factory) {
  const create=factory??createRequire(process.argv[1])('@deepseek-ai/dsh-mcp-client').createMcpToolDefinition;
  return {...create(ctx,{name:'my_'+schema.name,rawName:schema.name,description:schema.description,inputSchema:schema.inputSchema,call:execute}),timeoutMs:90000};
@@ -56,7 +42,8 @@ export function apply(ctx,config) {
  const failAll=()=>{for(const p of pending.values())p.reject(Error('AUTOMATION_HOST_UNAVAILABLE'));pending.clear()};
  function unregister(){for(const dispose of disposers.splice(0))dispose();registeredEpoch=undefined}
  function unregisterComputer(){for(const dispose of computerDisposers.splice(0))dispose();computerEpoch=undefined}
- function disconnect(){unregisterComputer();stream=undefined;state=undefined;unregister();failAll()}
+ const visuals=computerVisuals(ctx,config,owner,send);
+ function disconnect(){unregisterComputer();stream=undefined;state=undefined;visuals.reset();unregister();failAll()}
  function send(message){if(!stream || closed)throw Error('AUTOMATION_HOST_UNAVAILABLE');stream.write(`data: ${JSON.stringify(message)}\n\n`)}
  function call(request,signal,topLevel){
   signal.throwIfAborted();if(pending.size>=64)throw Error('AUTOMATION_BUSY');
@@ -150,7 +137,12 @@ export function apply(ctx,config) {
     const top=owner(exec),entry=approved.get(exec);if(!entry||entry.request.capability!=='computer')throw Error('COMPUTER_AUTHORIZATION_REQUIRED');
     const request=entry.request;if(request.session!==top.session.id||request.lifetime!==computerLifetimes.get(top)||request.turn!==round(top).turn)throw Error('AUTOMATION_REVOKED');
     const result=await call(request,exec.signal,exec.agent===top);exec.signal.throwIfAborted();
-    if(computerEpoch!==key)throw Error('AUTOMATION_REVOKED');if(result?.isError)throw Error(result.content?.filter(x=>x.type==='text').map(x=>x.text).join('\n')||'Computer tool failed');return result;
+    if(computerEpoch!==key)throw Error('AUTOMATION_REVOKED');if(result?.isError)throw Error(result.content?.filter(x=>x.type==='text').map(x=>x.text).join('\n')||'Computer tool failed');
+    if(state.computerEngine==='auv'){
+     if(request.tool==='computer_observe')visuals.observeAuv(top,request);
+     if(request.tool==='computer_release')visuals.dispose(top);
+    }
+    return result;
    })));
   }
  }
@@ -199,8 +191,9 @@ export function apply(ctx,config) {
   }
   return next();
  });
- ctx.on('agent/disposed',({agent})=>{clearActivity(agent);stop(agent)});
+ ctx.on('agent/disposed',({agent})=>{visuals.dispose(agent);clearActivity(agent);stop(agent)});
  ctx.on('session/event',(session,event)=>{
+  visuals.session(session,event);
   const agent=ctx.agents.get(session.id);
   // rc.5 also logs synthetic runtime context as user/message on each step.
   // Only an actual user source is a new authorization round.
@@ -210,8 +203,8 @@ export function apply(ctx,config) {
  function authorized(req){const actual=Buffer.from(req.headers['x-dsh-work-token']??''),expected=Buffer.from(config.token??'');return expected.length>=32 && actual.length===expected.length && timingSafeEqual(actual,expected)}
  const reply=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value))};
  async function body(req){let n=0;const chunks=[];for await(const chunk of req){n+=chunk.length;if(n>8*1024*1024)throw Error('limit');chunks.push(chunk)};return JSON.parse(Buffer.concat(chunks).toString())}
- for(const route of ['state','events','reply'])ctx.effect(()=>ctx.webServer.register({kind:'exact',path:'/__dshwork/automation/'+route,handler:async(req,res)=>{
-  const rejection=ctx.connection.requestRejection(req);if(rejection!==undefined)return reply(res,rejection,{});
+ for(const route of ['state','events','reply','cancel-turn'])ctx.effect(()=>ctx.webServer.register({kind:'exact',path:'/__dshwork/automation/'+route,auth:'anonymous',handler:async(req,res)=>{
+  if(!ctx.connection.isTrustedRequest(req))return reply(res,403,{});
   if(!authorized(req))return reply(res,403,{});
   if(req.method!==(route==='events'?'GET':'POST'))return reply(res,405,{});
   try {
@@ -222,9 +215,13 @@ export function apply(ctx,config) {
     res.on('close',()=>{clearInterval(timer);if(stream===res)disconnect()});return;
    }
    const value=await body(req);if(value.generation!==config.generation)return reply(res,409,{});
+   if(route==='cancel-turn')return reply(res,visuals.cancel(value)?200:409,{});
    if(route==='state'){
-    if(!state || value.revision>state.revision){state=value;reconcile()}
-   }else{const p=pending.get(value.id);if(p)value.error?p.reject(Error(value.error)):p.resolve(value.value)}
+    if(!state || value.revision>state.revision){
+     if(!value.computer?.enabled||state?.computerEngine!==value.computerEngine)visuals.reset();
+     state=value;reconcile()
+    }
+   }else{const p=pending.get(value.id);if(p)value.error?p.reject(Error(value.error)):p.resolve(value.value);else visuals.resume(value.id)}
    reply(res,200,{});
   }catch{reply(res,400,{})}
  }}));

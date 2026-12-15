@@ -14,7 +14,7 @@ DSH Work は [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-ha
 
 ## クイックスタート
 
-固定されたツールバージョン（Go 1.25.14、Wails v3.0.0-beta.16、Node.js >= 24.9.0、npm >= 11）は `toolchain.lock.json` を確認してください。
+固定されたツールバージョン（Go 1.25.14、Wails v3.0.0-beta.16、Node.js ^24.22.3 || >=26.13.1、npm >= 11）は `toolchain.lock.json` を確認してください。
 
 ```bash
 wails3 task frontend:install

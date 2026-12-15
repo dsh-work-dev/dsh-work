@@ -7,6 +7,22 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// RestoreWorkspace lets Wails resume its WebView without moving focus from
+// the application the user is currently using.
+func RestoreWorkspace(w *application.WebviewWindow) {
+	hwnd := uintptr(w.NativeWindow())
+	if hwnd == 0 {
+		return
+	}
+	dll := windows.NewLazySystemDLL("user32.dll")
+	get := dll.NewProc("GetWindowLongPtrW")
+	set := dll.NewProc("SetWindowLongPtrW")
+	style, _, _ := get.Call(hwnd, ^uintptr(19))
+	set.Call(hwnd, ^uintptr(19), style|0x08000000)
+	w.Show()
+	set.Call(hwnd, ^uintptr(19), style)
+}
+
 // Physical coordinates match driver screenshots. Never activate a decoration
 // window or modify the system cursor. The pointer is excluded from capture.
 func ShowComputerOverlay(w *application.WebviewWindow, x, y int, pointer bool) {

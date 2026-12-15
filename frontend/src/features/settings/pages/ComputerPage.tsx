@@ -1,6 +1,6 @@
 import {Events} from "@wailsio/runtime";
 import {createEffect, createSignal, For, Show} from "solid-js";
-import {AutomationService, HostService, MacPermissionService, ShellService} from "../../../../bindings/github.com/local/dsh-work/internal/desktopclient";
+import {AutomationService, HostService, MacPermissionService, SettingsService, ShellService} from "../../../../bindings/github.com/local/dsh-work/internal/desktopclient";
 import type {Component, Snapshot} from "../../../../bindings/github.com/local/dsh-work/internal/automation";
 import type {Status as MacPermissionStatus} from "../../../../bindings/github.com/local/dsh-work/internal/macpermissions/models";
 import type {ComputerPolicy} from "../../../../bindings/github.com/local/dsh-work/internal/settings";
@@ -24,6 +24,8 @@ export function ComputerPage(props: ComputerPageProps) {
   const [busy, setBusy] = createSignal(false);
   const [checking, setChecking] = createSignal(false);
   const [engineBusy, setEngineBusy] = createSignal(false);
+  const [view, setView] = createSignal("preview");
+  const [savingView, setSavingView] = createSignal(false);
   const [policyBusy, setPolicyBusy] = createSignal(false);
   const [busyComponents, setBusyComponents] = createSignal<Record<string, boolean>>({});
   const [componentErrors, setComponentErrors] = createSignal<Record<string, string>>({});
@@ -103,10 +105,25 @@ export function ComputerPage(props: ComputerPageProps) {
     }
   }
 
+  async function saveView(next: string) {
+    setSavingView(true);
+    try {
+      setStatusError("");
+      await SettingsService.SetComputerView(next);
+      setView(next);
+    } catch {
+      setStatusError(t("error.saveSettings"));
+    } finally {
+      setSavingView(false);
+    }
+  }
+
   async function refresh() {
     try {
       setStatusError("");
       accept(await AutomationService.GetAutomation());
+      const preferences = await SettingsService.GetSettings();
+      setView(preferences.automation.computer.defaultView === "observe" ? "observe" : "preview");
     } catch {
       setStatusError(t("error.loadSettings"));
     }
@@ -406,6 +423,19 @@ export function ComputerPage(props: ComputerPageProps) {
           </div>
         </div>
 
+        <div class="row">
+          <div class="row-main">
+            <label for="computer-default-view">{t("computer.view.default")}</label>
+            <span class="setting-detail">{t("computer.view.detail")}</span>
+          </div>
+          <div class="row-trail">
+            <select id="computer-default-view" value={view()} disabled={savingView() || hostUnavailable()}
+              onChange={e => void saveView(e.currentTarget.value)}>
+              <option value="preview">{t("computer.view.preview")}</option>
+              <option value="observe">{t("computer.view.desktop")}</option>
+            </select>
+          </div>
+        </div>
         <Show when={!isOfficialEngine()}>
           <div class="row">
             <div class="row-main">

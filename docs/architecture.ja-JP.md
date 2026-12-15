@@ -40,7 +40,7 @@ Per-user daemon (Go + Wails, --daemon)
 | `internal/lifecycle` | ウィンドウクローズ／終了ポリシー、終了前検査、`Capabilities` マトリクス、型付き `ErrorCode` 語彙 |
 | `internal/supervisor` | プラットフォーム非依存の Worker プロセス監視契約 |
 | `internal/platform` | OS アダプター（`windows`: Job Objects、名前付きパイプ、アトミック置換、`mac`: Unix ソケット、Mach ピア認証、LaunchAgent、`supervisor_darwin.go` / `runtime_darwin.go` による直接プロセスグループ監視、`linux`: 共通契約） |
-| `internal/dshadapter` | DSH 起動（`MinimumVersion` = `0.2.0-rc.2`）、Node 下限チェック（`0.2.2-rc.1+` では `>= 24.9.0`）、準備完了判定、プロファイル／プラグイン CLI 文法、失敗原因特定 |
+| `internal/dshadapter` | DSH 起動（`MinimumVersion` = `0.3.0-rc.2`、`BundledRuntimeVersion` = `0.3.0-rc.2`）、Node エンジンチェック（`^24.22.3 \|\| >=26.13.1`）、準備完了判定、プロファイル／プラグイン CLI 文法、失敗原因特定 |
 | `internal/dshmanager` | ランタイムカタログ、プロファイル、プラグイン操作、バージョンスナップショット、`state.json` および `.dsh-work/` 永続化 |
 | `internal/acquisition` | 再開可能な HTTP `Range`/`If-Range` `.part` ダウンロード（`verified_download.go`）、SHA-256 検証、`StallTimeout` ミラーフェイルオーバー、ステージング、およびアトミック公開 |
 | `internal/workspacecontext` | 世代単位の DSH Workspace コンテキスト |
@@ -75,7 +75,7 @@ Per-user daemon (Go + Wails, --daemon)
 
 - **UI <-> デーモン IPC**: Windows では現在ユーザー SID の ACL を設定しリモートクライアントを拒否する `go-winio` 名前付きパイプを使用します。macOS ではユーザー専用の非公開ディレクトリに配置した Unix ドメインソケットと Mach ピア認証を使用します。制御 IPC のために TCP/UDP リスナーを開くことはありません。
 - **状態プッシュ（`GET /stream`）**: デーモンは NDJSON 状態トピック（`lifecycle`、`worker-url`、`update`、`preferences`、`acquisition`、および `daemon.Snapshot.Capabilities`）、期限付きワンショットコマンド、および 10 秒間隔の ping をプッシュします。再接続した UI は完全なトピック状態と最大 64 件のステージ済みコマンドを受け取ります。ダウンロード進捗は 250 ms にスロットルされます。遅延クライアント（256 メッセージ超の滞留）または 30 秒間無音のストリームはクローズされ、UI クライアントを正常終了させます。UI は `HostService.GetCapabilities` で機能マトリクスを読み取り、`"capabilities"` ライブイベントを購読します。
-- **Worker トランスポート**: 各 Worker 世代は起動ごとの HMAC 認証情報を備えた新しい認証付き OS パイプを作成します。Node キャリアは選択されたランタイム実行ファイルから DSH の `WebServer`/`Service` を直接解決し、論理オーソリティ `http://127.0.0.1:1` を用いてパイプ上で待ち受けます（TCP リスナーなし）。
+- **Worker トランスポート**: 各 Worker 世代は起動ごとの HMAC 認証情報を備えた新しい認証付き OS パイプを作成します。Node キャリアは選択されたランタイム実行ファイルから DSH の `WebServer`/`Service` を直接解決し、論理オーソリティ `http://127.0.0.1:1` を用いてパイプ上で `webserver/request`、`webserver/upgrade`、および `this.authorize(...)`（解決済み `Peer` を受け渡し）を処理します（TCP リスナーなし）。
 - **WebView <-> Worker キャリア**:
   - 有限 HTTP（`/api`、RPC、アセット）: Wails アセットハンドラー経由のネイティブ `fetch`。
   - DSH Gateway `/api/remote.mux`: Wails バイトストリーム（`worker-websocket`、この同一オリジンルートのみ許可）。
@@ -93,7 +93,7 @@ Per-user daemon (Go + Wails, --daemon)
 - `@dsh-work/overview` — Worker チャネル上で `GET /__dshwork/overview` を提供し、`sidebar.panellist` の Overview ボタンを登録します。
 - `@dsh-work/automation` — `exec.agent` をトップレベルセッションへマッピングし、認証済み Host ゲートウェイ経由でツール呼び出しを転送します。
 
-macOS または Windows でコンピューター操作が `"official"` モードで実行され、解決された DSH ランタイムが `@deepseek-ai/dsh-cua-bundle` を提供している場合、`internal/hostplugins/overlay.go`（`OfficialCUAEntries`）が同じ起動オーバーレイに公式 CUA Cordis エントリ（`@deepseek-ai/dsh-computer-use`、プラットフォームプロバイダーパッケージ、`@deepseek-ai/dsh-cua`）を追加します。macOS プロバイダーパッケージは DSH `0.2.3-alpha` 以降は `@deepseek-ai/dsh-cua-macos`、`0.2.2` 系では `@deepseek-ai/dsh-experimental-cua-macos` です。オーバーレイはランタイムが同梱するパッケージをマウントし、そのランタイム自身の `dsh-cua-bundle` パッチから Cordis ノード id と inject を取得するため、プロバイダー改名によって公式 CUA が黙って未マウントになることはありません。
+macOS または Windows で実行され、解決された DSH ランタイムが `@deepseek-ai/dsh-web-app/cua.patch.yml`（DSH `0.3.0-rc.2+`）を同梱している場合、`internal/hostplugins/overlay.go`（`OfficialCUAPatch`）が起動オーバーレイへ `ui-cua`（`config.enabled`）の Cordis パッチ上書きを追加し、DSH 組み込みの公式コンピューター操作スイッチと DSH Work の `"official"` 設定を同期します。
 
 ## ストレージ配置
 
@@ -112,7 +112,7 @@ macOS または Windows でコンピューター操作が `"official"` モード
 
 ## ランタイム、プロファイル、およびプラグイン契約
 
-- **ランタイムカタログ**: 観測された `--version` が正本であり、`MinimumVersion`（`0.2.0-rc.2`）未満のランタイムは拒否されます。ロックされたネイティブモジュールが他ランタイムを固定しないよう、pnpm インストールでは `package-import-method=clone-or-copy` を使用します。削除時は先に別名へリネームしてからベストエフォートで削除します。
+- **ランタイムカタログ**: 観測された `--version` が正本であり、`MinimumVersion`（`0.3.0-rc.2`）未満のランタイムは拒否されます。ロックされたネイティブモジュールが他ランタイムを固定しないよう、pnpm インストールでは `package-import-method=clone-or-copy` を使用します。削除時は先に別名へリネームしてからベストエフォートで削除します。
 - **管理下 `dsh-work` プロファイル**: `internal/dshadapter`（`@deepseek-ai/dsh-base`、`@deepseek-ai/dsh-web-app`）によって保守され、カスタム行やコメントを保持しつつ `cordis.patch.yml` でプライバシー契約を強制します。リネームや削除はできません。`Import from DSH` は、競合時に DSH Work 側を優先する追記的かつ非破壊的なマージを実行します。
 - **プラグイン有効化**: Ready 状態でのプラグイン／ローダーエントリの切り替えは DSH の `setBundleEnabled`/`setPluginEnabled` を呼び出します。起動失敗時（Worker 非稼働時）は、Host が失敗プロファイルのサードパーティバンドルを `dsh.profile.bundles` から永続的に無効化または削除できます（破損した DSH セッションデータに起因する失敗を除く）。
 - **初回起動オートブートストラップと機能マトリクス**: `RuntimeInstaller` と `NodeInstaller` の双方が利用可能な場合、デーモンは `BootstrapDSHVersion`（`desktopbridge.EmbeddedBrowserRuntime`）を設定し、全プラットフォームで初回インストール時に不足している Node および DSH ランタイムを自動取得して管理下 `dsh-work` プロファイルを準備します。実行時の機能可用性は `lifecycle.Capabilities`（`runtimeInstall`、`embeddedBrowser`、`externalBrowser`、`computerControl`、`notifications`、`pet`。各項目に `available`、`reason`、`remediation` を保持）として `HostService.GetCapabilities`、`daemon.Snapshot.Capabilities`、および `"capabilities"` ライブイベント経由で公開されます。

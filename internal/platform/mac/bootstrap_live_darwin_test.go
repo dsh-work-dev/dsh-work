@@ -57,8 +57,7 @@ func TestLiveMacBootstrapWithoutSystemNode(t *testing.T) {
 	ctx = dshadapter.WithCommandOutput(ctx, func(line string) { t.Log(line) })
 
 	const nodeVersion = "v26.13.1"
-	const dshVersion = "0.2.2-rc.1"
-	const failedVersion = "0.2.1-rc.5"
+	const dshVersion = dshadapter.BundledRuntimeVersion
 	release := dshmanager.NodeReleaseInfo{
 		Version: nodeVersion, Platform: "darwin", Architecture: "arm64",
 		Filename: "node-v26.13.1-darwin-arm64.tar.gz",
@@ -94,7 +93,7 @@ func TestLiveMacBootstrapWithoutSystemNode(t *testing.T) {
 		manager, err := dshmanager.New(dshmanager.Config{
 			StatePath: filepath.Join(root, "manager.json"), CommandRunner: runtime,
 			PluginCommands: dshadapter.NewPluginCommands(), RuntimeInstaller: runtime.DSHInstaller(store),
-			DSHCatalog: bootstrapDSHCatalog{dshVersion, failedVersion}, MinimumDSHVersion: dshadapter.MinimumVersion,
+			DSHCatalog: bootstrapDSHCatalog{dshVersion}, MinimumDSHVersion: dshadapter.MinimumVersion,
 			NodeCatalog: bootstrapNodeCatalog{release}, NodeInstaller: nodeInstaller, NodeResolver: runtime.NodeResolver(store),
 			ProfileCatalog: adapter, RuntimeVerifier: adapter, AppProfile: adapter,
 			DataDirectories: []dshmanager.DataDirectoryInfo{{ID: "dsh-work", Path: home, Ownership: dshmanager.DataDirectoryOwnershipDSHWork}},
@@ -135,7 +134,7 @@ func TestLiveMacBootstrapWithoutSystemNode(t *testing.T) {
 	if err != nil || ready.Current == nil || *ready.Current != target || host.Status().State != lifecycle.StateReady {
 		t.Fatalf("first Worker startup failed: %v; status=%+v; diagnostics=%+v", err, host.Status(), host.Diagnostics())
 	}
-	verifyMacCandidateRollback(t, ctx, manager, host, home, target, candidate, failedVersion)
+	verifyMacCandidateRollback(t, ctx, host, home, target, candidate)
 	if err = host.ShutdownForApp(); err != nil {
 		t.Fatal(err)
 	}
@@ -166,12 +165,9 @@ func TestLiveMacBootstrapWithoutSystemNode(t *testing.T) {
 	}
 }
 
-func verifyMacCandidateRollback(t *testing.T, ctx context.Context, manager *dshmanager.Manager, host *app.Host, home string, target dshmanager.RunContext, original dshmanager.RuntimeInfo, failedVersion string) {
+func verifyMacCandidateRollback(t *testing.T, ctx context.Context, host *app.Host, home string, target dshmanager.RunContext, original dshmanager.RuntimeInfo) {
 	t.Helper()
 	previous := host.Status().GenerationID
-	if _, err := manager.InstallRuntime(ctx, failedVersion); err != nil {
-		t.Fatalf("install second runtime for the rollback fixture: %v", err)
-	}
 	profile := filepath.Join(home, "profiles", "failed-candidate")
 	if err := os.Mkdir(profile, 0700); err != nil {
 		t.Fatal(err)
@@ -186,7 +182,6 @@ func verifyMacCandidateRollback(t *testing.T, ctx context.Context, manager *dshm
 		t.Fatal(err)
 	}
 	failed := target
-	failed.RuntimeID = "dsh-" + failedVersion
 	failed.Profile.Name = "failed-candidate"
 	var eventsMu sync.Mutex
 	var events []lifecycle.Status
@@ -207,7 +202,7 @@ func verifyMacCandidateRollback(t *testing.T, ctx context.Context, manager *dshm
 	var failedGeneration string
 	eventsMu.Lock()
 	for _, status := range events {
-		if status.LaunchSelection != nil && status.LaunchSelection.RuntimeVersion == failedVersion && status.GenerationID != "" {
+		if status.LaunchSelection != nil && status.LaunchSelection.ProfileName == failed.Profile.Name && status.GenerationID != "" {
 			failedGeneration = status.GenerationID
 		}
 	}

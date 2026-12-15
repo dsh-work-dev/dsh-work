@@ -65,7 +65,7 @@ https://github.com/dsh-work-dev/dsh-work/releases/download/updater-nightly/updat
 
 Pipeline stages (`cancel-in-progress: false` everywhere):
 1. **plan** (`ubuntu-latest`): compute release identity and publication eligibility.
-2. **build** (`windows-latest`): sync metadata (`scripts/sync-version.mjs`), build + optionally sign binaries and NSIS installer, verify checksums and version metadata.
+2. **build** (`windows-latest`): sync metadata (`scripts/sync-version.mjs`), build + optionally sign binaries and NSIS installer, verify checksums and version metadata. For publishable builds, install the Full candidate on the disposable runner, compare installed binaries with the build, verify CEF and require both computer engines to pass with the built frontend and animator.
 3. **publish** (`ubuntu-latest`): verify installer bytes, generate/verify `wails3 updater manifest`, create GitHub Release (refusing to overwrite an already-published release).
 4. **promote** (`ubuntu-latest`, concurrency group `feed-promotion`): run `.github/workflows/promote-feed.sh` against live `update.json`. Promotes only if missing or strictly newer; returns `idempotent` on identical version + digest; refuses older candidates, channel mismatches, digest conflicts, or malformed feeds.
 5. **verify-feed** (`windows-latest`): fetch live feed and installer over HTTPS and verify channel + digest.

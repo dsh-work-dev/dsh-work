@@ -65,6 +65,26 @@ UI の挙動は開発ビルドの WebView DevTools ポート（`DSH_WORK_WEBVIEW
 ### ブラウザーアクションインジケーターの検証
 生の CDP マウスイベントではなく実際の MCP ツールを使って隔離ブラウザープロファイルを操作し、次を確認します。未操作のドキュメントにはポインターが表示されないこと、初回ターゲット時に `(24, 24)` に現れ曲線経路で移動すること、タブ切り替え時にドキュメント単位の位置が維持されること、ナビゲーション時に該当ドキュメントのみリセットされること、遠距離クリックでは `mousedown` の前に到達しターゲット変更やナビゲーション時にキャンセルされること、reduced-motion では即座に配置されること、解放時にサイトのファビコンが復元されること。
 
+### PC ワークフロー
+
+`pc.yml` は毎回、公開内容とドキュメントを確認します。ドキュメントのみの変更はここで終了します。コードに変更がある場合は、3 プラットフォームでの Go テスト、Linux でのフロントエンドテストと型チェック、アプリの軽量ビルドも実行します。
+
+プルリクエストでは `.github/workflows/pc-scope.sh` がベースコミットとの差分全体を削除済みのパスも含めて分類します。コンピューター操作の変更にはネイティブプレビューの検証を、Windows に影響するブラウザーの変更には同梱 CEF のビルドとテストを追加します。IPC テストは `platform-ipc.yml` が別途選択します。`main` へのコードのプッシュと手動のフルビルドでは Windows インストーラーと macOS ディスクイメージも作成します。比較元を取得できない場合はフルビルドを実行します。
+
+共通のチェックには `gh workflow run pc.yml --ref BRANCH -f profile=quick` を実行します。`profile=changes` は直近のコミットだけを対象にチェックを選び、`profile=full` は既定のフルビルドを実行します。`windows_computer_views=true` を指定するとフルビルドになり、インストーラーの受け入れ時に Windows の操作パネルと両エンジンを 1 回検証します。
+
+### コンピュータービューの受け入れテスト
+
+macOS と Windows のネイティブプレビューの検証では Agent の入力を送りません。必須のケースをスキップするとジョブは失敗します。結果の保存期間は 7 日間です。
+
+Windows のバックグラウンド入力と Full インストーラーも調べるには `gh workflow run pc.yml --ref BRANCH -f windows_computer_views=true` を実行します。ローカルではロックを解除した x64 デスクトップで PowerShell 7 から `./scripts/test-windows-computer-views.ps1` を実行します。スクリプトで制御する Agent がモデルサービスを使わず、公式 CUA と AUV で別々のテストウィンドウを操作します。`bin/computer-views/` のログとカウンターで、クリック、スクロール、フォーカス、停止後の追加入力の有無を確認します。
+
+使い捨ての Windows ランナーでは一時的な標準ユーザーがテストウィンドウを起動します。公式 CUA は UI Automation でリストを読み取る必要があります。スクリーンショットのエラー `0x80070057` は個別に警告します。リリース前に Windows のローカルスクリプトを実行し、900 × 600 の画像を取得できることも確認します。
+
+macOS での実操作には、ロックを解除した Apple シリコン搭載 Mac、Google Chrome、画面収録とアクセシビリティを許可したテストホストが必要です。単体ホストでは `DSH_WORK_CEF_MAC_PUBLICATION=/path/to/publication.json scripts/test-macos-computer-views.sh both` を実行します。各エンジンを Chrome の CDP と WKWebView で検証します。
+
+macOS 版のリリース前に、ローカルで候補コミットをチェックアウトし、Full イメージに対して `scripts/test-macos-computer-views.sh --dmg "/path/to/DSH Work.dmg"` を実行します。読み取り専用のイメージからアプリをコピーし、ボリュームを取り出してからコピーの署名と CEF を検証します。同梱の AUV ホスト、アニメーター、IPC ブリッジを候補コミットからビルドした操作ページと組み合わせます。コマンドの末尾に `official` または `auv` を付けると、個別に診断できます。コミット、イメージのダイジェスト、4 件の結果を記録した `bin/computer-views.log` を保存します。
+
 ### 制限
 - デバッグポートは `!production` ビルドにのみ存在します。
 - Windows トーストバナーは WebView 外にあるため、ページ側の処理は `dsh-work/answer-approval` `postMessage` で直接テストします。

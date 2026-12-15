@@ -390,7 +390,18 @@ export function mountShell() {
     for (const [name, value] of Object.entries(measureControls(document, read))) if (supports(controlTokenProperty(name), value)) tokens[name] = value;
     sendFrameMessage({type: "dsh-work/appearance", mode, tokens});
   };
+  let previewCovered: boolean | undefined;
+  const syncPreviewCoverage = () => {
+    const covered = settingsOpen || overviewOpen || dshModal.active || frame.hidden || !!document.querySelector("dialog[open]");
+    if (covered === previewCovered) return;
+    previewCovered = covered;
+    void ShellService.SetPreviewCovered(covered).catch(report("update preview visibility"));
+  };
+  document.addEventListener("toggle", event => {
+    if (event.target instanceof HTMLDialogElement) syncPreviewCoverage();
+  }, true);
   const updateModalMask = () => {
+    syncPreviewCoverage();
     const visible = dshModal.active && !settingsOpen && !overviewOpen;
     modalMask.hidden = !visible;
     if (visible) {

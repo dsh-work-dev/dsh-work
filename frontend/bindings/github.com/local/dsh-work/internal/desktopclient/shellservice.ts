@@ -96,3 +96,10 @@ export function SaveZoom(zoom: number): $CancellablePromise<void> {
 export function SetPetVisible(visible: boolean): $CancellablePromise<$models.ShellPet> {
     return $Call.ByID(3239166025, visible);
 }
+
+/**
+ * SetPreviewCovered keeps native content behind settings and modal dialogs.
+ */
+export function SetPreviewCovered(covered: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1607752954, covered);
+}

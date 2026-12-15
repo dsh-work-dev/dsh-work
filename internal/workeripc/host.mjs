@@ -19,19 +19,33 @@ export default class PipeWebServer extends WebServer {
     this.listenedPort = 1;
     const sockets = new Set(), timers = new Set();
     let stopped = false;
+    const handle = async (req, res) => {
+      const target = new URL(req.url ?? '/', 'http://x');
+      const responder = this.responderFor(target.pathname);
+      if (responder === undefined) { res.writeHead(404).end(); return; }
+      const abort = new AbortController();
+      const cleanup = () => { res.off('close', onClose); res.off('finish', cleanup); };
+      const onClose = () => { abort.abort(); cleanup(); };
+      res.once('close', onClose);
+      res.once('finish', cleanup);
+      try {
+        const request = { headers: req.headers, method: req.method, url: target, transport: 'http', signal: abort.signal, socket: req.socket };
+        const admission = this.authorize(request, responder.auth);
+        if (abort.signal.aborted || request.socket?.destroyed) return;
+        if (admission.kind === 'deny') {
+          res.writeHead(admission.status, { 'Cache-Control': 'no-store' });
+          res.end(admission.status === 401 ? 'unauthorized' : admission.status === 503 ? 'authentication unavailable' : 'forbidden');
+          return;
+        }
+        if ('resource' in responder) await this.serveResource(req, res, target, responder.resource, abort.signal, admission.peer);
+        else await responder.handler(req, res, admission.peer);
+      } finally {
+        if (res.writableEnded || abort.signal.aborted) cleanup();
+      }
+    };
     const server = createServer(async (req, res) => {
       try {
-        const target = new URL(req.url ?? '/', 'http://x');
-        // Upstream keeps HTTP dispatch inside Service.init, with no standalone
-        // listener to reuse. Keep only its responder dispatch here; matching and
-        // Fetch/Node streaming (including HEAD and cancellation) stay upstream.
-        // Keep the established match/fallback seam for pre-resource runtimes;
-        // RC1's responderFor() is the same expression, but older releases lack it.
-        const responder = this.match(target.pathname) ?? this.fallback;
-        if (responder === undefined) { res.writeHead(404).end(); return; }
-        if (typeof responder === 'function') await responder(req, res);
-        else if ('resource' in responder) await this.serveResource(req, res, target, responder.resource);
-        else await responder.handler(req, res);
+        await this.ctx.waterfall(this, 'webserver/request', req, res, () => handle(req, res));
       } catch (error) {
         // A responder can throw a URL or credentials. Report the failure class,
         // not its message, request target, headers or response body.
@@ -42,10 +56,41 @@ export default class PipeWebServer extends WebServer {
       }
     });
     server.on('upgrade', (req, socket, head) => {
-      socket.on('error', () => socket.destroy());
-      const route = this.upgrades.get(new URL(req.url, 'http://127.0.0.1:1').pathname);
+      const onError = () => socket.destroy();
+      socket.on('error', onError);
+      socket.once('close', () => {
+        socket.off('error', onError);
+        this.upgradedSockets?.delete(socket);
+      });
+      let target, route;
+      try {
+        target = new URL(req.url ?? '/', 'http://127.0.0.1:1');
+        route = this.upgrades.get(target.pathname);
+      } catch { socket.destroy(); return; }
       if (!route) { socket.destroy(); return; }
-      Promise.resolve().then(() => route.handler(req, socket, head)).catch(() => socket.destroy());
+      this.upgradedSockets?.add(socket);
+      const abort = new AbortController();
+      socket.once('close', () => abort.abort());
+      try {
+        const admission = this.authorize({
+          headers: req.headers,
+          method: req.method,
+          url: target,
+          transport: 'upgrade',
+          signal: abort.signal,
+          socket,
+        }, route.auth);
+        if (abort.signal.aborted || socket.destroyed) return;
+        if (admission.kind === 'deny') {
+          const reason = { 401: 'Unauthorized', 403: 'Forbidden', 503: 'Service Unavailable' }[admission.status] ?? 'Forbidden';
+          const body = reason.toLowerCase();
+          socket.end(`HTTP/1.1 ${String(admission.status)} ${reason}\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${String(Buffer.byteLength(body))}\r\n\r\n${body}`);
+          return;
+        }
+        Promise.resolve().then(() => this.ctx.waterfall(this, 'webserver/upgrade', req, socket, head, admission.peer, async () => {
+          if (!socket.destroyed) await route.handler(req, socket, head, admission.peer);
+        })).catch(() => socket.destroy());
+      } catch { socket.destroy(); }
     });
     const retry = () => {
       if (!stopped) { const timer = setTimeout(() => { timers.delete(timer); open(); }, 100); timers.add(timer); }

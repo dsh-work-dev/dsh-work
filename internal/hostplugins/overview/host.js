@@ -183,8 +183,7 @@ export async function collectOverview(ctx, options = {}) {
       let observation;
       try {
         signal.throwIfAborted();
-        observation = query?.observeSession ? await query.observeSession(row.sessionId, {signal, projectionMode: 'none'})
-          : await ctx.sessionController.inspect(row.sessionId, signal);
+        observation = await query.observeSession(row.sessionId, {signal, projectionMode: 'none'});
         const cacheKey = `${period}:${window.start}:${offset}:${row.sessionId}`;
         // A cursor identifies a position, not a durable revision. Live cuts also
         // depend on the transient workspace summary service and running state.
@@ -311,10 +310,9 @@ export function apply(ctx, config = {}) {
   }, {prepend: true, global: true});
   ctx.effect(() => () => lifetime.abort());
   const inflight = new Map(), recent = new Map(), foldCache = new Map();
-  ctx.effect(() => ctx.webServer.register({kind: 'exact', path: '/__dshwork/overview', handler: async (req, res) => {
+  ctx.effect(() => ctx.webServer.register({kind: 'exact', path: '/__dshwork/overview', auth: 'required', handler: async (req, res) => {
     const reply = (status, body) => { res.writeHead(status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}); res.end(JSON.stringify(body)); };
-    const rejection = ctx.connection.requestRejection(req);
-    if (rejection !== undefined) return reply(rejection, {});
+    if (!ctx.connection.isTrustedRequest(req)) return reply(403, {});
     if (req.method !== 'GET') { res.setHeader?.('Allow', 'GET'); return reply(405, {}); }
     const url = new URL(req.url, 'http://localhost'), period = url.searchParams.get('period') ?? 'today';
     const offset = Number(url.searchParams.get('timezoneOffsetSeconds') ?? 0), locale = url.searchParams.get('locale') ?? 'zh-CN';

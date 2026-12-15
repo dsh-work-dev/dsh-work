@@ -63,7 +63,7 @@ func TestLiveMacComputerAUV(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := t.TempDir()
-	pid, window, clicks := openAUVButtonFixture(t, ctx, path)
+	pid, window, clicks := openAUVButtonFixture(t, ctx, path, false)
 	manager, err := settings.New(settings.Config{Path: filepath.Join(path, "settings.json")})
 	if err != nil {
 		t.Fatal(err)
@@ -225,7 +225,7 @@ func answerAUVFixtureConsent(t *testing.T, ctx context.Context, s *automation.Se
 	}
 }
 
-func openAUVButtonFixture(t *testing.T, ctx context.Context, dir string) (uint32, uint64, func(*testing.T) int) {
+func openAUVButtonFixture(t *testing.T, ctx context.Context, dir string, offscreen bool) (uint32, uint64, func(*testing.T) int) {
 	t.Helper()
 	app := filepath.Join(dir, "AUV Button Fixture.app")
 	executable := filepath.Join(app, "Contents", "MacOS", "AUVButtonFixture")
@@ -249,7 +249,11 @@ func openAUVButtonFixture(t *testing.T, ctx context.Context, dir string) (uint32
 		_ = os.WriteFile(witness+".stop", nil, 0600)
 		time.Sleep(300 * time.Millisecond)
 	})
-	if output, err := exec.CommandContext(ctx, "/usr/bin/open", "-g", "-n", "-a", app, "--args", witness).CombinedOutput(); err != nil {
+	args := []string{"-g", "-n", "-a", app, "--args", witness}
+	if offscreen {
+		args = append(args, "--offscreen")
+	}
+	if output, err := exec.CommandContext(ctx, "/usr/bin/open", args...).CombinedOutput(); err != nil {
 		t.Fatalf("start the independent AppKit fixture: %v %s", err, output)
 	}
 	var pid uint32

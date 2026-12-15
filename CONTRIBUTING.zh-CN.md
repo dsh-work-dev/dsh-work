@@ -14,7 +14,7 @@ DSH Work 采用 `AGPL-3.0-only` 许可，并保留酌情授予书面例外许可
 
 - Go `1.25.14`
 - Wails CLI 与 Go 模块 `v3.0.0-beta.16`
-- Node.js `>= 24.9.0`
+- Node.js `^24.22.3 || >=26.13.1`
 - npm `>= 11`（前端依赖由 `frontend/package-lock.json` 锁定）
 
 使用本机已解析的 Go、Node、npm 与 Wails 环境。禁止为绕过沙箱错误而迁移 `GOPROXY`、`GOCACHE`、`GOMODCACHE`、npm 缓存或 pnpm 存储路径。

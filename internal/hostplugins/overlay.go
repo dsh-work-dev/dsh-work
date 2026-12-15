@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+
+	"gopkg.in/yaml.v3"
 )
 
 // Overlay owns the per-launch core overlay that mounts every host plugin
@@ -63,17 +66,35 @@ func (o *Overlay) Prepare(generation string, configs map[string]map[string]strin
 		if config == nil {
 			config = map[string]string{}
 		}
+		if name == "automation" {
+			for _, override := range extraEntries {
+				if override["id"] == "cua-animations" && override["disabled"] == true {
+					config = maps.Clone(config)
+					config["officialVisuals"] = "true"
+					break
+				}
+			}
+		}
 		entries = append(entries, map[string]any{
 			"id": pkg.ID, "name": moduleURL(filepath.Join(pkg.Directory, "host.js")), "config": config,
 		})
 	}
+	var overrides []any
 	for _, entry := range extraEntries {
-		if entry != nil {
+		if entry == nil {
+			continue
+		}
+		if _, hasName := entry["name"]; hasName {
 			entries = append(entries, entry)
+		} else {
+			overrides = append(overrides, entry)
 		}
 	}
 	// JSON is valid YAML; the launcher consumes a patch-list overlay.
-	data, err := json.Marshal([]any{map[string]any{"insert": entries}})
+	patchList := make([]any, 0, 1+len(overrides))
+	patchList = append(patchList, map[string]any{"insert": entries})
+	patchList = append(patchList, overrides...)
+	data, err := json.Marshal(patchList)
 	if err != nil {
 		return "", err
 	}
@@ -146,69 +167,74 @@ func moduleURL(path string) string {
 	return (&url.URL{Scheme: "file", Path: path}).String()
 }
 
-// OfficialCUAEntries returns the official DSH CUA Cordis overlay entries when
-// running on macOS or Windows and the resolved DSH runtime provides the CUA
-// bundle and platform provider packages. Older DSH runtimes or unsupported
-// platforms return nil so startup never fails.
-func OfficialCUAEntries(runtimePath string) []map[string]any {
-	return officialCUAEntriesForOS(runtimePath, runtime.GOOS)
+// OfficialCUAPatch returns the Cordis patch override that synchronizes DSH
+// 0.3.0-rc.2+'s built-in dsh-web-app Computer Use toggle (`ui-cua.enabled`)
+// with DSH Work's official Computer Control setting. Unsupported platforms or
+// runtimes without dsh-web-app/cua.patch.yml return nil so startup never fails.
+func OfficialCUAPatch(runtimePath string, enabled bool) []map[string]any {
+	return officialCUAPatchForOS(runtimePath, runtime.GOOS, enabled)
 }
 
-// officialCUAProvider is one platform provider package a DSH runtime can ship.
-// The default node id follows the package name; the runtime's own bundle patch
-// overrides it, because the macOS provider was renamed and re-addressed
-// between runtime lines (dsh-experimental-cua-macos under "cua" in the 0.2.2
-// line, dsh-cua-macos under "cua-macos" from 0.2.3-alpha).
-type officialCUAProvider struct {
-	id     string
-	pkg    string
-	inject []string
-}
-
-func officialCUAEntriesForOS(runtimePath, goos string) []map[string]any {
-	var providers []officialCUAProvider
-	switch goos {
-	case "darwin":
-		providers = []officialCUAProvider{
-			{id: "cua-macos", pkg: "dsh-cua-macos"},
-			{id: "cua", pkg: "dsh-experimental-cua-macos"},
-		}
-	case "windows":
-		providers = []officialCUAProvider{{id: "cua-windows", pkg: "dsh-cua-windows"}}
-	default:
+func officialCUAPatchForOS(runtimePath, goos string, enabled bool) []map[string]any {
+	if goos != "darwin" && goos != "windows" {
 		return nil
 	}
-	scope, provider, ok := resolveOfficialCUA(runtimePath, providers)
-	if !ok {
+	path := builtInCUAPatchPath(runtimePath)
+	if path == "" {
 		return nil
 	}
-	if entry, found := bundlePatchEntryFor(scope, "@deepseek-ai/"+provider.pkg); found {
-		if entry.id != "" {
-			provider.id = entry.id
-		}
-		provider.inject = entry.inject
+	rows := []map[string]any{
+		{"id": "ui-cua", "config": map[string]any{"enabled": enabled}},
 	}
-	providerEntry := map[string]any{
-		"id": provider.id, "name": "@deepseek-ai/" + provider.pkg,
-		"config": map[string]any{"agentPreset": false},
+	if enabled && workVisualsCompatible(path) {
+		rows = append(rows, map[string]any{"id": "cua-animations", "disabled": true},
+			map[string]any{"id": "app-cast", "disabled": true})
 	}
-	if len(provider.inject) > 0 {
-		providerEntry["inject"] = provider.inject
-	}
-	return []map[string]any{
-		{"id": "cua-provider-registry", "name": "@deepseek-ai/dsh-computer-use"},
-		providerEntry,
-		{"id": "ui-cua", "name": "@deepseek-ai/dsh-cua"},
-	}
+	return rows
 }
 
-// resolveOfficialCUA returns the @deepseek-ai scope that holds the CUA bundle
-// together with the first provider package this platform can mount.
-func resolveOfficialCUA(runtimePath string, providers []officialCUAProvider) (string, officialCUAProvider, bool) {
+// Replace the two matching presentation providers together. Unknown runtime
+// layouts keep their own visuals and never load a competing Work animator.
+func workVisualsCompatible(path string) bool {
+	var patches []struct {
+		Insert []struct {
+			ID     string
+			Group  bool
+			Config yaml.Node
+		}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || yaml.Unmarshal(data, &patches) != nil {
+		return false
+	}
+	for _, patch := range patches {
+		for _, group := range patch.Insert {
+			if group.ID != "cua-runtime" || !group.Group {
+				continue
+			}
+			var entries []struct{ ID, Name string }
+			if group.Config.Decode(&entries) != nil {
+				return false
+			}
+			var animator, preview bool
+			for _, e := range entries {
+				switch e.ID {
+				case "cua-animations":
+					animator = e.Name == "@deepseek-ai/dsh-cua-animations"
+				case "app-cast":
+					preview = e.Name == "@deepseek-ai/dsh-app-cast"
+				}
+			}
+			return animator && preview
+		}
+	}
+	return false
+}
+
+func builtInCUAPatchPath(runtimePath string) string {
 	if strings.TrimSpace(runtimePath) == "" {
-		return "", officialCUAProvider{}, false
+		return ""
 	}
-	base := []string{"dsh-cua-bundle", "dsh-computer-use", "dsh-cua"}
 	candidates := []string{runtimePath}
 	if resolved, err := filepath.EvalSymlinks(runtimePath); err == nil && resolved != runtimePath {
 		candidates = append(candidates, resolved)
@@ -221,12 +247,9 @@ func resolveOfficialCUA(runtimePath string, providers []officialCUAProvider) (st
 			dir = filepath.Dir(dir)
 		}
 		for range 8 {
-			if hasDeepSeekPackages(dir, base) {
-				for _, provider := range providers {
-					if hasDeepSeekPackages(dir, []string{provider.pkg}) {
-						return filepath.Join(dir, "node_modules", "@deepseek-ai"), provider, true
-					}
-				}
+			cuaPatch := filepath.Join(dir, "node_modules", "@deepseek-ai", "dsh-web-app", "cua.patch.yml")
+			if info, err := os.Stat(cuaPatch); err == nil && !info.IsDir() {
+				return cuaPatch
 			}
 			parent := filepath.Dir(dir)
 			if parent == dir {
@@ -235,111 +258,5 @@ func resolveOfficialCUA(runtimePath string, providers []officialCUAProvider) (st
 			dir = parent
 		}
 	}
-	return "", officialCUAProvider{}, false
-}
-
-// bundlePatchEntry is one Cordis node declared by a runtime's own bundle patch.
-type bundlePatchEntry struct {
-	id     string
-	name   string
-	inject []string
-}
-
-// bundlePatchEntryFor reads the runtime's @deepseek-ai/dsh-cua-bundle patch so
-// the overlay mounts a provider under the node id and injections that runtime
-// expects. A missing or unreadable patch keeps the package-name defaults.
-func bundlePatchEntryFor(scope, packageName string) (bundlePatchEntry, bool) {
-	data, err := os.ReadFile(filepath.Join(scope, "dsh-cua-bundle", "cordis.patch.yml"))
-	if err != nil {
-		return bundlePatchEntry{}, false
-	}
-	for _, entry := range parseBundlePatch(string(data)) {
-		if entry.name == packageName {
-			return entry, true
-		}
-	}
-	return bundlePatchEntry{}, false
-}
-
-// parseBundlePatch reads the flat list items of a bundle patch; nested config
-// keys never reach the id, name and inject fields this overlay mirrors.
-func parseBundlePatch(text string) []bundlePatchEntry {
-	var entries []bundlePatchEntry
-	var current *bundlePatchEntry
-	flush := func() {
-		if current != nil {
-			entries = append(entries, *current)
-			current = nil
-		}
-	}
-	injectBlock := false
-	for _, raw := range strings.Split(text, "\n") {
-		line := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), "- "))
-		key, value, ok := strings.Cut(line, ":")
-		if !ok {
-			if injectBlock && current != nil && strings.HasPrefix(strings.TrimSpace(raw), "- ") {
-				current.inject = append(current.inject, unquoteScalar(line))
-				continue
-			}
-			injectBlock = false
-			continue
-		}
-		injectBlock = false
-		switch strings.TrimSpace(key) {
-		case "id":
-			flush()
-			current = &bundlePatchEntry{id: unquoteScalar(value)}
-		case "name":
-			if current == nil {
-				current = &bundlePatchEntry{}
-			}
-			current.name = unquoteScalar(value)
-		case "inject":
-			if current == nil {
-				continue
-			}
-			if items := parseInlineList(value); len(items) > 0 {
-				current.inject = items
-			} else {
-				injectBlock = true
-			}
-		}
-	}
-	flush()
-	return entries
-}
-
-func parseInlineList(value string) []string {
-	value = strings.TrimSpace(value)
-	if !strings.HasPrefix(value, "[") || !strings.HasSuffix(value, "]") {
-		return nil
-	}
-	var items []string
-	for _, item := range strings.Split(value[1:len(value)-1], ",") {
-		if item = unquoteScalar(item); item != "" {
-			items = append(items, item)
-		}
-	}
-	return items
-}
-
-func unquoteScalar(value string) string {
-	value = strings.TrimSpace(value)
-	if len(value) >= 2 {
-		if quote := value[0]; (quote == '\'' || quote == '"') && value[len(value)-1] == quote {
-			return value[1 : len(value)-1]
-		}
-	}
-	return value
-}
-
-func hasDeepSeekPackages(runtimeDir string, names []string) bool {
-	scope := filepath.Join(runtimeDir, "node_modules", "@deepseek-ai")
-	for _, name := range names {
-		info, err := os.Stat(filepath.Join(scope, name))
-		if err != nil || !info.IsDir() {
-			return false
-		}
-	}
-	return true
+	return ""
 }

@@ -40,7 +40,7 @@ The daemon owns Host authority, manager state, Worker lifetime, tray, Pet, notif
 | `internal/lifecycle` | Window close/quit policy, quit inspection, `Capabilities` matrix, typed `ErrorCode` vocabulary |
 | `internal/supervisor` | Platform-neutral Worker process supervision contract |
 | `internal/platform` | OS adapters (`windows`: Job Objects, named pipes, atomic replace; `mac`: Unix sockets, Mach peer auth, LaunchAgent, direct process-group supervision via `supervisor_darwin.go` / `runtime_darwin.go`; `linux`: shared contract) |
-| `internal/dshadapter` | DSH launch (`MinimumVersion` = `0.2.0-rc.2`), Node floor checks (`>= 24.9.0` for `0.2.2-rc.1+`), readiness, profile/plugin CLI grammar, failure attribution |
+| `internal/dshadapter` | DSH launch (`MinimumVersion` = `0.3.0-rc.2`, `BundledRuntimeVersion` = `0.3.0-rc.2`), Node engine checks (`^24.22.3 \|\| >=26.13.1`), readiness, profile/plugin CLI grammar, failure attribution |
 | `internal/dshmanager` | Runtime catalog, profiles, plugin operations, version snapshots, `state.json` & `.dsh-work/` persistence |
 | `internal/acquisition` | Resumable HTTP `Range`/`If-Range` `.part` downloads (`verified_download.go`), SHA-256 verification, `StallTimeout` mirror failover, staging, and atomic publication |
 | `internal/workspacecontext` | Per-generation DSH Workspace context |
@@ -75,7 +75,7 @@ Domain and policy packages depend only on values and narrow interfaces. Wails, D
 
 - **UI <-> Daemon IPC**: Windows uses `go-winio` named pipes with current-user SID ACLs and remote-client rejection. macOS uses Unix domain sockets in a private per-user directory with Mach peer authentication. No TCP/UDP listener is opened for control IPC.
 - **State push (`GET /stream`)**: Daemon pushes NDJSON state topics (`lifecycle`, `worker-url`, `update`, `preferences`, `acquisition`, plus `daemon.Snapshot.Capabilities`), expiring one-shot commands, and 10 s pings. Reconnecting UI receives full topic state plus up to 64 staged commands. Download progress throttles to 250 ms. Slow clients (> 256 messages behind) or 30 s silent streams close and exit the UI client cleanly. The UI reads the capability matrix via `HostService.GetCapabilities` and subscribes to the `"capabilities"` live event.
-- **Worker transport**: Each Worker generation creates a fresh authenticated OS pipe with per-launch HMAC credentials. The Node carrier resolves DSH's `WebServer`/`Service` directly from the selected runtime executable and listens on the pipe using logical authority `http://127.0.0.1:1` (no TCP listener).
+- **Worker transport**: Each Worker generation creates a fresh authenticated OS pipe with per-launch HMAC credentials. The Node carrier resolves DSH's `WebServer`/`Service` directly from the selected runtime executable, forwards `webserver/request`, `webserver/upgrade`, and `this.authorize(...)` admission (passing the resolved `Peer`) on the pipe using logical authority `http://127.0.0.1:1` (no TCP listener).
 - **WebView <-> Worker carriers**:
   - Finite HTTP (`/api`, RPC, assets): native `fetch` through Wails asset handler.
   - DSH Gateway `/api/remote.mux`: Wails byte stream (`worker-websocket`; only this exact same-origin route is allowed).
@@ -93,7 +93,7 @@ Five embedded DSH plugins are unpacked per application version+digest and mounte
 - `@dsh-work/overview` — serves `GET /__dshwork/overview` on the Worker channel and registers the `sidebar.panellist` Overview button.
 - `@dsh-work/automation` — maps `exec.agent` to top-level sessions and forwards tool calls through the authenticated Host gateway.
 
-When Computer Control runs in `"official"` mode on macOS or Windows and the resolved DSH runtime provides `@deepseek-ai/dsh-cua-bundle`, `internal/hostplugins/overlay.go` (`OfficialCUAEntries`) appends the official CUA Cordis entries (`@deepseek-ai/dsh-computer-use`, the platform provider package, `@deepseek-ai/dsh-cua`) to the same launch overlay. The macOS provider package is `@deepseek-ai/dsh-cua-macos` from DSH `0.2.3-alpha` and `@deepseek-ai/dsh-experimental-cua-macos` in the `0.2.2` line; the overlay mounts whichever package the runtime ships and reads the Cordis node id and injections from that runtime's own `dsh-cua-bundle` patch, so a renamed provider never silently leaves official CUA unmounted.
+When running on macOS or Windows and the resolved DSH runtime ships `@deepseek-ai/dsh-web-app/cua.patch.yml` (DSH `0.3.0-rc.2+`), `internal/hostplugins/overlay.go` (`OfficialCUAPatch`) appends a Cordis patch override for `ui-cua` (`config.enabled`) to the launch overlay so DSH's built-in official Computer Use switch stays synchronized with DSH Work's Computer Control `"official"` setting.
 
 ## Storage layout
 
@@ -112,7 +112,7 @@ When Computer Control runs in `"official"` mode on macOS or Windows and the reso
 
 ## Runtime, profile, and plugin contracts
 
-- **Runtime catalog**: Observed `--version` is authoritative; runtimes below `MinimumVersion` (`0.2.0-rc.2`) are refused. pnpm installs use `package-import-method=clone-or-copy` so locked native modules never pin other runtimes. Removal renames aside first, then deletes best-effort.
+- **Runtime catalog**: Observed `--version` is authoritative; runtimes below `MinimumVersion` (`0.3.0-rc.2`) are refused. pnpm installs use `package-import-method=clone-or-copy` so locked native modules never pin other runtimes. Removal renames aside first, then deletes best-effort.
 - **Managed `dsh-work` profile**: Maintained by `internal/dshadapter` (`@deepseek-ai/dsh-base`, `@deepseek-ai/dsh-web-app`), enforcing the privacy contract in `cordis.patch.yml` while preserving custom rows/comments. Cannot be renamed or deleted. `Import from DSH` performs additive, non-destructive merges where DSH Work wins conflicts.
 - **Plugin activation**: While Ready, toggling plugins/loader entries calls DSH's `setBundleEnabled`/`setPluginEnabled`. On startup failure (no Worker running), the Host may persistently disable or remove third-party bundles of the failed profile from `dsh.profile.bundles` (except when failure is caused by damaged DSH session data).
 - **First-run auto-bootstrap and capability matrix**: Whenever `RuntimeInstaller` and `NodeInstaller` are both available, the daemon sets `BootstrapDSHVersion` (`desktopbridge.EmbeddedBrowserRuntime`) so fresh installs acquire missing Node and DSH runtimes and prepare the managed `dsh-work` profile across platforms. Runtime feature availability is published as `lifecycle.Capabilities` (`runtimeInstall`, `embeddedBrowser`, `externalBrowser`, `computerControl`, `notifications`, `pet`, each reporting `available`, `reason`, and `remediation`) through `HostService.GetCapabilities`, `daemon.Snapshot.Capabilities`, and the `"capabilities"` live event.

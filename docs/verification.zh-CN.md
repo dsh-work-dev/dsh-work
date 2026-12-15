@@ -65,6 +65,26 @@ wails3 task verify
 ### 浏览器操作指示器检查
 通过真实 MCP 工具（而非裸 CDP 鼠标事件）驱动隔离的浏览器配置文件，确认：未触及文档不显示指针；首个目标在 `(24, 24)` 处显现并沿曲线移动；切换标签页时保留各文档指针位置；页面导航仅重置当前文档；远距离点击在 `mousedown` 前到达并在目标变化或导航时取消；`prefers-reduced-motion` 下瞬时定位；释放控制后恢复站点 Favicon。
 
+### PC 工作流
+
+`pc.yml` 每次都检查公开内容和文档。纯文档改动到此结束。代码改动还会在三个平台上运行 Go 测试，在 Linux 上运行前端测试和类型检查，并轻量编译应用。
+
+拉取请求由 `.github/workflows/pc-scope.sh` 对照基准提交检查全部改动，包括已删除的路径。电脑操作相关改动会加测原生预览，影响 Windows 的浏览器改动会加跑内置 CEF 构建和测试。`platform-ipc.yml` 单独选择 IPC 测试。向 `main` 推送代码或手动执行完整构建时，还会生成 Windows 安装包和 macOS 磁盘镜像。找不到比较基准时执行完整构建。
+
+运行 `gh workflow run pc.yml --ref BRANCH -f profile=quick` 执行常规检查。`profile=changes` 只按最后一次提交的改动选择检查，`profile=full` 执行默认的完整构建。设置 `windows_computer_views=true` 会启用完整构建，并在安装包验收时运行一次 Windows 控件和双引擎测试。
+
+### 电脑视图验收
+
+macOS 和 Windows 的原生预览检查不发送 Agent 输入。跳过必测用例会使任务失败。工作流保留结果七天。
+
+运行 `gh workflow run pc.yml --ref BRANCH -f windows_computer_views=true` 可加测 Windows 后台输入和 Full 安装包。本地验收时，在已解锁的 x64 桌面上用 PowerShell 7 运行 `./scripts/test-windows-computer-views.ps1`。脚本控制的 Agent 通过官方 CUA 和 AUV 分别操作独立测试窗口，无需模型服务。查看 `bin/computer-views/` 下的日志和窗口计数，核对点击、滚动、焦点及停止后有无额外输入。
+
+在一次性 Windows 运行器上，临时普通用户负责启动测试窗口。官方 CUA 必须通过 UI Automation 读到列表。截图错误 `0x80070057` 会单独告警。发布前还需在 Windows 本机运行脚本，确认能截取 900 × 600 的窗口图像。
+
+macOS 真实操作验收需要已解锁的 Apple 芯片 Mac、Google Chrome，以及已获录屏和辅助功能授权的测试宿主。使用独立宿主时运行 `DSH_WORK_CEF_MAC_PUBLICATION=/path/to/publication.json scripts/test-macos-computer-views.sh both`。每个引擎分别通过 Chrome CDP 和 WKWebView 验收。
+
+发布 macOS 版本前，在本机检出候选提交并对 Full 镜像运行 `scripts/test-macos-computer-views.sh --dmg "/path/to/DSH Work.dmg"`。脚本从只读镜像复制应用，弹出卷，再验证副本的签名和 CEF。验收使用包内的 AUV 宿主、动画程序及 IPC 桥，搭配从该提交构建的控制页。可在命令末尾追加 `official` 或 `auv` 单独排查一个引擎。保留记录提交、镜像摘要和四组结果的 `bin/computer-views.log`。
+
 ### 限制
 - 调试端口仅存在于 `!production` 构建中。
 - Windows Toast 横幅位于 WebView 之外；页面侧可通过 `dsh-work/answer-approval` `postMessage` 直接测试。

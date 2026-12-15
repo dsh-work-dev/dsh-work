@@ -123,8 +123,8 @@ func TestOverlayInstallsPluginsOncePerProcess(t *testing.T) {
 	}
 }
 
-func TestOfficialCUAEntriesDetectionAndOverlayInjection(t *testing.T) {
-	makeRuntime := func(t *testing.T, pkgs ...string) string {
+func TestOfficialCUAPatchDetectionAndOverlayOverride(t *testing.T) {
+	makeRuntime := func(t *testing.T, withCUAPatch bool) string {
 		t.Helper()
 		dir := t.TempDir()
 		binDir := filepath.Join(dir, "node_modules", ".bin")
@@ -135,38 +135,40 @@ func TestOfficialCUAEntriesDetectionAndOverlayInjection(t *testing.T) {
 		if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		for _, pkg := range pkgs {
-			if err := os.MkdirAll(filepath.Join(dir, "node_modules", "@deepseek-ai", pkg), 0o700); err != nil {
+		if withCUAPatch {
+			webApp := filepath.Join(dir, "node_modules", "@deepseek-ai", "dsh-web-app")
+			if err := os.MkdirAll(webApp, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(webApp, "cua.patch.yml"), []byte("- insert:\n    - id: ui-cua\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
 		return exe
 	}
 
-	darwinExe := makeRuntime(t, "dsh-cua-bundle", "dsh-computer-use", "dsh-cua", "dsh-cua-macos")
-	darwinEntries := officialCUAEntriesForOS(darwinExe, "darwin")
-	if len(darwinEntries) != 3 || darwinEntries[0]["id"] != "cua-provider-registry" || darwinEntries[1]["id"] != "cua-macos" || darwinEntries[2]["id"] != "ui-cua" {
-		t.Fatalf("darwin official CUA entries = %#v", darwinEntries)
+	rc2Exe := makeRuntime(t, true)
+	for _, goos := range []string{"darwin", "windows"} {
+		for _, enabled := range []bool{true, false} {
+			got := officialCUAPatchForOS(rc2Exe, goos, enabled)
+			if len(got) != 1 || got[0]["id"] != "ui-cua" {
+				t.Fatalf("%s enabled=%v patch = %#v", goos, enabled, got)
+			}
+			cfg, _ := got[0]["config"].(map[string]any)
+			if cfg["enabled"] != enabled {
+				t.Fatalf("%s enabled=%v config = %#v", goos, enabled, cfg)
+			}
+		}
 	}
-	if cfg, _ := darwinEntries[1]["config"].(map[string]any); cfg["agentPreset"] != false {
-		t.Fatalf("darwin provider config = %#v", darwinEntries[1]["config"])
+	if got := officialCUAPatchForOS(rc2Exe, "linux", true); got != nil {
+		t.Fatalf("linux should skip official CUA patch, got %#v", got)
 	}
-
-	winExe := makeRuntime(t, "dsh-cua-bundle", "dsh-computer-use", "dsh-cua", "dsh-cua-windows")
-	winEntries := officialCUAEntriesForOS(winExe, "windows")
-	if len(winEntries) != 3 || winEntries[1]["id"] != "cua-windows" || winEntries[1]["name"] != "@deepseek-ai/dsh-cua-windows" {
-		t.Fatalf("windows official CUA entries = %#v", winEntries)
-	}
-
-	if got := officialCUAEntriesForOS(darwinExe, "linux"); got != nil {
-		t.Fatalf("linux should skip official CUA entries, got %#v", got)
-	}
-	olderExe := makeRuntime(t, "dsh-computer-use")
-	if got := officialCUAEntriesForOS(olderExe, "darwin"); got != nil {
-		t.Fatalf("older DSH without dsh-cua-bundle should skip official CUA entries, got %#v", got)
+	if got := officialCUAPatchForOS(makeRuntime(t, false), "windows", true); got != nil {
+		t.Fatalf("runtime without dsh-web-app/cua.patch.yml should skip official CUA patch, got %#v", got)
 	}
 
-	patch, err := NewOverlay(t.TempDir(), "1.2.3").Prepare("g-cua", nil, darwinEntries...)
+	cuaPatch := officialCUAPatchForOS(rc2Exe, "windows", true)
+	patch, err := NewOverlay(t.TempDir(), "1.2.3").Prepare("g-cua", nil, cuaPatch...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,68 +177,18 @@ func TestOfficialCUAEntriesDetectionAndOverlayInjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rows []map[string]any
-	if err := json.Unmarshal(content, &rows); err != nil || len(rows) != 1 {
+	if err := json.Unmarshal(content, &rows); err != nil || len(rows) != 2 {
 		t.Fatalf("invalid launch patch: %s (%v)", content, err)
 	}
 	insert, _ := rows[0]["insert"].([]any)
-	if len(insert) != 8 {
-		t.Fatalf("launch patch entries = %d, want 8 (5 host plugins + 3 official CUA)", len(insert))
+	if len(insert) != len(packageNames) {
+		t.Fatalf("launch patch insert entries = %d, want %d host plugins", len(insert), len(packageNames))
 	}
-}
-
-func TestOfficialCUAEntriesAcceptRenamedProviderPackages(t *testing.T) {
-	makeRuntime := func(t *testing.T, patch string, pkgs ...string) string {
-		t.Helper()
-		dir := t.TempDir()
-		exe := filepath.Join(dir, "node_modules", ".bin", "dsh")
-		if err := os.MkdirAll(filepath.Dir(exe), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		for _, pkg := range pkgs {
-			if err := os.MkdirAll(filepath.Join(dir, "node_modules", "@deepseek-ai", pkg), 0o700); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if patch != "" {
-			bundle := filepath.Join(dir, "node_modules", "@deepseek-ai", "dsh-cua-bundle")
-			if err := os.WriteFile(filepath.Join(bundle, "cordis.patch.yml"), []byte(patch), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return exe
+	if rows[1]["id"] != "ui-cua" {
+		t.Fatalf("override row = %#v, want id=ui-cua", rows[1])
 	}
-	base := []string{"dsh-cua-bundle", "dsh-computer-use", "dsh-cua"}
-
-	experimental := officialCUAEntriesForOS(makeRuntime(t, "", append(base, "dsh-experimental-cua-macos")...), "darwin")
-	if len(experimental) != 3 || experimental[1]["id"] != "cua" || experimental[1]["name"] != "@deepseek-ai/dsh-experimental-cua-macos" {
-		t.Fatalf("0.2.2 provider entries = %#v", experimental)
-	}
-	if _, ok := experimental[1]["inject"]; ok {
-		t.Fatalf("0.2.2 provider entry must not inject: %#v", experimental[1])
-	}
-
-	patch := "- insert:\n" +
-		"    - id: cua-provider-registry\n      name: '@deepseek-ai/dsh-computer-use'\n" +
-		"    - id: cua-macos\n      name: '@deepseek-ai/dsh-cua-macos'\n      inject: [cuaInputPreference]\n" +
-		"      config:\n        agentPreset: ptc\n"
-	stable := officialCUAEntriesForOS(makeRuntime(t, patch, append(base, "dsh-cua-macos")...), "darwin")
-	if len(stable) != 3 || stable[1]["id"] != "cua-macos" || stable[1]["name"] != "@deepseek-ai/dsh-cua-macos" {
-		t.Fatalf("0.2.3 provider entries = %#v", stable)
-	}
-	inject, _ := stable[1]["inject"].([]string)
-	if len(inject) != 1 || inject[0] != "cuaInputPreference" {
-		t.Fatalf("provider injections = %#v, want the bundle patch value", stable[1]["inject"])
-	}
-
-	both := officialCUAEntriesForOS(makeRuntime(t, "", append(base, "dsh-cua-macos", "dsh-experimental-cua-macos")...), "darwin")
-	if len(both) != 3 || both[1]["name"] != "@deepseek-ai/dsh-cua-macos" {
-		t.Fatalf("a runtime shipping both providers must mount the current one: %#v", both)
-	}
-
-	if got := officialCUAEntriesForOS(makeRuntime(t, "", base...), "darwin"); got != nil {
-		t.Fatalf("a runtime without a macOS provider must skip official CUA entries, got %#v", got)
+	cfg, _ := rows[1]["config"].(map[string]any)
+	if cfg["enabled"] != true {
+		t.Fatalf("override config = %#v, want enabled=true", cfg)
 	}
 }

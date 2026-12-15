@@ -65,7 +65,7 @@ https://github.com/dsh-work-dev/dsh-work/releases/download/updater-nightly/updat
 
 流水线阶段（全局设置 `cancel-in-progress: false`）：
 1. **plan**（`ubuntu-latest`）：计算发布标识与发布资格。
-2. **build**（`windows-latest`）：同步元数据（`scripts/sync-version.mjs`），构建并按需签名二进制与 NSIS 安装包，校验校验和与版本元数据。
+2. **build**（`windows-latest`）：同步元数据（`scripts/sync-version.mjs`），构建并按需签名二进制与 NSIS 安装包，校验校验和与版本元数据。对可发布的构建，在一次性运行器上安装 Full 候选包，比对安装文件与构建产物，验证 CEF，并要求两个电脑操作引擎使用本次构建的前端和动画程序通过验收。
 3. **publish**（`ubuntu-latest`）：校验安装包字节，生成/校验 `wails3 updater manifest`，创建 GitHub Release（拒绝覆盖已发布的 Release）。
 4. **promote**（`ubuntu-latest`，并发组 `feed-promotion`）：针对线上 `update.json` 运行 `.github/workflows/promote-feed.sh`。仅当缺失或严格更新时晋升；版本与摘要均一致时返回 `idempotent`；拒绝更旧候选、通道不匹配、摘要冲突或格式错误的更新源。
 5. **verify-feed**（`windows-latest`）：通过 HTTPS 拉取线上更新源与安装包并校验通道与摘要。

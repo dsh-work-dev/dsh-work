@@ -22,6 +22,15 @@ func (s *SettingsService) SetAutomaticRuntimeRollback(ctx context.Context, enabl
 	return value, err
 }
 
+func (s *SettingsService) SetComputerView(ctx context.Context, view string) (settings.Values, error) {
+	if s.Local != nil {
+		return s.Local.SetComputerView(ctx, view)
+	}
+	var value settings.Values
+	err := call(ctx, s.Client, "SettingsService", "SetComputerView", []any{view}, &value)
+	return value, err
+}
+
 func (s *SettingsService) SetLinkOpenTarget(ctx context.Context, target string) (settings.Values, error) {
 	if s.Local != nil {
 		return s.Local.SetLinkOpenTarget(ctx, target)

@@ -81,6 +81,16 @@ func (s *SettingsService) SetAutomaticRuntimeRollback(ctx context.Context, enabl
 	return values, nil
 }
 
+func (s *SettingsService) SetComputerView(ctx context.Context, view string) (settings.Values, error) {
+	if s == nil || s.manager == nil {
+		return settings.Values{}, settingsUnavailable()
+	}
+	if !isTrustedWindow(ctx, "workspace") {
+		return settings.Values{}, trustedSurfaceRequired("Open DSH Work Settings.")
+	}
+	return s.manager.SetComputerView(ctx, view)
+}
+
 func (s *SettingsService) SetLinkOpenTarget(ctx context.Context, target string) (settings.Values, error) {
 	if s == nil || s.manager == nil {
 		return settings.Values{}, settingsUnavailable()

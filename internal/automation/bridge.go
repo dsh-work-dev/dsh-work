@@ -26,6 +26,19 @@ type Bridge struct {
 	wake              chan struct{}
 	cancel            context.CancelFunc
 	done              chan struct{}
+	cancelTurn        func(context.Context, string, string) error
+}
+
+// CancelTurn targets an official CUA user's open root turn. The Host checks
+// the live Agent and the opaque turn identity again before cancelling it.
+func (b *Bridge) CancelTurn(ctx context.Context, session, turn string) error {
+	b.mu.Lock()
+	cancel := b.cancelTurn
+	b.mu.Unlock()
+	if cancel == nil || session == "" || turn == "" {
+		return ErrUnavailable
+	}
+	return cancel(ctx, session, turn)
 }
 
 func NewBridge() *Bridge            { return &Bridge{wake: make(chan struct{}, 1)} }
@@ -136,8 +149,8 @@ func (b *Bridge) connect(parent context.Context, auth string, u *url.URL, transp
 		req.Header.Set("Content-Type", "application/json")
 		return client.Do(req)
 	}
-	post := func(path string, value any) error {
-		bounded, stop := context.WithTimeout(run, 5*time.Second)
+	postContext := func(ctx context.Context, path string, value any) error {
+		bounded, stop := context.WithTimeout(ctx, 5*time.Second)
 		defer stop()
 		resp, e := request(bounded, "POST", path, value)
 		if e != nil {
@@ -150,6 +163,7 @@ func (b *Bridge) connect(parent context.Context, auth string, u *url.URL, transp
 		}
 		return nil
 	}
+	post := func(path string, value any) error { return postContext(run, path, value) }
 	authCtx, authCancel := context.WithTimeout(run, 5*time.Second)
 	defer authCancel()
 	authReq, _ := http.NewRequestWithContext(authCtx, "GET", auth, nil)
@@ -201,6 +215,21 @@ func (b *Bridge) connect(parent context.Context, auth string, u *url.URL, transp
 	if resp.StatusCode != 200 {
 		return
 	}
+	b.mu.Lock()
+	b.cancelTurn = func(ctx context.Context, session, turn string) error {
+		active, stop := context.WithCancel(run)
+		unlink := context.AfterFunc(ctx, stop)
+		defer unlink()
+		defer stop()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return postContext(active, "/__dshwork/automation/cancel-turn", map[string]string{
+			"generation": generation, "session": session, "turn": turn,
+		})
+	}
+	b.mu.Unlock()
+	defer func() { b.mu.Lock(); b.cancelTurn = nil; b.mu.Unlock() }()
 	service.Gateway(generation, true)
 	silence := time.AfterFunc(45*time.Second, cancel)
 	defer silence.Stop()
@@ -215,9 +244,10 @@ func (b *Bridge) connect(parent context.Context, auth string, u *url.URL, transp
 			continue
 		}
 		var message struct {
-			ID      string  `json:"id"`
-			Kind    string  `json:"kind"`
-			Request Request `json:"request"`
+			ID      string      `json:"id"`
+			Kind    string      `json:"kind"`
+			Request Request     `json:"request"`
+			Visual  VisualEvent `json:"visual"`
 		}
 		if json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &message) != nil {
 			return
@@ -227,6 +257,33 @@ func (b *Bridge) connect(parent context.Context, auth string, u *url.URL, transp
 			return
 		}
 		switch message.Kind {
+		case "computer-visual":
+			v := message.Visual
+			v.Generation = generation
+			if v.Session == "" || v.Turn == "" {
+				continue
+			}
+			switch v.Kind {
+			case "point", "access", "settled", "ended":
+				if v.Engine != "official" {
+					continue
+				}
+			case "status":
+				if v.Engine != "official" && v.Engine != "auv" {
+					continue
+				}
+			default:
+				continue
+			}
+			service.showVisual(run, v)
+			if message.ID != "" && v.Kind == "point" {
+				// A lost visual reply must never tear down the automation channel.
+				wg.Add(1)
+				go func(id string) {
+					defer wg.Done()
+					_ = post("/__dshwork/automation/reply", map[string]string{"id": id, "generation": generation})
+				}(message.ID)
+			}
 		case "turn":
 			_, _ = service.BrowserTurn(r)
 		case "discard":

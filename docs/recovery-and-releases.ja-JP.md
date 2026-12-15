@@ -65,7 +65,7 @@ https://github.com/dsh-work-dev/dsh-work/releases/download/updater-nightly/updat
 
 パイプラインステージ（すべて `cancel-in-progress: false`）:
 1. **plan**（`ubuntu-latest`）: リリース識別子と公開適格性を算出。
-2. **build**（`windows-latest`）: メタデータ同期（`scripts/sync-version.mjs`）、バイナリおよび NSIS インストーラーのビルド＋任意署名、チェックサムとバージョンメタデータの検証。
+2. **build**（`windows-latest`）: メタデータ同期（`scripts/sync-version.mjs`）、バイナリおよび NSIS インストーラーのビルド＋任意署名、チェックサムとバージョンメタデータの検証。公開可能なビルドでは使い捨てランナーに Full 候補版をインストールし、バイナリをビルド成果物と照合して CEF を検証します。ビルドしたフロントエンドとアニメーターを使うテストに両方のコンピューター操作エンジンが合格する必要があります。
 3. **publish**（`ubuntu-latest`）: インストーラーバイト列検証、`wails3 updater manifest` の生成／検証、GitHub Release の作成（公開済みリリースへの上書きは拒否）。
 4. **promote**（`ubuntu-latest`、同時実行グループ `feed-promotion`）: ライブ `update.json` に対して `.github/workflows/promote-feed.sh` を実行。未存在または厳密に新しい場合のみ昇格し、同一バージョン＋ダイジェストでは `idempotent` を返し、古い候補、チャネル不一致、ダイジェスト競合、または不正なフィードは拒否します。
 5. **verify-feed**（`windows-latest`）: HTTPS 経由でライブフィードとインストーラーを取得し、チャネル＋ダイジェストを検証。

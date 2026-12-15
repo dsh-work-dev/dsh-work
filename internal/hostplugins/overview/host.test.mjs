@@ -195,11 +195,12 @@ test('git uses a fixed argument vector and counts rename pairs as one change', a
 
 test('generation route refuses rejected trust, unsupported methods and malformed period', async () => {
   const routes = [], disposers = [];
-  const ctx = {on() {}, effect: fn => { disposers.push(fn()); }, connection: {requestRejection: () => 403}, webServer: {register: route => { routes.push(route); return () => {}; }}};
+  const ctx = {on() {}, effect: fn => { disposers.push(fn()); }, connection: {isTrustedRequest: () => false}, webServer: {register: route => { routes.push(route); return () => {}; }}};
   apply(ctx);
+  assert.equal(routes[0].auth, 'required');
   const call = async req => { let status; const res = {writeHead(s) {status = s;}, end() {}, setHeader() {}}; await routes[0].handler(req, res); return status; };
   assert.equal(await call({method: 'GET', url: '/__dshwork/overview'}), 403);
-  ctx.connection.requestRejection = () => undefined;
+  ctx.connection.isTrustedRequest = () => true;
   assert.equal(await call({method: 'POST', url: '/__dshwork/overview'}), 405);
   assert.equal(await call({method: 'GET', url: '/__dshwork/overview?period=no'}), 400);
   for (const dispose of disposers) dispose?.();
@@ -208,7 +209,7 @@ test('generation route refuses rejected trust, unsupported methods and malformed
 test('route does not coalesce the old and new day across local midnight', async () => {
   const routes = [], base = context([row], {s: {events: [event('assistant/message', 1, message(1, 1), day - 28800000 - 10000)]}});
   const config = {now: day - 28800000 - 1, gitStatus: async () => ({})};
-  const ctx = {...base, on() {}, effect: fn => fn(), connection: {requestRejection() {}},
+  const ctx = {...base, on() {}, effect: fn => fn(), connection: {isTrustedRequest: () => true},
     webServer: {register: route => { routes.push(route); }}};
   apply(ctx, config);
   const call = async () => {

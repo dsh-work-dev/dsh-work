@@ -40,7 +40,7 @@ daemon 持有宿主权限、管理器状态、Worker 生命周期、托盘、桌
 | `internal/lifecycle` | 窗口关闭/退出策略、退出前检查、`Capabilities` 能力矩阵与强类型 `ErrorCode` 词汇表 |
 | `internal/supervisor` | 平台无关的 Worker 进程监管契约 |
 | `internal/platform` | 操作系统适配器（`windows`：Job Object、命名管道、原子替换；`mac`：Unix 套接字、Mach 对端认证、LaunchAgent、经 `supervisor_darwin.go` / `runtime_darwin.go` 的直接进程组监管；`linux`：共享契约） |
-| `internal/dshadapter` | DSH 启动（`MinimumVersion` = `0.2.0-rc.2`）、Node 最低版本检查（`0.2.2-rc.1+` 要求 `>= 24.9.0`）、就绪检测、Profile/插件 CLI 语法与故障归因 |
+| `internal/dshadapter` | DSH 启动（`MinimumVersion` = `0.3.0-rc.2`，`BundledRuntimeVersion` = `0.3.0-rc.2`）、Node 引擎检查（`^24.22.3 \|\| >=26.13.1`）、就绪检测、Profile/插件 CLI 语法与故障归因 |
 | `internal/dshmanager` | 运行时目录、Profile、插件操作、版本快照、`state.json` 与 `.dsh-work/` 持久化 |
 | `internal/acquisition` | 支持 HTTP `Range`/`If-Range` `.part` 断点续传下载（`verified_download.go`）、SHA-256 校验、`StallTimeout` 镜像切换、暂存与原子发布 |
 | `internal/workspacecontext` | 按世代隔离的 DSH Workspace 上下文 |
@@ -75,7 +75,7 @@ daemon 持有宿主权限、管理器状态、Worker 生命周期、托盘、桌
 
 - **UI <-> Daemon IPC**：Windows 使用带当前用户 SID ACL 且拒绝远程客户端的 `go-winio` 命名管道；macOS 使用位于私有每用户目录、带 Mach 对端认证的 Unix 域套接字。控制 IPC 不开放任何 TCP/UDP 监听。
 - **状态推送（`GET /stream`）**：daemon 推送 NDJSON 状态主题（`lifecycle`、`worker-url`、`update`、`preferences`、`acquisition`，以及 `daemon.Snapshot.Capabilities`）、带过期时间的一次性命令以及 10 s 心跳。重连 UI 会收到完整主题状态及最多 64 条暂存命令。下载进度节流至 250 ms。落后超过 256 条消息的慢客户端或静默 30 s 的流会关闭并令 UI 客户端干净退出。UI 通过 `HostService.GetCapabilities` 读取能力矩阵，并订阅 `"capabilities"` 实时事件。
-- **Worker 传输**：每个 Worker 世代创建一条全新的认证 OS 管道，并附带本次启动专用的 HMAC 凭证。Node 承载层直接从选定运行时可执行文件解析 DSH 的 `WebServer`/`Service`，以逻辑权威 `http://127.0.0.1:1` 监听该管道（不开启 TCP 监听）。
+- **Worker 传输**：每个 Worker 世代创建一条全新的认证 OS 管道，并附带本次启动专用的 HMAC 凭证。Node 承载层直接从选定运行时可执行文件解析 DSH 的 `WebServer`/`Service`，通过 `webserver/request`、`webserver/upgrade` 与 `this.authorize(...)`（传递解析后的 `Peer`）以逻辑权威 `http://127.0.0.1:1` 监听该管道（不开启 TCP 监听）。
 - **WebView <-> Worker 承载**：
   - 有限 HTTP（`/api`、RPC、静态资源）：经 Wails 资源处理器使用原生 `fetch`。
   - DSH 网关 `/api/remote.mux`：Wails 字节流（`worker-websocket`，仅允许此精确同源路径）。
@@ -93,7 +93,7 @@ daemon 持有宿主权限、管理器状态、Worker 生命周期、托盘、桌
 - `@dsh-work/overview` — 在 Worker 通道上提供 `GET /__dshwork/overview`，并注册 `sidebar.panellist` 中的 Overview 按钮。
 - `@dsh-work/automation` — 将 `exec.agent` 映射到顶层会话，并通过受认证的宿主网关转发工具调用。
 
-当电脑控制在 macOS 或 Windows 上以 `"official"` 模式运行且解析到的 DSH 运行时包含 `@deepseek-ai/dsh-cua-bundle` 时，`internal/hostplugins/overlay.go`（`OfficialCUAEntries`）会在同一启动覆层中追加官方 CUA Cordis 条目（`@deepseek-ai/dsh-computer-use`、平台提供方包、`@deepseek-ai/dsh-cua`）。macOS 提供方包自 DSH `0.2.3-alpha` 起为 `@deepseek-ai/dsh-cua-macos`，在 `0.2.2` 线为 `@deepseek-ai/dsh-experimental-cua-macos`；覆层挂载运行时实际提供的那一个，并从该运行时自带的 `dsh-cua-bundle` 补丁读取 Cordis 节点 id 与 inject，使提供方改名不会再静默导致官方 CUA 未挂载。
+在 macOS 或 Windows 上运行且解析到的 DSH 运行时包含 `@deepseek-ai/dsh-web-app/cua.patch.yml`（DSH `0.3.0-rc.2+`）时，`internal/hostplugins/overlay.go`（`OfficialCUAPatch`）会在启动覆层中追加针对 `ui-cua`（`config.enabled`）的 Cordis 补丁覆盖项，使 DSH 内置的官方电脑操作开关与 DSH Work 电脑控制 `"official"` 设置保持一致。
 
 ## 存储布局
 
@@ -112,7 +112,7 @@ daemon 持有宿主权限、管理器状态、Worker 生命周期、托盘、桌
 
 ## 运行时、Profile 与插件契约
 
-- **运行时目录**：以实测 `--version` 输出为准；低于 `MinimumVersion`（`0.2.0-rc.2`）的运行时将被拒绝。pnpm 安装使用 `package-import-method=clone-or-copy`，防止被锁定的原生模块牵连其他运行时。移除操作先重命名移出，再尽力删除。
+- **运行时目录**：以实测 `--version` 输出为准；低于 `MinimumVersion`（`0.3.0-rc.2`）的运行时将被拒绝。pnpm 安装使用 `package-import-method=clone-or-copy`，防止被锁定的原生模块牵连其他运行时。移除操作先重命名移出，再尽力删除。
 - **受管 `dsh-work` Profile**：由 `internal/dshadapter` 维护（`@deepseek-ai/dsh-base`、`@deepseek-ai/dsh-web-app`），在 `cordis.patch.yml` 中强制执行隐私契约，同时保留自定义行与注释。不可重命名或删除。`Import from DSH` 执行增量、非破坏性合并，冲突时以 DSH Work 为准。
 - **插件启用控制**：在 Ready 状态下，切换插件或加载器条目会调用 DSH 的 `setBundleEnabled`/`setPluginEnabled`。启动失败（无 Worker 运行）时，宿主可在 `dsh.profile.bundles` 中持久化禁用或移除故障 Profile 的第三方 bundle（因 DSH 会话数据损坏导致的失败除外）。
 - **首次运行自动引导与能力矩阵**：只要 `RuntimeInstaller` 与 `NodeInstaller` 均可用，daemon 即配置 `BootstrapDSHVersion`（`desktopbridge.EmbeddedBrowserRuntime`），使全新安装在各平台自动获取缺失的 Node 与 DSH 运行时并准备受管 `dsh-work` Profile。运行时功能可用性以 `lifecycle.Capabilities`（`runtimeInstall`、`embeddedBrowser`、`externalBrowser`、`computerControl`、`notifications`、`pet`，每项包含 `available`、`reason` 与 `remediation`）通过 `HostService.GetCapabilities`、`daemon.Snapshot.Capabilities` 与 `"capabilities"` 实时事件发布。

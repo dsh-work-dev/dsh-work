@@ -14,7 +14,7 @@ DSH Work 是 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-ha
 
 ## 快速开始
 
-按 `toolchain.lock.json` 准备锁定工具链（Go 1.25.14、Wails v3.0.0-beta.16、Node.js >= 24.9.0、npm >= 11）。
+按 `toolchain.lock.json` 准备锁定工具链（Go 1.25.14、Wails v3.0.0-beta.16、Node.js ^24.22.3 || >=26.13.1、npm >= 11）。
 
 ```bash
 wails3 task frontend:install

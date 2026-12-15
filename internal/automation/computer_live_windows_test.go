@@ -41,6 +41,10 @@ func (installedComputerFixture) Prepare(context.Context, automation.Capability, 
 func TestLiveOwnedCuaToolPath(t *testing.T) {
 	liveOwnedComputerToolPath(t, "cua-driver")
 }
+
+// DSH_WORK_CUA_TEST_ROOT is the witness directory from testdata/owned-window/start.ps1.
+// DSH_WORK_CUA_TEST_DEPENDENCIES is the absolute AUV publication root containing
+// package.json and node_modules, installed from assets/computer-auv/package-lock.json.
 func TestLiveOwnedAuvToolPath(t *testing.T) {
 	t.Setenv("DSH_WORK_CUA_TEST_SCENARIO", "auv-model-contract")
 	liveOwnedComputerToolPath(t, "auv")
@@ -50,8 +54,15 @@ func liveOwnedComputerToolPath(t *testing.T, engine string) {
 	helper := os.Getenv("DSH_WORK_UIA_TEST_HELPER")
 	deps := os.Getenv("DSH_WORK_CUA_TEST_DEPENDENCIES")
 	driver := os.Getenv("DSH_WORK_CUA_TEST_DRIVER")
-	if root == "" || helper == "" || deps == "" || driver == "" {
+	if root == "" || deps == "" || engine != "auv" && (helper == "" || driver == "") {
 		t.Skip("explicit owned fixture and exact installed runtime required")
+	}
+	if engine == "auv" && driver == "" {
+		var err error
+		driver, err = automation.AUVExecutable(deps)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	root, _ = filepath.Abs(root)
 	statePath := filepath.Join(root, "state.json")
@@ -60,6 +71,9 @@ func liveOwnedComputerToolPath(t *testing.T, engine string) {
 	hwnd, _ := state["window_id"].(float64)
 	if state["title"] != "Owned Cua acceptance fixture" {
 		t.Fatal("owned fixture required")
+	}
+	if target, err := automation.InspectComputerTarget(uint32(pid), uint64(hwnd)); err != nil || target.Title != state["title"] || target.Level == "blocked" {
+		t.Fatalf("owned fixture unavailable: %v, title=%q level=%q", err, target.Title, target.Level)
 	}
 	repo, e := os.Getwd()
 	if e != nil {
@@ -104,7 +118,7 @@ func liveOwnedComputerToolPath(t *testing.T, engine string) {
 	}
 	cli := filepath.Join(repo, "tools/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js")
 	overlay := hostplugins.NewOverlay(filepath.Join(home, "plugins"), "development")
-	patch, e := overlay.Prepare("owned-cua", map[string]map[string]string{"shell": {"generation": "owned-cua"}, "automation": config})
+	patch, e := overlay.Prepare("owned-cua", map[string]map[string]string{"shell": {"generation": "owned-cua"}, "automation": config}, hostplugins.OfficialCUAPatch(cli, false)...)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -199,7 +213,9 @@ func liveOwnedComputerToolPath(t *testing.T, engine string) {
 		}
 		return v
 	}
-	mustCall("create", "")
+	if result := mustCall("create", ""); !strings.Contains(result, `"id":"owned"`) {
+		t.Fatal("worker could not create owned session", result)
+	}
 	until := time.Now().Add(8 * time.Second)
 	for !strings.Contains(mustCall("schemas", ""), "my_computer_observe") {
 		if time.Now().After(until) {
@@ -220,45 +236,50 @@ func liveOwnedComputerToolPath(t *testing.T, engine string) {
 		b, _ := json.Marshal(args)
 		return call("call", "&tool=my_"+name+"&args="+url.QueryEscape(string(b)))
 	}
-	observed := make(chan string, 1)
-	toolErr := make(chan error, 1)
-	go func() {
-		v, e := tool("computer_observe", map[string]any{"pid": pid, "window_id": hwnd})
-		observed <- v
-		toolErr <- e
-	}()
-	deadline := time.Now().Add(8 * time.Second)
-	for {
-		snapshot := s.Snapshot()
-		if snapshot.ComputerAccess != nil && len(snapshot.ComputerAccess.Requests) > 0 {
-			p := snapshot.ComputerAccess.Requests[0]
-			if p.Target.PID != uint32(pid) || p.Target.WindowID != uint64(hwnd) {
-				t.Fatal("wrong app consent")
+	observeWithConsent := func() string {
+		t.Helper()
+		observed := make(chan string, 1)
+		toolErr := make(chan error, 1)
+		go func() {
+			v, e := tool("computer_observe", map[string]any{"pid": pid, "window_id": hwnd})
+			observed <- v
+			toolErr <- e
+		}()
+		deadline := time.Now().Add(8 * time.Second)
+		for {
+			snapshot := s.Snapshot()
+			if snapshot.ComputerAccess != nil && len(snapshot.ComputerAccess.Requests) > 0 {
+				p := snapshot.ComputerAccess.Requests[0]
+				if p.Target.PID != uint32(pid) || p.Target.WindowID != uint64(hwnd) || p.Target.Title != state["title"] {
+					t.Fatal("wrong app consent")
+				}
+				if _, e = s.AnswerComputerConsent(ctx, p.ID, "allow"); e != nil {
+					t.Fatal(e)
+				}
+				break
 			}
-			if _, e = s.AnswerComputerConsent(ctx, p.ID, "allow"); e != nil {
-				t.Fatal(e)
+			if time.Now().After(deadline) {
+				select {
+				case v := <-observed:
+					t.Fatal("observe before consent", v)
+				default:
+				}
+				t.Fatal("app consent missing")
 			}
-			break
+			time.Sleep(20 * time.Millisecond)
 		}
-		if time.Now().After(deadline) {
-			select {
-			case v := <-observed:
-				t.Fatal("observe before consent", v)
-			default:
-			}
-			t.Fatal("app consent missing")
+		first := <-observed
+		if e = <-toolErr; e != nil {
+			t.Fatal(e)
 		}
-		time.Sleep(20 * time.Millisecond)
+		return first
 	}
-	first := <-observed
-	if e = <-toolErr; e != nil {
-		t.Fatal(e)
-	}
-	evidence["observe"] = json.RawMessage(first)
 	if engine == "auv" {
-		liveAuvModelContract(t, ctx, s, node, cli, repo, home, first, statePath, tool, mustCall, evidence)
+		liveAuvModelContract(t, ctx, s, node, cli, repo, home, statePath, observeWithConsent, tool, mustCall, evidence)
 		return
 	}
+	first := observeWithConsent()
+	evidence["observe"] = json.RawMessage(first)
 	if os.Getenv("DSH_WORK_CUA_TEST_SCENARIO") == "model-contract" {
 		visible := exec.CommandContext(ctx, node, filepath.Join(repo, "internal/automation/testdata/computer-model-contract.mjs"), cli, filepath.Join(home, "dsh-home"), "Scratch editor:")
 		visible.Stdin = strings.NewReader(first)
@@ -629,8 +650,52 @@ func liveComputerRelease(t *testing.T, ctx context.Context, s *automation.Servic
 	evidence["topCompletionReleasedJobAndMutex"] = true
 	t.Log("real rc.5 explicit release reauthorized, child completion preserved top lease, top completion released the Job and Windows desktop mutex")
 }
-func liveAuvModelContract(t *testing.T, ctx context.Context, s *automation.Service, node, cli, repo, home, first, statePath string, tool func(string, map[string]any) (string, error), call func(string, string) string, evidence map[string]any) {
+func liveAuvModelContract(t *testing.T, ctx context.Context, s *automation.Service, node, cli, repo, home, statePath string, observeWithConsent func() string, tool func(string, map[string]any) (string, error), call func(string, string) string, evidence map[string]any) {
 	t.Helper()
+	events := make(chan automation.VisualEvent, 24)
+	holdNext := make(chan struct{}, 1)
+	s.OnVisual(func(ctx context.Context, e automation.VisualEvent) {
+		if e.Engine != "auv" || e.Kind == "status" {
+			return
+		}
+		events <- e
+		if e.Kind == "point" {
+			select {
+			case <-holdNext:
+				<-ctx.Done()
+			default:
+			}
+		}
+	})
+	defer s.OnVisual(nil)
+	first := observeWithConsent()
+	evidence["observe"] = json.RawMessage(first)
+	if !strings.Contains(first, "computer_observation ") {
+		t.Fatal("AUV observation failed", first)
+	}
+	before := readComputerWitness(t, statePath)
+	var turn, lifetime string
+	var trace []automation.VisualEvent
+	next := func(kind string) automation.VisualEvent {
+		t.Helper()
+		select {
+		case e := <-events:
+			if turn == "" {
+				turn, lifetime = e.Turn, e.Lifetime
+			}
+			if e.Kind != kind || e.Generation != "owned-cua" || e.Session != "owned" || turn == "" || lifetime == "" || e.Turn != turn || e.Lifetime != lifetime || float64(e.PID) != before["pid"] || float64(e.WindowID) != before["window_id"] {
+				t.Fatalf("expected %s on owned turn, got %+v", kind, e)
+			}
+			trace = append(trace, e)
+			evidence["visuals"] = trace
+			return e
+		case <-time.After(5 * time.Second):
+			t.Fatalf("missing AUV %s", kind)
+		}
+		return automation.VisualEvent{}
+	}
+	next("access")
+	next("settled")
 	schemas := call("schemas", "")
 	if strings.Contains(schemas, "computer_type") || strings.Contains(schemas, "computer_key") || strings.Contains(schemas, "element_index") {
 		t.Fatal("AUV exposed unsupported indexed/text/key tools", schemas)
@@ -652,9 +717,11 @@ func liveAuvModelContract(t *testing.T, ctx context.Context, s *automation.Servi
 		evidence["finalModelVisibleContract"] = json.RawMessage(b)
 		return next.Arguments
 	}
-	// Point selected from the actual inspected 938x729 owned screenshot, not UIA.
-	args := visible(first, "@point:120,619")
-	before := readComputerWitness(t, statePath)
+	point := "@point:120,619" // Original editor witness uses a button.
+	if before["scrolls"] != nil {
+		point = "@center"
+	}
+	args := visible(first, point)
 	denied, e := tool("computer_click", args)
 	if e != nil {
 		t.Fatal(e)
@@ -675,11 +742,21 @@ func liveAuvModelContract(t *testing.T, ctx context.Context, s *automation.Servi
 	}
 	evidence["approvedClick"] = json.RawMessage(clicked)
 	evidence["clickWitness"] = true
+	next("access")
+	click := next("point")
+	if click.Action != "computer_click" || !strings.Contains(string(click.Gesture), "click") {
+		t.Fatal("expected projected click", click)
+	}
+	next("settled")
 	observed, e := tool("computer_observe", map[string]any{"pid": args["pid"], "window_id": args["window_id"]})
 	if e != nil {
 		t.Fatal(e)
 	}
-	scroll := visible(observed, "@point:480,300")
+	next("access")
+	next("settled")
+	scroll := visible(observed, "@center")
+	delete(scroll, "x")
+	delete(scroll, "y")
 	scroll["direction"] = "down"
 	scroll["amount"] = float64(3)
 	scroll["by"] = "line"
@@ -689,9 +766,20 @@ func liveAuvModelContract(t *testing.T, ctx context.Context, s *automation.Servi
 	}
 	time.Sleep(200 * time.Millisecond)
 	final := readComputerWitness(t, statePath)
-	if final["firstVisibleLine"].(float64) <= after["firstVisibleLine"].(float64) {
+	counter := "firstVisibleLine"
+	if before["scrolls"] != nil {
+		counter = "scrolls"
+	}
+	if final[counter].(float64) <= after[counter].(float64) || counter == "scrolls" && final["firstRow"].(float64) <= after["firstRow"].(float64) {
 		t.Fatal("AUV background scroll missing", scrolled)
 	}
+	next("access")
+	move := next("point")
+	if move.Action != "computer_scroll" || !strings.Contains(string(move.Gesture), "move") ||
+		point == "@center" && (move.X != click.X || move.Y != click.Y || move.X*2 != before["clientWidth"] || move.Y*2 != before["clientHeight"]) {
+		t.Fatal("expected scroll at the image center", move)
+	}
+	next("settled")
 	if final["foregroundHwnd"] == args["window_id"] {
 		t.Fatal("AUV foregrounded owned fixture")
 	}
@@ -704,19 +792,31 @@ func liveAuvModelContract(t *testing.T, ctx context.Context, s *automation.Servi
 		t.Fatal("AUV release", e, released)
 	}
 	evidence["release"] = json.RawMessage(released)
-	// Reacquire metadata-only work, then verify the same scoped Stop kills AUV.
-	windows, e := tool("computer_windows", map[string]any{})
-	if e != nil {
+	next("ended")
+	// Reauthorize only the fixture, then stop before the backend may submit input.
+	pending := visible(observeWithConsent(), point)
+	next("access")
+	next("settled")
+	holdNext <- struct{}{}
+	done := make(chan string, 1)
+	go func() {
+		value, err := tool("computer_click", pending)
+		if err != nil {
+			value = err.Error()
+		}
+		done <- value
+	}()
+	next("access")
+	prepared := next("point")
+	if e = s.StopComputerUse(prepared.Session, prepared.Lifetime); e != nil {
 		t.Fatal(e)
 	}
-	evidence["metadataReacquire"] = json.RawMessage(windows)
-	use := s.Snapshot().ComputerAccess.Use
-	if use == nil {
-		t.Fatal("AUV lease missing")
+	next("ended")
+	aborted := <-done
+	if !strings.Contains(aborted, "REVOKED") || readComputerWitness(t, statePath)["clicks"] != final["clicks"] {
+		t.Fatal("Stop during animation did not prevent click", aborted)
 	}
-	if e = s.StopComputerUse(use.Session, use.Lifetime); e != nil {
-		t.Fatal(e)
-	}
+	evidence["stoppedDuringPoint"] = json.RawMessage(aborted)
 	stopped, e := tool("computer_observe", map[string]any{"pid": args["pid"], "window_id": args["window_id"]})
 	if e != nil {
 		t.Fatal(e)
@@ -733,5 +833,5 @@ func liveAuvModelContract(t *testing.T, ctx context.Context, s *automation.Servi
 		t.Fatal(e)
 	}
 	evidence["desktopMutexReleased"] = true
-	t.Log("AUV0.0.43 real rc5 registry/official image projection/offline final model text -> denied/approved background coordinate click -> observed scroll -> release/reacquire/Stop passed; model calls=0")
+	t.Logf("AUV 0.0.43 real RC2 registry / offline image projection: clicks %v→%v, scroll %v→%v, point (%g,%g), %d visual events; release, reauthorization and Stop before delivery passed; model calls=0", before["clicks"], final["clicks"], before[counter], final[counter], move.X, move.Y, len(trace))
 }

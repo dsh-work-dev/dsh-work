@@ -133,11 +133,26 @@ tasks:
     cmds:
       - cmd: '{{if eq .DEV "true"}}node scripts/stop-dev-daemon.mjs{{end}}'
         platforms: [windows]
+      - task: build:animator
       - go build -trimpath -buildvcs=false {{if .DSH_WORK_EMBEDDED_CHECKPOINT}}-tags=embeddedpresenter{{end}} -o "{{.BIN_DIR}}/{{.APP_NAME}}{{exeExt}}" .
       - cmd: '{{if eq .DEV "true"}}node scripts/wrap-macos-dev-app.mjs{{end}}'
         platforms: [darwin]
       - cmd: '{{if eq .DEV "true"}}node scripts/stop-dev-daemon.mjs{{end}}'
         platforms: [darwin, linux]
+
+  build:animator:
+    summary: Build the optional native overlay for local development
+    platforms: [windows, darwin]
+    sources:
+      - scripts/build-animator.mjs
+      - native/animator/brand.mjs
+      - internal/animator/agent-pointer.png
+      - frontend/public/branding/agent-pointer.json
+      - tools/dsh/package-lock.json
+    generates:
+      - '{{.BIN_DIR}}/{{if eq OS "windows"}}animator/dsh-cua-animator.exe{{else}}dsh-cua-animator{{end}}'
+    cmds:
+      - node scripts/build-animator.mjs --optional --output-dir "{{.BIN_DIR}}"
 
   build:macos:dev-app:
     summary: Wrap bin/dsh-work into an ad-hoc signed macOS dev .app bundle
