@@ -59,7 +59,6 @@ jobs:
             windows_ipc:
               - '.github/workflows/platform-ipc.yml'
               - 'go.{mod,sum}'
-              - 'internal/localipc/**'
               - 'internal/workeripc/**'
               - 'internal/daemon/**'
               - 'internal/platform/windows/**'
@@ -419,7 +418,7 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
       - name: Verify Windows named-pipe IPC and Job Object process admission
-        run: go test -count=1 -v -timeout=60s ./internal/localipc ./internal/workeripc ./internal/daemon ./internal/platform/windows
+        run: go test -count=1 -v -timeout=60s ./internal/workeripc ./internal/daemon ./internal/platform/windows
 
   linux-product-ipc:
     needs: changes
