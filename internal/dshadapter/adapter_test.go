@@ -16,7 +16,7 @@ import (
 	"github.com/local/dsh-work/internal/workspacecontext"
 )
 
-const testDSHVersion = "0.3.0-rc.2"
+const testDSHVersion = "0.3.0-rc.3"
 
 type fakeExecutor struct {
 	result CommandResult
@@ -44,7 +44,7 @@ func TestDiscoverAcceptsAnyVersionAtOrAboveMinimum(t *testing.T) {
 	if err := os.WriteFile(path, []byte("placeholder"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, version := range []string{"0.3.0-rc.2", "0.3.0", "0.3.1"} {
+	for _, version := range []string{"0.3.0-rc.2", testDSHVersion, "0.3.0", "0.3.1"} {
 		executor := &fakeExecutor{result: CommandResult{Stdout: "dsh " + version + "\n"}}
 		adapter := New(executor)
 		adapter.SetExecutableOverride(path)

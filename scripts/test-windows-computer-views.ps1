@@ -37,10 +37,14 @@ try {
         $official = if ($HostedWitness) { 'OfficialComputerViewsUIA' } else { 'OfficialComputerViews' }
         $cases += $official,'AUVComputerViews','LiveOwnedAuvToolPath'
         if (Get-Process -Name 'e71-witness' -ErrorAction SilentlyContinue) { throw 'Another witness is already running.' }
-        if (!(Test-Path 'tools/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js')) {
+        $pin = (Get-Content -Raw tools/dsh/package.json | ConvertFrom-Json).dependencies.'@deepseek-ai/dsh'
+        $installed = 'tools/dsh/node_modules/@deepseek-ai/dsh/package.json'
+        if (!(Test-Path 'tools/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js') -or
+            !(Test-Path $installed) -or (Get-Content -Raw $installed | ConvertFrom-Json).version -ne $pin) {
             npm ci --prefix tools/dsh --ignore-scripts --no-audit --no-fund
             Check-Exit 'Install pinned DSH'
         }
+        Write-Host "Computer Agent runtime: DSH $pin"
         $deps = (New-Item -ItemType Directory -Path 'bin/e71-auv-runtime' -Force).FullName
         Copy-Item -Path 'internal/automation/assets/computer-auv/package*.json' -Destination $deps
         npm ci --prefix $deps --ignore-scripts --no-audit --no-fund

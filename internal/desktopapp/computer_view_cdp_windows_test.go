@@ -204,6 +204,7 @@ func runControlWebviews(t *testing.T, service *automation.Service, c *computerVi
 		if live != nil {
 			steps[len(steps)-1] = stepSpec{"stop", 4, ".button-primary"}
 		}
+		var cursorSeq uint64
 		for _, step := range steps {
 			for {
 				if ctx.Err() != nil {
@@ -249,6 +250,29 @@ func runControlWebviews(t *testing.T, service *automation.Service, c *computerVi
 						return fmt.Errorf("%s: expected %d native preview layers, saw %d", step.name, want, layers)
 					}
 					time.Sleep(25 * time.Millisecond)
+				}
+				if want == 2 {
+					// A static fallback can also create two HWNDs. Require a fresh
+					// native cue through the same route the preview consumes.
+					for {
+						var d computerDisplay
+						if err := client.Call(ctx, "ComputerWindowService", "Current", "workspace", nil, &d); err != nil {
+							return err
+						}
+						m := d.Motion
+						if d.Preview && d.Point && m != nil && m.Sequence > cursorSeq && m.X == d.X && m.Y == d.Y {
+							if step.name == "bar" && m.Clicks != 1 || step.name == "back" && (m.FromX != 360 || m.FromY != 300 || m.ToX != 450) {
+								return fmt.Errorf("%s: wrong cursor path: %+v", step.name, m)
+							}
+							cursorSeq = m.Sequence
+							t.Logf("%s: RC3 cursor %d: (%.0f,%.0f) → (%.0f,%.0f), clicks=%d", step.name, m.Sequence, m.FromX, m.FromY, m.ToX, m.ToY, m.Clicks)
+							break
+						}
+						if time.Now().After(deadline) {
+							return fmt.Errorf("%s: missing fresh native cursor: %+v", step.name, m)
+						}
+						time.Sleep(25 * time.Millisecond)
+					}
 				}
 			}
 			if _, e := run("eval", "shell", "document.querySelector('"+step.selector+"').click()"); e != nil {

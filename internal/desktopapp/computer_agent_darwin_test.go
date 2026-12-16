@@ -196,12 +196,13 @@ func TestMacAgentViews(t *testing.T) {
 				t.Helper()
 				raw := call("owned-step", "&op="+op)
 				var result struct {
-					Approvals int
-					Failed    *bool
-					Output    string
-					Image     bool
+					Approvals  int
+					Introduced bool
+					Failed     *bool
+					Output     string
+					Image      bool
 				}
-				if json.Unmarshal([]byte(raw), &result) != nil || result.Failed == nil || *result.Failed || engine == "official" && result.Approvals != 1 {
+				if json.Unmarshal([]byte(raw), &result) != nil || result.Failed == nil || *result.Failed || engine == "official" && (!result.Introduced || result.Approvals != 1) {
 					t.Fatalf("%s: %s", op, raw)
 				}
 				if op == "observe" && (engine == "official" && !strings.Contains(result.Output, "observed 640 400") && !strings.Contains(result.Output, "observed 320 200") || engine == "auv" && !result.Image) {
@@ -230,24 +231,34 @@ func TestMacAgentViews(t *testing.T) {
 			step("click", 1, 0)
 			workspace := app.LocalClientContext(ctx, "workspace")
 			service := &computerWindowService{views: views}
+			var cursorSeq uint64
 			await := func(phase string) computerDisplay {
 				t.Helper()
 				for deadline := time.Now().Add(4 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 					d, err := service.Current(workspace)
 					if err != nil || time.Now().After(deadline) {
-						t.Fatalf("waiting for %s: %+v %v", phase, d, err)
+						t.Fatalf("waiting for %s: %+v, cursor: %+v %v", phase, d, d.Motion, err)
 					}
-					if d.Phase == phase && (phase != "preview" || d.Preview) {
+					// A static marker also passes the AppKit visibility check.
+					// Require a fresh native cue each time we enter preview.
+					if d.Phase == phase && (phase != "preview" || d.Preview && d.Motion != nil && d.Motion.Sequence > cursorSeq) {
 						return d
 					}
 				}
 			}
-			watch := func() {
+			watch := func(fromX float64, clicks int) {
 				t.Helper()
 				d := await("preview")
-				if !d.Point || d.X != 160 || d.Y != 100 || d.ID != id {
-					t.Fatalf("bad preview point: %+v", d)
+				m := d.Motion
+				if !d.Point || d.X != 160 || d.Y != 100 || d.ID != id || m.X != d.X || m.Y != d.Y ||
+					m.FromX != fromX || m.FromY != 100 || m.ToX != d.X || m.ToY != d.Y || m.Clicks != clicks {
+					t.Fatalf("wrong preview point or cursor path: %+v, cue: %+v", d, m)
 				}
+				cursorSeq = m.Sequence
+				if m.StartedAt <= 0 || !m.ReducedMotion && m.FromX != m.ToX && m.TravelMs <= 0 {
+					t.Fatalf("missing cursor timing: %+v", m)
+				}
+				t.Logf("RC3 cursor %d: (%.0f,%.0f) → (%.0f,%.0f), clicks=%d, travel=%.1fms", m.Sequence, m.FromX, m.FromY, m.ToX, m.ToY, m.Clicks, m.TravelMs)
 				present(d)
 				click("旁观")
 				d = await("hiding")
@@ -257,7 +268,7 @@ func TestMacAgentViews(t *testing.T) {
 				}
 				await("observing")
 			}
-			watch()
+			watch(160, 1)
 			if engine == "auv" {
 				step("observe", 1, 0)
 			}
@@ -275,7 +286,7 @@ func TestMacAgentViews(t *testing.T) {
 				t.Fatal("control did not collapse")
 			}
 			click("返回工作台")
-			watch()
+			watch(128, 0)
 			if engine == "official" {
 				click("停止本轮")
 			} else {
@@ -297,7 +308,10 @@ func TestMacAgentViews(t *testing.T) {
 			}
 			click("")
 			var turn string
-			want := []string{"click", "click", "scroll"}
+			want := []struct {
+				action string
+				x      float64
+			}{{"click", 160}, {"click", 128}, {"scroll", 160}}
 			points := 0
 			for {
 				select {
@@ -307,7 +321,7 @@ func TestMacAgentViews(t *testing.T) {
 					}
 					turn = e.Turn
 					if e.Kind == "point" {
-						if points >= len(want) || strings.TrimPrefix(e.Action, "computer_") != want[points] || e.WindowID != w.Window || e.X != 160 || e.Y != 100 {
+						if points >= len(want) || strings.TrimPrefix(e.Action, "computer_") != want[points].action || e.WindowID != w.Window || e.X != want[points].x || e.Y != 100 {
 							t.Fatalf("unexpected point %d: %+v", points, e)
 						}
 						points++

@@ -33,6 +33,8 @@ API_AVAILABLE(macos(14.0))
 @property(nonatomic) NSRect startFrame;
 @property(nonatomic) NSRectEdge horizontal, vertical;
 @property(nonatomic) BOOL resizing;
+@property(nonatomic) BOOL pressed;
+- (void)placeMarker;
 - (void)refresh;
 - (void)resetStream;
 - (void)conceal;
@@ -312,6 +314,16 @@ API_AVAILABLE(macos(14.0))
     [CATransaction setDisableActions:YES];
     self.video.frame = self.picture.bounds;
     [CATransaction commit];
+    [self placeMarker];
+    if (!self.active) {
+        self.active = YES;
+        [owner addChildWindow:self ordered:NSWindowAbove];
+        [self orderFront:nil];
+    }
+}
+- (void)placeMarker {
+    CGFloat w = NSWidth(self.picture.bounds), h = NSHeight(self.picture.bounds);
+    CGFloat z = self.zoom * (self.pressed ? .86 : 1);
     self.marker.hidden = self.point.x < 0 || self.point.y < 0 || self.point.x >= self.source.width ||
                          self.point.y >= self.source.height;
     if (!self.marker.hidden) {
@@ -319,11 +331,6 @@ API_AVAILABLE(macos(14.0))
             NSMakeRect(self.point.x * w / self.source.width - self.hotspot.x * z,
                        h - self.point.y * h / self.source.height - (self.iconSize.height - self.hotspot.y) * z,
                        self.iconSize.width * z, self.iconSize.height * z);
-    }
-    if (!self.active) {
-        self.active = YES;
-        [owner addChildWindow:self ordered:NSWindowAbove];
-        [self orderFront:nil];
     }
 }
 @end
@@ -387,6 +394,7 @@ void workPreviewUpdate(void *native, uint32_t target, uint32_t pid, double x, do
             p.target = target;
         }
         p.zoom = zoom;
+        p.pressed = NO;
         p.point = NSMakePoint(x, y);
         p.heading.stringValue = @(app);
         p.observe.title = @(watch);
@@ -402,6 +410,14 @@ void workPreviewUpdate(void *native, uint32_t target, uint32_t pid, double x, do
                                                         }];
         }
         [p refresh];
+    }
+}
+void workPreviewPointer(void *native, double x, double y, int pressed) {
+    if (@available(macOS 14.0, *)) {
+        WorkPreview *p = (__bridge WorkPreview *)native;
+        p.point = NSMakePoint(x, y);
+        p.pressed = pressed != 0;
+        [p placeMarker];
     }
 }
 void workPreviewHide(void *native) {

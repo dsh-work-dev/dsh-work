@@ -833,5 +833,5 @@ func liveAuvModelContract(t *testing.T, ctx context.Context, s *automation.Servi
 		t.Fatal(e)
 	}
 	evidence["desktopMutexReleased"] = true
-	t.Logf("AUV 0.0.43 real RC2 registry / offline image projection: clicks %v→%v, scroll %v→%v, point (%g,%g), %d visual events; release, reauthorization and Stop before delivery passed; model calls=0", before["clicks"], final["clicks"], before[counter], final[counter], move.X, move.Y, len(trace))
+	t.Logf("AUV 0.0.43 real DSH registry / offline image projection: clicks %v→%v, scroll %v→%v, point (%g,%g), %d visual events; release, reauthorization and Stop before delivery passed; model calls=0", before["clicks"], final["clicks"], before[counter], final[counter], move.X, move.Y, len(trace))
 }

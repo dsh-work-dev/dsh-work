@@ -40,7 +40,7 @@ daemon 持有宿主权限、管理器状态、Worker 生命周期、托盘、桌
 | `internal/lifecycle` | 窗口关闭/退出策略、退出前检查、`Capabilities` 能力矩阵与强类型 `ErrorCode` 词汇表 |
 | `internal/supervisor` | 平台无关的 Worker 进程监管契约 |
 | `internal/platform` | 操作系统适配器（`windows`：Job Object、命名管道、原子替换；`mac`：Unix 套接字、Mach 对端认证、LaunchAgent、经 `supervisor_darwin.go` / `runtime_darwin.go` 的直接进程组监管；`linux`：共享契约） |
-| `internal/dshadapter` | DSH 启动（`MinimumVersion` = `0.3.0-rc.2`，`BundledRuntimeVersion` = `0.3.0-rc.2`）、Node 引擎检查（`^24.22.3 \|\| >=26.13.1`）、就绪检测、Profile/插件 CLI 语法与故障归因 |
+| `internal/dshadapter` | DSH 启动（`MinimumVersion` = `0.3.0-rc.2`，`BundledRuntimeVersion` = `0.3.0-rc.3`）、Node 引擎检查（`^24.22.3 \|\| >=26.13.1`）、就绪检测、Profile/插件 CLI 语法与故障归因 |
 | `internal/dshmanager` | 运行时目录、Profile、插件操作、版本快照、`state.json` 与 `.dsh-work/` 持久化 |
 | `internal/acquisition` | 支持 HTTP `Range`/`If-Range` `.part` 断点续传下载（`verified_download.go`）、SHA-256 校验、`StallTimeout` 镜像切换、暂存与原子发布 |
 | `internal/workspacecontext` | 按世代隔离的 DSH Workspace 上下文 |

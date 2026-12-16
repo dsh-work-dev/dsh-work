@@ -58,6 +58,57 @@ type process struct {
 	mu      sync.Mutex
 	pid     int
 	pending map[uint64]chan error
+	watches map[uint64]*Watch
+}
+
+// Cursor is the RC3 animator's motion in native window coordinates. The
+// preview joins the same gesture clock, even after it has been hidden.
+type Cursor struct {
+	Sequence                     uint64
+	StartedAt, TravelMs, DragMs  float64
+	FromX, FromY, X, Y, ToX, ToY float64
+	Clicks                       int
+	HoldMs                       float64
+	ReducedMotion                bool
+}
+
+type Watch struct {
+	process *process
+	id      uint64
+	notify  func(*Watch, *Cursor)
+}
+
+func (w *Watch) Active() bool {
+	if w == nil {
+		return false
+	}
+	select {
+	case <-w.process.done:
+		return false
+	default:
+		return true
+	}
+}
+
+// Watch only the exact window being previewed (no transient document mapping).
+func (c *Client) Watch(owner, window string, notify func(*Watch, *Cursor)) *Watch {
+	w := &Watch{notify: notify}
+	p, reply, err := c.enqueue(map[string]any{"method": "watch", "owner": owner, "window": window}, w)
+	if err != nil || p == nil {
+		return nil
+	}
+	go p.watch(reply)
+	return w
+}
+
+func (c *Client) Unwatch(w *Watch) {
+	if w == nil {
+		return
+	}
+	p, reply, err := c.enqueue(map[string]any{"method": "unwatch", "watch": w.id}, w)
+	if err == nil && p != nil {
+		go p.watch(reply)
+	}
 }
 
 // PID identifies the live native helper, or zero before startup or after exit.
@@ -75,7 +126,7 @@ func (c *Client) PID() int {
 
 // enqueue orders writes even when the caller does not wait for a reply.
 // Starting the native process never holds a display or automation lock.
-func (c *Client) enqueue(msg map[string]any) (*process, <-chan error, error) {
+func (c *Client) enqueue(msg map[string]any, w *Watch) (*process, <-chan error, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
@@ -88,6 +139,9 @@ func (c *Client) enqueue(msg map[string]any) (*process, <-chan error, error) {
 		default:
 		}
 	}
+	if msg["method"] == "unwatch" && (w == nil || c.child != w.process) {
+		return nil, nil, nil
+	}
 	if c.child == nil {
 		if msg["method"] == "clear" {
 			return nil, nil, nil
@@ -96,7 +150,7 @@ func (c *Client) enqueue(msg map[string]any) (*process, <-chan error, error) {
 			return nil, nil, errors.ErrUnsupported
 		}
 		ctx, kill := context.WithCancel(context.Background())
-		p := &process{writes: make(chan []byte, 64), done: make(chan struct{}), kill: kill, pending: make(map[uint64]chan error)}
+		p := &process{writes: make(chan []byte, 64), done: make(chan struct{}), kill: kill, pending: make(map[uint64]chan error), watches: make(map[uint64]*Watch)}
 		c.child = p
 		go func() {
 			defer close(p.done)
@@ -108,6 +162,10 @@ func (c *Client) enqueue(msg map[string]any) (*process, <-chan error, error) {
 	p.next++
 	packet := maps.Clone(msg)
 	packet["id"] = p.next
+	if w != nil && msg["method"] == "watch" {
+		w.process, w.id = p, p.next
+		packet["watch"] = w.id
+	}
 	line, err := json.Marshal(packet)
 	if err != nil {
 		return nil, nil, err
@@ -118,6 +176,13 @@ func (c *Client) enqueue(msg map[string]any) (*process, <-chan error, error) {
 	select {
 	case p.writes <- append(line, '\n'):
 		p.pending[p.next] = reply
+		if w != nil {
+			if msg["method"] == "watch" {
+				p.watches[w.id] = w
+			} else {
+				delete(p.watches, w.id)
+			}
+		}
 		return p, reply, nil
 	default:
 		// Don't replay a backlog of stale visual commands over newer work.
@@ -171,10 +236,25 @@ func (p *process) run(ctx context.Context, path string) error {
 	lines := bufio.NewScanner(out)
 	for lines.Scan() {
 		var reply struct {
-			ID    uint64 `json:"id"`
-			Error string `json:"error"`
+			ID     uint64 `json:"id"`
+			Error  string `json:"error"`
+			Event  string
+			Watch  uint64
+			Cursor *Cursor
 		}
-		if json.Unmarshal(lines.Bytes(), &reply) != nil || reply.ID == 0 {
+		if json.Unmarshal(lines.Bytes(), &reply) != nil {
+			break
+		}
+		if reply.Event == "cursor" {
+			p.mu.Lock()
+			w := p.watches[reply.Watch]
+			p.mu.Unlock()
+			if w != nil {
+				w.notify(w, reply.Cursor)
+			}
+			continue
+		}
+		if reply.ID == 0 {
 			break
 		}
 		p.mu.Lock()
@@ -217,7 +297,7 @@ func (p *process) watch(reply <-chan error) {
 
 // Post queues a lifecycle command without delaying input.
 func (c *Client) Post(msg map[string]any) {
-	if p, reply, err := c.enqueue(msg); err == nil && p != nil {
+	if p, reply, err := c.enqueue(msg, nil); err == nil && p != nil {
 		go p.watch(reply)
 	}
 }
@@ -229,7 +309,7 @@ func (c *Client) Send(ctx context.Context, msg map[string]any) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	p, reply, err := c.enqueue(msg)
+	p, reply, err := c.enqueue(msg, nil)
 	if err != nil || p == nil {
 		return err
 	}

@@ -106,6 +106,16 @@ int main(int argc, const char **argv) {
                 check(!panel.marker.hidden && panel.marker.image &&
                       fabs(NSMinX(marker) + 7.2 * zoom - NSMidX(box)) < 1 &&
                       fabs(NSMaxY(marker) - 7.2 * zoom - NSMidY(box)) < 1, "wrong pointer hotspot");
+                workPreviewPointer(handle, 128, 100, 1);
+                NSRect pressed = panel.marker.frame;
+                CGFloat ratio = NSWidth(pressed) / NSWidth(marker);
+                check(!panel.marker.hidden && ratio > 0 && ratio < 1 &&
+                      fabs(NSMinX(pressed) + 7.2 * zoom * ratio - NSWidth(box) * .4) < 1 &&
+                      fabs(NSMaxY(pressed) - 7.2 * zoom * ratio - NSMidY(box)) < 1,
+                      "pressed pointer lost its hotspot");
+                workPreviewPointer(handle, 160, 100, 0);
+                check(!panel.marker.hidden && NSEqualRects(panel.marker.frame, marker),
+                      "released pointer did not return to the center");
             } else {
                 check(panel.picture.hidden && !panel.enable.hidden && [panel.enable.title isEqual:@"Enable"],
                       "no recording access: expected opt-in and no image");

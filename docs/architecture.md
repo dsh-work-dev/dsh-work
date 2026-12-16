@@ -40,7 +40,7 @@ The daemon owns Host authority, manager state, Worker lifetime, tray, Pet, notif
 | `internal/lifecycle` | Window close/quit policy, quit inspection, `Capabilities` matrix, typed `ErrorCode` vocabulary |
 | `internal/supervisor` | Platform-neutral Worker process supervision contract |
 | `internal/platform` | OS adapters (`windows`: Job Objects, named pipes, atomic replace; `mac`: Unix sockets, Mach peer auth, LaunchAgent, direct process-group supervision via `supervisor_darwin.go` / `runtime_darwin.go`; `linux`: shared contract) |
-| `internal/dshadapter` | DSH launch (`MinimumVersion` = `0.3.0-rc.2`, `BundledRuntimeVersion` = `0.3.0-rc.2`), Node engine checks (`^24.22.3 \|\| >=26.13.1`), readiness, profile/plugin CLI grammar, failure attribution |
+| `internal/dshadapter` | DSH launch (`MinimumVersion` = `0.3.0-rc.2`, `BundledRuntimeVersion` = `0.3.0-rc.3`), Node engine checks (`^24.22.3 \|\| >=26.13.1`), readiness, profile/plugin CLI grammar, failure attribution |
 | `internal/dshmanager` | Runtime catalog, profiles, plugin operations, version snapshots, `state.json` & `.dsh-work/` persistence |
 | `internal/acquisition` | Resumable HTTP `Range`/`If-Range` `.part` downloads (`verified_download.go`), SHA-256 verification, `StallTimeout` mirror failover, staging, and atomic publication |
 | `internal/workspacecontext` | Per-generation DSH Workspace context |
