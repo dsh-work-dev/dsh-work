@@ -1,7 +1,7 @@
 // Drive a real Agent loop with fixed tool calls. Nothing is sent to a model.
 // Hold each next step until the test checks the previous native side effect.
 export function ownedTurn(ctx,config,adapter,createUserMessage){
-  // On Windows RC2 win.scroll() sends system input. Exercise real content scrolling
+  // On Windows win.scroll() sends system input. Exercise real content scrolling
   // through the Windows UIA Scroll pattern without activating the target.
   const steps={
        observe:`var app=await cua.getApp(${JSON.stringify(config.witness)});
@@ -9,7 +9,7 @@ export function ownedTurn(ctx,config,adapter,createUserMessage){
          var target=windows.find(w=>w.windowId===${JSON.stringify(config.window)} && w.title==="Owned Cua acceptance fixture");
          if(!target)throw Error("test window missing: "+JSON.stringify(windows));
          var win=await app.getWindow(target.windowId);`,
-       click:'console.log("clicked",await win.click([500,500],{relative:true}));',
+       click:x=>`console.log("clicked",await win.click([${x},500],{relative:true}));`,
        scroll:`var tree=await win.getAccessibilityTree({details:true,maxElements:10});
          var list=tree.match(/\\[([0-9/]+)\\] List "Scroll rows"/)?.[1];
          if(!list) throw Error("owned scrollable list unavailable");
@@ -43,10 +43,18 @@ export function ownedTurn(ctx,config,adapter,createUserMessage){
    steps.scroll='console.log("scrolled",await win.scroll({x:500,y:500,relative:true,deltaLinesX:0,deltaLinesY:-3}));';
  }
 
- let owner,approvals=0,previous,waiting,ended;
+ let owner,approvals=0,introduced=false,clicks=0,previous,waiting,ended;
  ctx.on('user-questions/request',(request,next)=>{
    const [q]=request.questions;
-   if(request.agent!==owner || q?.id!=='cua-app-access') return next();
+   if(request.agent!==owner || config.engine!=='official' || request.questions.length!==1) return next();
+   // RC3 introduces Computer Use before asking for permission. Acknowledging
+   // that notice must never count as granting access to the witness.
+   if(q?.id==='cua-first-use' && q.detail && !q.intent && q.options?.length===1 && q.options[0].label==='Got it'){
+     if(introduced || approvals) throw Error('unexpected repeated Computer Use introduction');
+     introduced=true;
+     return {answers:[{id:q.id,selected:['Got it']}]};
+   }
+   if(q?.id!=='cua-app-access') return next();
    const name=q.intent?.subject?.name;
    if(!/^e71-witness(?:\.exe)?$/i.test(name)) throw Error('unexpected authorization target: '+name);
    approvals++;
@@ -61,7 +69,7 @@ export function ownedTurn(ctx,config,adapter,createUserMessage){
     if(purpose){yield {type:'finish',reason:{kind:'stop'}};return}
     const result=messages.findLast(m=>m.role==='tool');
     const output=result?.content.filter(b=>b.type==='text').map(b=>b.text).join(' ')||'';
-    previous={approvals,failed:result?.isError||false,output:output.slice(0,200),image:result?.content.some(b=>b.type==='image')};
+    previous={approvals,introduced,failed:result?.isError||false,output:output.slice(0,200),image:result?.content.some(b=>b.type==='image')};
     const gate=waiting=Promise.withResolvers();
     const abort=()=>gate.resolve(null);
     signal?.addEventListener('abort',abort,{once:true});
@@ -71,7 +79,12 @@ export function ownedTurn(ctx,config,adapter,createUserMessage){
     const auv=config.engine==='auv';
     const name=auv?'my_computer_'+op:'cua_run_code';
     if(!tools.some(t=>t.name===name))throw Error(name+' unavailable in assembled tools');
-    let args={code:steps[op],description:'Check the isolated acceptance window'};
+    if(tools.some(t=>auv?t.name==='cua_run_code':t.name.startsWith('my_computer_')))
+      throw Error('inactive computer engine exposed tools');
+    // Move within the same Windows button so returning to the preview
+    // exercises the animator's origin as well as the scroll destination.
+    const x=op==='click' && process.platform==='win32' && ++clicks===2 ? 400 : 500;
+    let args={code:op==='click'?steps.click(x):steps[op],description:'Check the isolated acceptance window'};
     if(auv){
       args={pid:Number(config.pid),window_id:Number(config.window)};
       if(op!=='observe'){
@@ -79,7 +92,7 @@ export function ownedTurn(ctx,config,adapter,createUserMessage){
         const obs=JSON.parse(line.slice('computer_observation '.length));
         if(obs.pid!==args.pid||obs.window_id!==args.window_id||!obs.snapshot_id)throw Error('unexpected observation');
         args.snapshot_id=obs.snapshot_id;
-        if(op==='click'){args.x=obs.screenshot_width/2;args.y=obs.screenshot_height/2}
+        if(op==='click'){args.x=obs.screenshot_width*x/1000;args.y=obs.screenshot_height/2}
         else args.direction='down';
       }
     }

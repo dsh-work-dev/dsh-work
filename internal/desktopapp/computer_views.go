@@ -25,6 +25,7 @@ type computerDisplay struct {
 	PID                    uint32
 	X, Y                   float64
 	Point, Preview, Focus  bool
+	Motion                 *animator.Cursor
 }
 type frame struct {
 	pid                      uint32
@@ -44,6 +45,7 @@ type visualTurn struct {
 	created                     uint64
 	fallback, finished, expired bool
 	idle, handoff, pointer      *time.Timer
+	watch                       *animator.Watch
 }
 
 func (v *visualTurn) target() viewTarget {
@@ -150,9 +152,39 @@ func (s *computerWindowService) Action(ctx context.Context, id string, revision 
 func (c *computerViews) lostLocked(v *visualTurn) {
 	v.expired = true
 	v.control.CanSwitch = false
+	c.clearCursorLocked(v)
+	c.phaseLocked(v, "preview", false)
+}
+
+func (c *computerViews) clearCursorLocked(v *visualTurn) {
+	c.animator.Unwatch(v.watch)
+	v.watch = nil
+	v.display.Motion = nil
 	v.display.Point = false
 	v.fallback = false
-	c.phaseLocked(v, "preview", false)
+	if v.pointer != nil {
+		v.pointer.Stop()
+		v.pointer = nil
+	}
+}
+
+func (c *computerViews) watchCursorLocked(v *visualTurn, owner, window string) {
+	if v.watch.Active() {
+		return
+	}
+	v.watch = c.animator.Watch(owner, window, func(w *animator.Watch, cue *animator.Cursor) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if v.watch != w || v.control.Stopping {
+			return
+		}
+		if cue != nil && (cue.X != v.display.X || cue.Y != v.display.Y) {
+			return
+		}
+		v.display.Motion = cue
+		v.display.Point = cue != nil
+		c.changed()
+	})
 }
 
 // While observing there is no live thumbnail to notify us if the target
@@ -331,6 +363,7 @@ func (c *computerViews) removeLocked(v *visualTurn) {
 	c.changed()
 }
 func (c *computerViews) finishLocked(v *visualTurn, tail bool) {
+	c.clearCursorLocked(v)
 	c.animator.Post(map[string]any{"method": "clear", "owner": v.event.Generation + "/" + v.event.Session + "/" + v.event.Turn})
 	if !tail || v.control.Stopping || v.control.Observing || v.expired {
 		c.removeLocked(v)
@@ -423,8 +456,7 @@ func (c *computerViews) visual(ctx context.Context, e automation.VisualEvent) {
 			return
 		}
 		if v.display.WindowID != e.WindowID || v.display.PID != f.pid || v.created != target.Created {
-			v.display.Point = false
-			v.fallback = false
+			c.clearCursorLocked(v)
 			v.created = target.Created
 			v.display.WindowID = e.WindowID
 			v.display.PID = f.pid
@@ -522,27 +554,30 @@ func (c *computerViews) visual(ctx context.Context, e automation.VisualEvent) {
 	v.frame = f
 	v.display.X = x
 	v.display.Y = y
+	c.watchCursorLocked(v, owner, window)
+	v.display.Motion = nil
 	v.display.Point = true
 	v.fallback = false
 	if v.pointer != nil {
 		v.pointer.Stop()
 	}
-	v.pointer = time.AfterFunc(30*time.Second, func() {
+	var expiry *time.Timer
+	expiry = time.AfterFunc(30*time.Second, func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		v.display.Point = false
-		v.fallback = false
+		if v.pointer != expiry {
+			return
+		}
+		c.clearCursorLocked(v)
 		c.changed()
 	})
-	c.changed()
+	v.pointer = expiry
 	c.mu.Unlock()
 	err := c.animator.Send(ctx, map[string]any{"method": "point", "owner": owner, "window": window, "timeoutMs": 350, "pointer": map[string]any{"x": x, "y": y, "gesture": e.Gesture}})
-	if err != nil && !errors.Is(err, animator.ErrPending) {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if c.turns[e.Session] == v && v.display.WindowID == e.WindowID && v.display.Point {
-			v.fallback = true
-			c.changed()
-		}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if v.pointer == expiry && v.display.Motion == nil {
+		v.fallback = err != nil && !errors.Is(err, animator.ErrPending)
+		c.changed()
 	}
 }

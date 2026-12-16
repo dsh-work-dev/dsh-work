@@ -12,11 +12,14 @@ for (const directory of [".research", ".evolve"]) {
 const leakPatterns = [
   {
     label: "internal RED E-67 identifier",
-    args: ["grep", "-in", "e67", "--", ".", ":!.agents/skills/red", ":!scripts/check-public-content.mjs"],
+    // An npm integrity digest can contain an arbitrary three-character substring.
+    args: ["grep", "-IinE", "-e", "e67", "--and", "--not", "-e",
+      '^[[:space:]]*"integrity": "sha(256|384|512)-[A-Za-z0-9+/]+=*",?[[:space:]]*$',
+      "--", ".", ":!.agents/skills/red", ":!scripts/check-public-content.mjs"],
   },
   {
     label: "internal RED record reference (E-NN / R-NN)",
-    args: ["grep", "-nE", "(^|[^A-Za-z0-9])[RE]-[0-9]{1,3}([^A-Za-z0-9]|$)", "--", ".", ":!*.json", ":!*.lock", ":!*package-lock*", ":!LICENSE", ":!.agents/skills/red", ":!scripts/check-public-content.mjs"],
+    args: ["grep", "-InE", "(^|[^A-Za-z0-9])[RE]-[0-9]{1,3}([^A-Za-z0-9]|$)", "--", ".", ":!*.json", ":!*.lock", ":!*package-lock*", ":!LICENSE", ":!.agents/skills/red", ":!scripts/check-public-content.mjs"],
   },
 ];
 for (const { label, args } of leakPatterns) {

@@ -28,9 +28,13 @@ if [[ -z "$dmg" && "$engine" != official ]]; then
   fi
   export DSH_WORK_CEF_MAC_PUBLICATION="$(realpath "$DSH_WORK_CEF_MAC_PUBLICATION")"
 fi
-if [[ ! -f tools/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js ]]; then
+pin=$(node -p "require('./tools/dsh/package.json').dependencies['@deepseek-ai/dsh']")
+if [[ ! -f tools/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js ||
+      ! -f tools/dsh/node_modules/@deepseek-ai/dsh/package.json ||
+      $(node -p "require('./tools/dsh/node_modules/@deepseek-ai/dsh/package.json').version") != "$pin" ]]; then
   npm ci --prefix tools/dsh --ignore-scripts --no-audit --no-fund
 fi
+echo "Computer Agent runtime: DSH $pin"
 wails3 task frontend:build
 # The instrumented bundle has its own identity and cannot become active.
 # Leave only the log. Wails owns the main thread once per native process.

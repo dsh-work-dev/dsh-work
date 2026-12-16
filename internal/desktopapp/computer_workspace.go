@@ -134,6 +134,6 @@ func (p *workspaceComputerView) apply(d computerDisplay) {
 		if p.panel == nil {
 			p.panel = computerpreview.New(p.app, p.window, p.assets, func(action string) { p.send(p.current, action) })
 		}
-		p.panel.Update(computerpreview.State{WindowID: d.WindowID, PID: d.PID, X: d.X, Y: d.Y, HasPoint: d.Point, Locale: d.Locale, App: d.App})
+		p.panel.Update(computerpreview.State{WindowID: d.WindowID, PID: d.PID, X: d.X, Y: d.Y, HasPoint: d.Point, Motion: d.Motion, Locale: d.Locale, App: d.App})
 	}
 }

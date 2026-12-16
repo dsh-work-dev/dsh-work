@@ -6,6 +6,8 @@ type platform struct{}
 
 func (*Panel) update() {}
 
+func (*Panel) moveMarker() {}
+
 func (*Panel) hide() {}
 
 func (*Panel) close() {}

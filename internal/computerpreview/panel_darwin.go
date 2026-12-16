@@ -10,6 +10,7 @@ package computerpreview
 void* workPreviewNew(void*, uintptr_t, void*, int, double, double, double, double);
 void workPreviewUpdate(void*, uint32_t, uint32_t, double, double, double, const char*, const char*, const char*, const char*, const char*);
 void workPreviewHide(void*);
+void workPreviewPointer(void*, double, double, int);
 void workPreviewClose(void*);
 */
 import "C"
@@ -72,6 +73,19 @@ func (p *Panel) update() {
 	}
 	C.workPreviewUpdate(n.window, C.uint32_t(s.WindowID), C.uint32_t(s.PID), C.double(s.X), C.double(s.Y), C.double(s.Zoom),
 		labels[0], labels[1], labels[2], labels[3], labels[4])
+	if s.pressed {
+		p.moveMarker()
+	}
+}
+
+func (p *Panel) moveMarker() {
+	if p.native.window != nil {
+		var pressed C.int
+		if p.state.pressed {
+			pressed = 1
+		}
+		C.workPreviewPointer(p.native.window, C.double(p.state.X), C.double(p.state.Y), pressed)
+	}
 }
 
 func (p *Panel) hide() {

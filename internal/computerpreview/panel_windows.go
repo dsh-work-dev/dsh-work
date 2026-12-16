@@ -253,7 +253,18 @@ func (p *Panel) layout(force bool) {
 		}
 	}
 	w32.InvalidateRect(n.hwnd, nil, false)
-	n.markerFor(p.state, p.icon)
+	p.moveMarker()
+}
+
+func (p *Panel) moveMarker() {
+	icon := p.icon
+	if p.state.pressed {
+		icon.Width *= .86
+		icon.Height *= .86
+		icon.Hotspot.X *= .86
+		icon.Hotspot.Y *= .86
+	}
+	p.native.markerFor(p.state, icon)
 }
 
 func panelProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {

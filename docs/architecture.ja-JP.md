@@ -40,7 +40,7 @@ Per-user daemon (Go + Wails, --daemon)
 | `internal/lifecycle` | ウィンドウクローズ／終了ポリシー、終了前検査、`Capabilities` マトリクス、型付き `ErrorCode` 語彙 |
 | `internal/supervisor` | プラットフォーム非依存の Worker プロセス監視契約 |
 | `internal/platform` | OS アダプター（`windows`: Job Objects、名前付きパイプ、アトミック置換、`mac`: Unix ソケット、Mach ピア認証、LaunchAgent、`supervisor_darwin.go` / `runtime_darwin.go` による直接プロセスグループ監視、`linux`: 共通契約） |
-| `internal/dshadapter` | DSH 起動（`MinimumVersion` = `0.3.0-rc.2`、`BundledRuntimeVersion` = `0.3.0-rc.2`）、Node エンジンチェック（`^24.22.3 \|\| >=26.13.1`）、準備完了判定、プロファイル／プラグイン CLI 文法、失敗原因特定 |
+| `internal/dshadapter` | DSH 起動（`MinimumVersion` = `0.3.0-rc.2`、`BundledRuntimeVersion` = `0.3.0-rc.3`）、Node エンジンチェック（`^24.22.3 \|\| >=26.13.1`）、準備完了判定、プロファイル／プラグイン CLI 文法、失敗原因特定 |
 | `internal/dshmanager` | ランタイムカタログ、プロファイル、プラグイン操作、バージョンスナップショット、`state.json` および `.dsh-work/` 永続化 |
 | `internal/acquisition` | 再開可能な HTTP `Range`/`If-Range` `.part` ダウンロード（`verified_download.go`）、SHA-256 検証、`StallTimeout` ミラーフェイルオーバー、ステージング、およびアトミック公開 |
 | `internal/workspacecontext` | 世代単位の DSH Workspace コンテキスト |

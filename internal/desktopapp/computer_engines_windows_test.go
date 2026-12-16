@@ -149,12 +149,13 @@ func testLiveComputerViews(t *testing.T, engine, observation string) {
 		t.Helper()
 		raw := worker.CallFor(t, "owned-step", "owned", "&op="+op)
 		var result struct {
-			Approvals int
-			Failed    *bool
-			Output    string
-			Image     bool
+			Approvals  int
+			Introduced bool
+			Failed     *bool
+			Output     string
+			Image      bool
 		}
-		if err := json.Unmarshal([]byte(raw), &result); err != nil || result.Failed == nil || *result.Failed || engine == "official" && result.Approvals != 1 {
+		if err := json.Unmarshal([]byte(raw), &result); err != nil || result.Failed == nil || *result.Failed || engine == "official" && (!result.Introduced || result.Approvals != 1) {
 			t.Fatalf("%s: %s", op, raw)
 		}
 		if op == "observe" {
@@ -227,7 +228,11 @@ func testLiveComputerViews(t *testing.T, engine, observation string) {
 			switch e.Kind {
 			case "point":
 				points++
-				if e.WindowID != w.WindowID || e.X != 450 || points <= 2 && e.Y != 300 || points == 3 && (engine == "auv" && e.Y != 300 || engine == "official" && (e.Y < 400 || e.Y > 590)) {
+				wantX := 450.0
+				if points == 2 {
+					wantX = 360
+				}
+				if e.WindowID != w.WindowID || e.X != wantX || points <= 2 && e.Y != 300 || points == 3 && (engine == "auv" && e.Y != 300 || engine == "official" && (e.Y < 400 || e.Y > 590)) {
 					t.Fatalf("unexpected point: %+v", e)
 				}
 				t.Logf("%s: (%.0f,%.0f)", e.Action, e.X, e.Y)

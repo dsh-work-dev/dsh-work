@@ -196,12 +196,13 @@ func TestMacAgentViews(t *testing.T) {
 				t.Helper()
 				raw := call("owned-step", "&op="+op)
 				var result struct {
-					Approvals int
-					Failed    *bool
-					Output    string
-					Image     bool
+					Approvals  int
+					Introduced bool
+					Failed     *bool
+					Output     string
+					Image      bool
 				}
-				if json.Unmarshal([]byte(raw), &result) != nil || result.Failed == nil || *result.Failed || engine == "official" && result.Approvals != 1 {
+				if json.Unmarshal([]byte(raw), &result) != nil || result.Failed == nil || *result.Failed || engine == "official" && (!result.Introduced || result.Approvals != 1) {
 					t.Fatalf("%s: %s", op, raw)
 				}
 				if op == "observe" && (engine == "official" && !strings.Contains(result.Output, "observed 640 400") && !strings.Contains(result.Output, "observed 320 200") || engine == "auv" && !result.Image) {

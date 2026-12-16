@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"io/fs"
 	"math"
+	"time"
 
+	"github.com/local/dsh-work/internal/animator"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -17,6 +19,8 @@ type State struct {
 	PID         uint32
 	X, Y        float64
 	HasPoint    bool
+	Motion      *animator.Cursor
+	pressed     bool
 	Locale, App string
 	Zoom        float64
 }
@@ -48,6 +52,7 @@ type Panel struct {
 	icon   pointerInfo
 	native platform
 	closed bool
+	frame  *time.Timer
 }
 
 func New(_ *application.App, owner *application.WebviewWindow, assets fs.FS, action func(string)) *Panel {
@@ -87,11 +92,81 @@ func (p *Panel) Update(s State) {
 		p.Hide()
 	}
 	p.state = s
+	p.sampleMotion()
 	p.update()
+}
+
+// DWM and ScreenCaptureKit cannot host the web app's React overlay. Sample
+// its native PointerCue locally: no per-frame IPC, input or extra captures.
+func (p *Panel) sampleMotion() {
+	s := &p.state
+	m := s.Motion
+	if m == nil || !s.HasPoint {
+		return
+	}
+	elapsed := max(0, float64(time.Now().UnixMilli())-m.StartedAt)
+	s.X, s.Y, s.pressed = m.ToX, m.ToY, false
+	if m.ReducedMotion {
+		return
+	}
+	// Match dsh-cua-animations' travel, contact and drag phases. Reopening
+	// a preview joins an in-progress slide rather than replaying the click.
+	t := elapsed - m.TravelMs
+	switch {
+	case t < 0:
+		s.X, s.Y = glide(m.FromX, m.FromY, m.X, m.Y, elapsed/m.TravelMs)
+	case m.ToX != m.X || m.ToY != m.Y:
+		progress := (t - 275) / max(60, m.DragMs)
+		if progress >= 1 {
+			return
+		}
+		s.X, s.Y = glide(m.X, m.Y, m.ToX, m.ToY, max(0, progress))
+		s.pressed = true
+	case m.Clicks > 0:
+		if m.Clicks > 1 && t >= 75+m.HoldMs {
+			t -= 135 + m.HoldMs
+		}
+		if t >= 75+m.HoldMs {
+			return
+		}
+		s.pressed = t >= 0
+	default:
+		return
+	}
+	if p.frame == nil {
+		p.frame = time.AfterFunc(time.Second/60, func() {
+			application.InvokeAsync(func() {
+				p.frame = nil
+				if p.closed || p.state.Motion == nil {
+					return
+				}
+				p.sampleMotion()
+				p.moveMarker()
+			})
+		})
+	}
+}
+
+// The animator's cubic-bezier(.2, 0, .2, 1), evaluated at wall-clock progress.
+func glide(x, y, toX, toY, progress float64) (float64, float64) {
+	lo, hi := 0., 1.
+	for range 12 {
+		u := (lo + hi) / 2
+		if .6*u*(1-u)+u*u*u < progress {
+			lo = u
+		} else {
+			hi = u
+		}
+	}
+	f := lo * lo * (3 - 2*lo)
+	return x + (toX-x)*f, y + (toY-y)*f
 }
 
 func (p *Panel) Hide() {
 	if !p.closed {
+		if p.frame != nil && p.frame.Stop() {
+			p.frame = nil
+		}
 		p.state = State{}
 		p.hide()
 	}
