@@ -66,7 +66,7 @@ func (b *Bridge) Assets(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/__work/embedded-browser.js" && b.EmbeddedBrowserVersion == EmbeddedBrowserRuntime {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		if r.Method != "HEAD" {
-			io.WriteString(w, embeddedBrowserScript)
+			io.WriteString(w, "globalThis.__DSH_WORK_EMBEDDED_VERSION__='"+EmbeddedBrowserRuntime+"';\n"+embeddedBrowserScript)
 		}
 		return
 	}

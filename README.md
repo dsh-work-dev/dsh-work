@@ -14,7 +14,7 @@ DSH Work is a local-first desktop host for [DeepSeek Harness (DSH)](https://gith
 
 ## Quick start
 
-Check `toolchain.lock.json` for pinned tool versions (Go 1.25.14, Wails v3.0.0-beta.16, Node.js >= 24.9.0, npm >= 11).
+Check `toolchain.lock.json` for pinned tool versions (Go 1.25.14, Wails v3.0.0-beta.16, Node.js ^24.22.3 || >=26.13.1, npm >= 11).
 
 ```bash
 wails3 task frontend:install

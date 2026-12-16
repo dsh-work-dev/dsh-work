@@ -6,6 +6,7 @@ import * as DiagnosticsService from "./diagnosticsservice.js";
 import * as EmbeddedBrowserService from "./embeddedbrowserservice.js";
 import * as HostService from "./hostservice.js";
 import * as LogService from "./logservice.js";
+import * as MacPermissionService from "./macpermissionservice.js";
 import * as ManagerService from "./managerservice.js";
 import * as OverviewService from "./overviewservice.js";
 import * as PetSettingsService from "./petsettingsservice.js";
@@ -18,6 +19,7 @@ export {
     EmbeddedBrowserService,
     HostService,
     LogService,
+    MacPermissionService,
     ManagerService,
     OverviewService,
     PetSettingsService,

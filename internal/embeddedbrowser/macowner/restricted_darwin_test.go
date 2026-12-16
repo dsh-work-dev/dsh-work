@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/local/dsh-work/internal/dshadapter"
 	"github.com/local/dsh-work/internal/supervisor"
 	"github.com/local/dsh-work/internal/workeripc"
 )
@@ -121,7 +122,7 @@ throw Error('execve unexpectedly returned');`
 			t.Fatal(ctx.Err())
 		}
 		d := w.Diagnostics()
-		if d.Exit.Code != 0 || !strings.Contains(d.StdoutTail, "0.2.2-rc.5") {
+		if d.Exit.Code != 0 || !strings.Contains(d.StdoutTail, dshadapter.BundledRuntimeVersion) {
 			t.Fatalf("fixed DSH version failed: %+v", d)
 		}
 		if err = w.WaitEmpty(ctx); err != nil {

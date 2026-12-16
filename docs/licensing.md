@@ -1,4 +1,4 @@
-English | [简体中文](zh-CN/licensing.md) | [日本語](ja-JP/licensing.md)
+English | [简体中文](licensing.zh-CN.md) | [日本語](licensing.ja-JP.md)
 
 # Licensing
 

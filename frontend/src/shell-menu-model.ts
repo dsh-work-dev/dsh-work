@@ -57,7 +57,7 @@ export type LinkTarget = "docs" | "feedback-desktop" | "feedback-dsh";
 export type MenuAction =
   | {kind: "settings"; section: SettingsSection} | {kind: "window"; action: WindowAction} | {kind: "link"; target: LinkTarget}
   | {kind: "appearance-mode"; mode: AppearanceModeChoice}
-  | {kind: "pet"} | {kind: "refresh"} | {kind: "restart"} | {kind: "quit"}
+  | {kind: "pet"} | {kind: "refresh"} | {kind: "restart"} | {kind: "quit"} | {kind: "quickstart"}
   | {kind: "update"} | {kind: "about"} | {kind: "diagnostics"} | {kind: "devtools"} | {kind: "dsh"; id: string};
 export interface MenuItem { type: "item"; key: string; label: string; enabled: boolean; checked?: boolean; keys?: string[]; hint?: string; action: MenuAction }
 export interface MenuSeparator { type: "separator" }
@@ -127,12 +127,13 @@ export function buildMenus(state: MenuState, t: (key: string) => string): Menu[]
       {...host("showPet", {kind: "pet"}, !state.busy && state.pet.ready), checked: state.pet.visible},
     ]},
     {id: "settings", label: t("shell.menu.settings"), badge: false, items: [
-      {...host("openSettings", {kind: "settings", section: "settings"}), key: "settings.settings", keys: mac ? ["⌘", ","] : ["Ctrl", "+", ","]},
+      {...host("openSettings", {kind: "settings", section: "themes"}), key: "settings.settings", keys: mac ? ["⌘", ","] : ["Ctrl", "+", ","]},
       separator,
       dsh("settings.open"),
     ]},
     {id: "help", label: t("shell.menu.help"), badge: state.updatePhase === "ready", items: [
       host("docs", {kind: "link", target: "docs"}), dsh("shortcuts.open"),
+      {type: "item", key: "quickStart", label: t("general.quickStart"), enabled: true, action: {kind: "quickstart"}},
       separator,
       host("feedbackDesktop", {kind: "link", target: "feedback-desktop"}),
       host("feedbackDsh", {kind: "link", target: "feedback-dsh"}),

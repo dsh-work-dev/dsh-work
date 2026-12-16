@@ -171,6 +171,18 @@ func (s *Store) Page(surface string) (instance, current string, visible bool, ok
 	return value.instance, value.current, value.visible, true
 }
 
+// Pending reports whether the active conversation needs a response in this page.
+func (s *Store) Pending(surface string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.pages[surface]
+	if p == nil {
+		return false
+	}
+	_, pending := p.interactions[p.current]
+	return pending
+}
+
 func (s *Store) removePageLocked(surface string, current *page) {
 	sessionIDs := make([]string, 0, len(current.interactions))
 	for sessionID := range current.interactions {

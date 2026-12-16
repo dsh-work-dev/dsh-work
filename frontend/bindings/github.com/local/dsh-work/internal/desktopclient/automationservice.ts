@@ -39,6 +39,10 @@ export function ClearBrowserLaunch(id: string): $CancellablePromise<automation$0
     return $Call.ByID(3344370071, id);
 }
 
+export function ComputerViewAction(id: string, action: string): $CancellablePromise<void> {
+    return $Call.ByID(4118683913, id, action);
+}
+
 export function ConfigureBrowserLaunch(id: string): $CancellablePromise<automation$0.Snapshot> {
     return $Call.ByID(3244074192, id);
 }

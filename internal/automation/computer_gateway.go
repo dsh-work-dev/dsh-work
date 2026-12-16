@@ -78,6 +78,9 @@ type ComputerGatewayConfig struct {
 }
 
 func (c ComputerGatewayConfig) supports(engine string) bool {
+	if engine == "official" {
+		return false
+	}
 	return c.Factory != nil && c.Inspect != nil && (c.SupportsEngine == nil || c.SupportsEngine(engine))
 }
 
@@ -114,6 +117,7 @@ type computerGateway struct {
 	config         ComputerGatewayConfig
 	owner          Request
 	lease          *entry
+	visualSequence uint64
 	serial         chan struct{}
 	grants         map[string]bool
 	denied         map[string]bool
@@ -855,6 +859,8 @@ func (s *Service) executeComputerPermit(ctx context.Context, r Request) (any, er
 	if r.Tool != "computer_windows" {
 		g.observation = nil
 	}
+	g.visualSequence++
+	sequence, runCtx := g.visualSequence, g.runCtx
 	s.publishLocked()
 	s.mu.Unlock()
 	defer func() {
@@ -870,7 +876,19 @@ func (s *Service) executeComputerPermit(ctx context.Context, r Request) (any, er
 	raw := r
 	raw.Tool = computerRawTool(r.Tool)
 	raw.Arguments = args
-	value, err := s.executeOwned(ctx, raw)
+	var point func(context.Context, ComputerPoint) error
+	visual := VisualEvent{
+		Generation: r.Generation, Engine: engine, Session: r.Session, Turn: r.Turn, Lifetime: r.Lifetime,
+		Title: r.Title, App: p.target.App, WindowID: p.target.WindowID, PID: p.target.PID, Action: r.Tool, Sequence: sequence,
+	}
+	if engine == "auv" && (r.Tool == "computer_click" || r.Tool == "computer_scroll") {
+		point = s.auvPointer(r, p.target, visual)
+		defer func() {
+			visual.Kind = "settled"
+			s.showVisual(runCtx, visual)
+		}()
+	}
+	value, err := s.executeOwnedWithPoint(ctx, raw, point)
 	if err != nil {
 		return nil, err
 	}
@@ -918,10 +936,25 @@ func (s *Service) executeComputerPermit(ctx context.Context, r Request) (any, er
 			}
 		}
 		s.mu.Lock()
-		if s.computerValidLocked(r) {
+		accepted := s.computerValidLocked(r) && sameComputerOwner(g.owner, r) && g.lease != nil && !g.lease.revoked
+		if accepted {
 			g.observation = &computerObservation{target: p.target, snapshot: sid, elements: elements, bounds: computerBounds(content), width: computerDimension(content, "screenshot_width"), height: computerDimension(content, "screenshot_height"), at: time.Now()}
+			if engine == "auv" {
+				end := visual
+				end.Kind = "ended"
+				g.lease.visualEnd = &end
+			}
 		}
 		s.mu.Unlock()
+		if !accepted {
+			return nil, ErrRevoked
+		}
+		if engine == "auv" {
+			visual.Kind = "access"
+			s.showVisual(runCtx, visual)
+			visual.Kind = "settled"
+			s.showVisual(runCtx, visual)
+		}
 		// MCP's human-readable tree omits its structured snapshot credential.
 		// Publish the complete next-action contract in model-visible text too.
 		m := value.(map[string]any)
@@ -1152,7 +1185,7 @@ func (s *Service) ComputerTurn(r Request) (map[string]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	g := s.computer
-	if g == nil || r.Generation != s.state.Generation || r.Session == "" || r.Lifetime == "" || r.Turn == "" {
+	if g == nil || s.state.ComputerEngine == "official" || r.Generation != s.state.Generation || r.Session == "" || r.Lifetime == "" || r.Turn == "" {
 		return nil, ErrRevoked
 	}
 	c := g.sessions[r.Session]

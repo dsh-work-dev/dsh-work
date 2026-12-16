@@ -32,11 +32,12 @@ type Config struct {
 	Resolve    func(context.Context, string) (Runtime, error)
 }
 type envelope struct {
-	Kind   string          `json:"kind"`
-	ID     uint64          `json:"id"`
-	Result json.RawMessage `json:"result"`
-	Error  string          `json:"error"`
-	Fatal  bool            `json:"fatal,omitempty"`
+	Kind   string                    `json:"kind"`
+	ID     uint64                    `json:"id"`
+	Result json.RawMessage           `json:"result"`
+	Error  string                    `json:"error"`
+	Fatal  bool                      `json:"fatal,omitempty"`
+	Point  *automation.ComputerPoint `json:"point,omitempty"`
 }
 type resource struct {
 	ctx         context.Context
@@ -192,7 +193,7 @@ func (r *resource) receive() {
 				r.fail(errors.New("COMPUTER_DUPLICATE_READY"))
 				return
 			}
-		case "result":
+		case "result", "point":
 			if m.Fatal {
 				r.fail(errors.New(m.Error))
 			}
@@ -212,6 +213,10 @@ func (r *resource) receive() {
 	}
 }
 func (r *resource) Execute(ctx context.Context, tool string, args map[string]any) (any, error) {
+	return r.ExecuteWithPoint(ctx, tool, args, nil)
+}
+
+func (r *resource) ExecuteWithPoint(ctx context.Context, tool string, args map[string]any, point func(context.Context, automation.ComputerPoint) error) (any, error) {
 	if e := ctx.Err(); e != nil {
 		return nil, e
 	}
@@ -227,29 +232,56 @@ func (r *resource) Execute(ctx context.Context, tool string, args map[string]any
 	r.pending[id] = ch
 	r.mu.Unlock()
 	defer func() { r.mu.Lock(); delete(r.pending, id); r.mu.Unlock() }()
-	if e := r.write(map[string]any{"kind": "call", "id": id, "tool": tool, "arguments": args}); e != nil {
+	if e := r.write(map[string]any{"kind": "call", "id": id, "tool": tool, "arguments": args, "observePoint": point != nil}); e != nil {
 		r.fail(e)
 		return nil, e
 	}
-	select {
-	case m := <-ch:
-		if ctx.Err() != nil {
+	timer := time.NewTimer(35 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case m := <-ch:
+			if ctx.Err() != nil {
+				if m.Kind == "point" {
+					r.fail(ctx.Err())
+				}
+				return nil, ctx.Err()
+			}
+			if m.Kind == "point" {
+				if point == nil || m.Point == nil {
+					r.fail(errors.New("COMPUTER_ADAPTER_INVALID_POINT"))
+					return nil, r.failure()
+				}
+				if err := point(ctx, *m.Point); err != nil {
+					r.fail(err)
+					return nil, err
+				}
+				point = nil
+				if ctx.Err() != nil || r.ctx.Err() != nil {
+					r.fail(automation.ErrRevoked)
+					return nil, automation.ErrRevoked
+				}
+				if err := r.write(map[string]any{"kind": "resume", "id": id}); err != nil {
+					r.fail(err)
+					return nil, err
+				}
+				continue
+			}
+			if m.Error != "" {
+				return nil, errors.New(m.Error)
+			}
+			var v any
+			e := json.Unmarshal(m.Result, &v)
+			return v, e
+		case <-ctx.Done():
+			r.fail(ctx.Err())
 			return nil, ctx.Err()
+		case <-r.done:
+			return nil, r.failure()
+		case <-timer.C:
+			r.fail(errors.New("COMPUTER_ACTION_TIMEOUT"))
+			return nil, r.failure()
 		}
-		if m.Error != "" {
-			return nil, errors.New(m.Error)
-		}
-		var v any
-		e := json.Unmarshal(m.Result, &v)
-		return v, e
-	case <-ctx.Done():
-		r.fail(ctx.Err())
-		return nil, ctx.Err()
-	case <-r.done:
-		return nil, r.failure()
-	case <-time.After(35 * time.Second):
-		r.fail(errors.New("COMPUTER_ACTION_TIMEOUT"))
-		return nil, r.failure()
 	}
 }
 func (r *resource) failure() error {

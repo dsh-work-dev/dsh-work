@@ -22,9 +22,42 @@ export interface BrowserPermissionPanel {
 }
 
 export interface ComputerControlPanel {
+    "view": ComputerView;
     "state": automation$0.ComputerSnapshot;
     "locale": settings$0.Locale;
     "appearance": settings$0.Appearance;
+}
+
+/**
+ * ComputerView exposes presentation state, never an OS window handle.
+ */
+export interface ComputerView {
+    "id": string;
+    "readyToken": string;
+    "title": string;
+    "summary": string;
+    "app": string;
+    "action": string;
+    "official": boolean;
+    "observing": boolean;
+    "collapsed": boolean;
+    "canSwitch": boolean;
+    "dismissed": boolean;
+    "stopping": boolean;
+}
+
+/**
+ * MacPermissionRequest carries the workspace's localized guide copy; the
+ * native panel renders it verbatim and substitutes {application} itself.
+ */
+export interface MacPermissionRequest {
+    "kind": string;
+    "instruction": string;
+    "backLabel": string;
+    "finderLabel": string;
+    "unavailableMessage": string;
+    "settingsMessage": string;
+    "pollIntervalMs": number;
 }
 
 export interface PetHitRegion {

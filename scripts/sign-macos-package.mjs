@@ -60,6 +60,7 @@ export function signMacApplication(run, app, {identity}, jitEntitlements) {
   for (const addon of ['workeripc-mac.node', 'dsh-preview-sandbox.node']) {
     sign(run, identity, join(contents, 'MacOS', addon));
   }
+  sign(run, identity, join(contents, 'MacOS', 'dsh-cua-animator'), {executable: true});
   sign(run, identity, join(contents, 'MacOS', 'dsh-work-cli'), {executable: true});
   sign(run, identity, app, {executable: true});
   run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);

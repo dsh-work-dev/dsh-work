@@ -186,10 +186,10 @@ func TestExplicitPreparationSurvivesIntentChangesAndRetriesIndependently(t *test
 	entered := make(chan struct{}, 4)
 	release := make(chan struct{})
 	s := New(m, prepareFunc(func(ctx context.Context, c Capability, p func(Progress)) error {
-		if c == Computer && computerAttempts.Add(1) == 1 {
+		if c == AUV && computerAttempts.Add(1) == 1 {
 			return errors.New("fixture failure")
 		}
-		if c == Computer {
+		if c == AUV {
 			return nil
 		}
 		attempts.Add(1)
@@ -205,6 +205,9 @@ func TestExplicitPreparationSurvivesIntentChangesAndRetriesIndependently(t *test
 	defer s.Close()
 	s.Worker("one", true, true)
 	s.Gateway("one", true)
+	if _, e := s.SelectComputerEngine(ctx, "auv"); e != nil {
+		t.Fatal(e)
+	}
 	if attempts.Load() != 0 {
 		t.Fatal("startup prepared a disabled capability")
 	}
@@ -220,7 +223,10 @@ func TestExplicitPreparationSurvivesIntentChangesAndRetriesIndependently(t *test
 	if attempts.Load() != 1 {
 		t.Fatal("duplicate enable was not merged")
 	}
-	if _, e := enableAndInstallForTest(s, ctx, Computer, true); e != nil {
+	if _, e := s.SetEnabled(ctx, Computer, true); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := s.Retry(AUV); e != nil {
 		t.Fatal(e)
 	}
 	v := awaitState(t, s, func(v Snapshot) bool { return v.Computer.Dependency == "failed" })
@@ -241,7 +247,7 @@ func TestExplicitPreparationSurvivesIntentChangesAndRetriesIndependently(t *test
 	if v.Browser.Availability != "unavailable" {
 		t.Fatal("dependency preparation claimed execution readiness")
 	}
-	if _, e := s.Retry(Computer); e != nil {
+	if _, e := s.Retry(AUV); e != nil {
 		t.Fatal(e)
 	}
 	awaitState(t, s, func(v Snapshot) bool { return v.Computer.Dependency == "prepared" })
@@ -592,7 +598,66 @@ func TestUnselectedEngineReportsItsOwnPreparationProgress(t *testing.T) {
 	<-entered
 	v := s.Snapshot()
 	r := v.Components[0]
-	if v.ComputerEngine != "cua-driver" || v.Computer.Dependency == "preparing" || r.State != "preparing" || r.Step != "download" || r.ReceivedBytes != 42 || r.TotalBytes != 100 {
+	if v.ComputerEngine != "official" || v.Computer.Dependency == "preparing" || r.State != "preparing" || r.Step != "download" || r.ReceivedBytes != 42 || r.TotalBytes != 100 {
 		t.Fatal("engine progress was assigned to selection instead of installed component", v)
+	}
+}
+
+func TestOfficialComputerEngineExcludesLocalGatewayAndSwitchesCleanly(t *testing.T) {
+	ctx := context.Background()
+	m := managerForTest(t)
+	p := &managedPreparer{}
+	p.ready.Store(true)
+	s := New(m, p)
+	defer s.Close()
+	factoryCalled := false
+	s.ConfigureComputerGateway(ComputerGatewayConfig{
+		Inspect: func(pid uint32, hwnd uint64) (ComputerTarget, error) {
+			return ComputerTarget{PID: pid, WindowID: hwnd, App: "Test", Level: "full"}, nil
+		},
+		Factory: func(context.Context, string) (Resource, error) {
+			factoryCalled = true
+			return nil, ErrUnavailable
+		},
+	})
+	s.Worker("g1", true, true)
+	s.Gateway("g1", true)
+	if _, err := s.SetEnabled(ctx, Computer, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SelectComputerEngine(ctx, "official"); err != nil {
+		t.Fatal(err)
+	}
+	v := s.Snapshot()
+	if v.ComputerEngine != "official" || v.Computer.Availability != "available" || v.Computer.Dependency != "prepared" || len(v.ComputerTools) != 0 {
+		t.Fatalf("official engine snapshot = %+v", v)
+	}
+	if _, err := s.ComputerTurn(Request{Generation: "g1", Capability: Computer, Session: "s1", Lifetime: "l1", Turn: "t1"}); err != ErrRevoked {
+		t.Fatalf("local ComputerTurn under official engine = %v, want ErrRevoked", err)
+	}
+	if _, err := s.AuthorizeComputer(ctx, Request{Generation: "g1", Capability: Computer, Epoch: v.Computer.Epoch, Session: "s1", Lifetime: "l1", Turn: "t1", Tool: "computer_windows", Arguments: map[string]any{}}); err == nil {
+		t.Fatal("expected local AuthorizeComputer to be rejected under official engine")
+	}
+	if factoryCalled {
+		t.Fatal("local computer factory was called under official engine")
+	}
+	reloaded := New(m, p)
+	defer reloaded.Close()
+	if reloaded.Snapshot().ComputerEngine != "official" {
+		t.Fatalf("official engine did not persist across reload: %+v", reloaded.Snapshot())
+	}
+	if _, err := s.SelectComputerEngine(ctx, "auv"); err != nil {
+		t.Fatal(err)
+	}
+	v = s.Snapshot()
+	if v.ComputerEngine != "auv" || v.Computer.Availability != "available" || len(v.ComputerTools) == 0 {
+		t.Fatalf("switching from official to auv left stale state: %+v", v)
+	}
+	if _, err := s.SelectComputerEngine(ctx, "official"); err != nil {
+		t.Fatal(err)
+	}
+	v = s.Snapshot()
+	if v.ComputerEngine != "official" || len(v.ComputerTools) != 0 {
+		t.Fatalf("switching back to official left local tools registered: %+v", v)
 	}
 }

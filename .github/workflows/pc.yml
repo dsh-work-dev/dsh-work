@@ -5,83 +5,168 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      profile:
+        description: Full build, quick checks, or path-based checks for the last commit
+        type: choice
+        options: [full, quick, changes]
+        default: full
+      windows_computer_views:
+        description: Run both Agents once against the Windows installer (implies full)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 concurrency:
-  group: pc-${{ github.ref }}
+  group: pc-${{ github.event_name }}-${{ github.ref }}-${{ inputs.profile }}
   cancel-in-progress: true
 
 jobs:
-  # Keep these job names stable: main branch protection requires these contexts.
-  shared-contracts:
-    name: Shared contracts (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - windows-latest
-          - macos-latest
-          - ubuntu-latest
+  scope:
+    name: Select PC checks and verify documentation
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.checks.outputs.code }}
+      computer: ${{ steps.checks.outputs.computer }}
+      cef: ${{ steps.checks.outputs.cef }}
+      full: ${{ steps.checks.outputs.full }}
     steps:
-      - name: Check out
-        uses: actions/checkout@v5
-
-      - name: Set up Go
-        uses: actions/setup-go@v6
+      - uses: actions/checkout@v5
         with:
-          go-version: 1.25.14
-          cache: true
-          cache-dependency-path: go.sum
-
-      - name: Install Wails Linux dependencies
-        if: runner.os == 'Linux'
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Select checks
+        id: checks
+        shell: bash
+        env:
+          PROFILE: ${{ inputs.windows_computer_views && 'full' || inputs.profile }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev libsoup-3.0-dev
-
-      # Frontend checks are platform-agnostic; run them once on Ubuntu.
-      - name: Set up Node
-        if: runner.os != 'Windows'
-        uses: actions/setup-node@v5
-        with:
-          node-version: '>=24'
-          check-latest: true
-          package-manager-cache: false
-
-      - name: Verify Node and npm lock
-        if: runner.os == 'Linux'
-        run: node scripts/verify-node.mjs
-
+          # The first parent of the PR merge commit is the target branch.
+          # Compare the entire PR, including deletions and renamed files.
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) PROFILE=changes ;;
+            push) PROFILE=main ;;
+            workflow_dispatch) BASE=HEAD^ ;;
+          esac
+          paths=/dev/null
+          if [[ "$PROFILE" == changes || "$PROFILE" == main ]]; then
+            if git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null; then
+              paths="$RUNNER_TEMP/pc-paths"
+              git diff --name-only --no-renames -z "$BASE" HEAD > "$paths"
+            else
+              echo "Base unavailable in shallow checkout. Running full checks."
+              PROFILE=full
+            fi
+          fi
+          bash .github/workflows/pc-scope.sh "$PROFILE" < "$paths" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
       - name: Check public content and trilingual docs
-        if: runner.os == 'Linux'
         run: |
           node scripts/check-public-content.mjs
           node scripts/check-docs.mjs
 
-      - name: Test release feed promotion
-        if: runner.os == 'Linux'
-        run: bash .github/workflows/promote-feed.test.sh .github/workflows/promote-feed.sh
-
-      - name: Install frontend dependencies
-        if: runner.os == 'Linux'
-        run: npm ci --prefix frontend
-
-      - name: Frontend tests and typecheck
-        if: runner.os == 'Linux'
+  # Keep all four required check names static, including on docs-only PRs.
+  linux-contracts:
+    name: Shared contracts (ubuntu-latest)
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.code == 'true') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Propagate scope or documentation failures to the required check
+        if: needs.scope.result != 'success'
+        run: exit 1
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: 1.25.14
+          cache-dependency-path: go.sum
+      - name: Install Wails Linux dependencies
         run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev libsoup-3.0-dev
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Verify Node and npm lock
+        run: node scripts/verify-node.mjs
+      - name: Test release feed promotion
+        run: bash .github/workflows/promote-feed.test.sh .github/workflows/promote-feed.sh
+      - name: Frontend tests, typecheck and build
+        run: |
+          npm ci --prefix frontend
           npm run --prefix frontend test
           npm run --prefix frontend typecheck
+          npm run --prefix frontend build
+      - name: Test Linux packages
+        run: go test . ./cmd/... ./internal/...
+      - name: Build Linux Wails application and CLI
+        run: |
+          go build -trimpath -buildvcs=false -o bin/dsh-work .
+          go build -trimpath -buildvcs=false -o bin/dsh-work-cli ./cmd/dsh-work
 
-      - name: Go tests
-        if: runner.os != 'macOS'
-        run: go test ./internal/...
-      - name: macOS Go tests with bundled Worker IPC bridge
-        if: runner.os == 'macOS'
+  windows-contracts:
+    name: Shared contracts (windows-latest)
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: 1.25.14
+          cache-dependency-path: go.sum
+      - run: go test ./internal/...
+      - run: go build ./internal/...
+
+  macos-contracts:
+    name: Shared contracts (macos-latest)
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: 1.25.14
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Test macOS packages with the Worker IPC bridge
         run: node scripts/test-macos.mjs ./internal/...
-      - name: Build Go packages
-        run: go build ./internal/...
+      - run: go build ./internal/...
+      - name: Check macOS app and commands without packaging
+        if: needs.scope.outputs.full != 'true'
+        run: |
+          npm ci --prefix frontend
+          npm run --prefix frontend build
+          node scripts/test-macos.mjs . ./cmd/...
+      - name: Test macOS computer preview and desktop controls
+        id: preview
+        if: needs.scope.outputs.computer == 'true'
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/mac-computer-views.log"
+          go test -tags nativefixture -count=1 -v -timeout=60s ./internal/desktopapp -run '^TestLiveMacComputerViews$' 2>&1 | tee "$log"
+          for name in panel official auv; do
+            grep -Fq -- "--- PASS: TestLiveMacComputerViews/$name (" "$log"
+          done
+
+      - name: Save macOS preview results
+        if: always() && (steps.preview.outcome == 'success' || steps.preview.outcome == 'failure')
+        uses: actions/upload-artifact@v6
+        with:
+          name: macos-computer-views
+          path: ${{ runner.temp }}/mac-computer-views.log
+          retention-days: 7
 
   macos-build:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     name: macOS arm64 Wails build
     runs-on: macos-15
     timeout-minutes: 30
@@ -102,7 +187,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v5
         with:
-          node-version: '>=24.9.0'
+          node-version: '24.22.3'
           check-latest: true
           cache: npm
           cache-dependency-path: frontend/package-lock.json
@@ -113,6 +198,9 @@ jobs:
 
       - name: Test macOS packaging contracts
         run: wails3 task release:check
+
+      - name: Install locked animator sources
+        run: npm ci --prefix tools/dsh --ignore-scripts --no-audit --no-fund
 
       - name: Download pinned macOS CEF SDK
         run: |
@@ -142,56 +230,20 @@ jobs:
       - name: Run macOS application and command Go tests
         run: node scripts/test-macos.mjs . ./cmd/...
 
-  linux-build:
-    name: Linux amd64 Wails build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - name: Check out
-        uses: actions/checkout@v5
-
-      - name: Set up Go
-        uses: actions/setup-go@v6
-        with:
-          go-version: 1.25.14
-          cache: true
-          cache-dependency-path: go.sum
-
-      - name: Install Wails Linux dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev libsoup-3.0-dev
-
-      - name: Set up Node
-        uses: actions/setup-node@v5
-        with:
-          node-version: '>=24'
-          check-latest: true
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-          package-manager-cache: false
-
-      - name: Install and build frontend assets
-        run: |
-          npm ci --prefix frontend
-          npm run --prefix frontend build
-
-      - name: Build Linux Wails application and CLI
-        run: |
-          go build -trimpath -buildvcs=false -o bin/dsh-work .
-          go build -trimpath -buildvcs=false -o bin/dsh-work-cli ./cmd/dsh-work
-
-      - name: Run Linux application and command Go tests
-        run: go test . ./cmd/...
-
   windows-build:
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
     name: Windows Wails build
     runs-on: windows-latest
     env:
+      FULL: ${{ needs.scope.outputs.full }}
+      CEF: ${{ needs.scope.outputs.cef }}
       WAILS_CLI_VERSION: v3.0.0-beta.16
     steps:
       - name: Check out
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@v6
@@ -203,7 +255,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v5
         with:
-          node-version: '>=24'
+          node-version: '24.22.3'
           check-latest: true
           cache: npm
           cache-dependency-path: frontend/package-lock.json
@@ -215,7 +267,31 @@ jobs:
       - name: Build frontend assets
         run: npm run --prefix frontend build
 
+      - name: Build Windows application and CLI without CEF
+        if: env.CEF != 'true'
+        shell: bash
+        run: |
+          go build -trimpath -buildvcs=false -o bin/dsh-work.exe .
+          go build -trimpath -buildvcs=false -o bin/dsh-work-cli.exe ./cmd/dsh-work
+
+      # The installer acceptance action also exercises these two controls.
+      - name: Test DWM preview and WebView2 controls
+        id: preview
+        if: needs.scope.outputs.computer == 'true' && !inputs.windows_computer_views
+        run: ./scripts/test-windows-computer-views.ps1 -Suite Controls -UseBuiltFrontend
+
+      - name: Save Windows control results
+        if: always() && (steps.preview.outcome == 'success' || steps.preview.outcome == 'failure')
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-computer-views
+          path: |
+            bin/computer-views/*/*/test.log
+            bin/computer-views/*/*/ui/*.html
+          retention-days: 7
+
       - name: Cache Wails CLI
+        if: env.CEF == 'true'
         id: wails-cli-cache
         uses: actions/cache@v6
         with:
@@ -223,19 +299,22 @@ jobs:
           key: wails-cli-${{ runner.os }}-${{ runner.arch }}-go-1.25.14-${{ env.WAILS_CLI_VERSION }}
 
       - name: Install Wails CLI
-        if: steps.wails-cli-cache.outputs.cache-hit != 'true'
+        if: env.CEF == 'true' && steps.wails-cli-cache.outputs.cache-hit != 'true'
         run: go install github.com/wailsapp/wails/v3/cmd/wails3@${{ env.WAILS_CLI_VERSION }}
 
       - name: Verify Wails CLI
+        if: env.CEF == 'true'
         run: wails3 version
 
       - name: Resolve NSIS version
+        if: env.FULL == 'true'
         id: nsis-version
         run: |
           $nsisVersion = (Get-Content toolchain.lock.json -Raw | ConvertFrom-Json).nsis.version
           "version=$nsisVersion" >> $env:GITHUB_OUTPUT
 
       - name: Cache NSIS
+        if: env.FULL == 'true'
         id: nsis-cache
         uses: actions/cache@v6
         with:
@@ -243,33 +322,39 @@ jobs:
           key: nsis-${{ runner.os }}-${{ runner.arch }}-${{ steps.nsis-version.outputs.version }}
 
       - name: Install NSIS
-        if: steps.nsis-cache.outputs.cache-hit != 'true'
+        if: env.FULL == 'true' && steps.nsis-cache.outputs.cache-hit != 'true'
         run: choco install nsis --version=${{ steps.nsis-version.outputs.version }} --yes --no-progress
 
       - name: Verify NSIS
+        if: env.FULL == 'true'
         run: |
           $nsisBin = Join-Path ${env:ProgramFiles(x86)} 'NSIS'
           Add-Content -Path $env:GITHUB_PATH -Value $nsisBin
           & (Join-Path $nsisBin 'makensis.exe') /VERSION
 
-      - name: Build application
-        run: |
-          node scripts/sync-version.mjs
-          ./scripts/build-windows.ps1 -Arch amd64
+      - uses: actions/setup-dotnet@v5
+        if: env.CEF == 'true'
+        with:
+          dotnet-version: '10.0.x'
 
-      - name: Test the bundled Windows CEF broker
-        timeout-minutes: 12
+      - name: Build application
+        if: env.CEF == 'true'
         run: |
           npm ci --prefix tools/dsh --ignore-scripts --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { throw 'Pinned DSH fixture installation failed' }
-          go test -v ./internal/desktopbridge -run '^TestPinned.*CompositionProjection$' -count=1
-          if ($LASTEXITCODE -ne 0) { throw 'Pinned DSH browser integration failed' }
-          ./scripts/test-windows-embedded-cef.ps1
+          node scripts/sync-version.mjs
+          ./scripts/build-windows.ps1 -Arch amd64
+
+      - name: Test the bundled animator protocol
+        if: env.CEF == 'true'
+        run: go test -count=1 ./internal/animator
 
       - name: Build per-user Windows installer
+        if: env.FULL == 'true'
         run: ./scripts/package-windows.ps1 -Arch amd64
 
       - name: Upload Windows installer
+        if: env.FULL == 'true'
         uses: actions/upload-artifact@v6
         with:
           name: dsh-work-windows-amd64-installer
@@ -277,6 +362,19 @@ jobs:
             bin/dsh-work-*-windows-amd64-installer.exe
             bin/dsh-work-*-windows-amd64-installer.exe.sha256
           if-no-files-found: error
+
+      - name: Verify computer controls in the Windows candidate
+        if: github.event_name == 'workflow_dispatch' && inputs.windows_computer_views
+        timeout-minutes: 12
+        uses: ./.github/actions/verify-computer-package
+
+      - name: Test the bundled Windows CEF broker
+        if: env.CEF == 'true'
+        timeout-minutes: 12
+        run: |
+          go test -v ./internal/desktopbridge -run '^TestPinned.*CompositionProjection$' -count=1
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned DSH browser integration failed' }
+          ./scripts/test-windows-embedded-cef.ps1
 
       - name: Run Windows Go suite
         run: go test . ./cmd/...

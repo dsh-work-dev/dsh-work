@@ -3,9 +3,11 @@ package desktopbridge
 import (
 	"errors"
 	"strings"
+
+	"github.com/local/dsh-work/internal/dshadapter"
 )
 
-const EmbeddedBrowserRuntime = "0.2.2-rc.5"
+const EmbeddedBrowserRuntime = dshadapter.BundledRuntimeVersion
 
 const embeddedBrowserGuard = "globalThis.__DSH_WORK_EMBEDDED_VERSION__ === '" + EmbeddedBrowserRuntime + "'"
 
@@ -64,7 +66,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE. */ (0,react_jsx_runtime.jsx)("svg",{width:16,height:16,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:2,strokeLinecap:"round",strokeLinejoin:"round","aria-hidden":true,children:(0,react_jsx_runtime.jsx)("path",{d:"M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"})})`
-	button := toolbar + embeddedBrowserGuard + ` && (0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip,{label:"Use for this conversation",side:"bottom",delayMs:500,children:(0, react_jsx_runtime.jsx)("button", {type:"button", className:Browser_module_css_default.tool, "aria-label":"Use for this conversation", "aria-busy":controlSelection.busy, disabled:controlSelection.busy||controlPaused, onClick:async()=>{setControlSelection({busy:true,message:"Selecting this page…",error:false});try{const value=await globalThis.__DSH_WORK_BROWSER_PROVIDER__.selectPage(tab.id);setControlSelection({busy:false,error:false,message:value.state==='waiting-for-turn'?"Page selected. Send your next message to continue.":"Page selected for this conversation."})}catch(error){const code=String(error);setControlSelection({busy:false,error:true,message:code.includes('CONTROL_DISABLED')?"Enable Browser use in Settings.":code.includes('COMPONENTS_REQUIRED')?"Install Playwright MCP in Settings > Browser.":code.includes('STOP_BEFORE_SWITCH')?"Stop browser control before choosing another page.":"Couldn't select this page. Try again."})}}, children:` + pointer + `})}),`
+	button := toolbar + embeddedBrowserGuard + ` && (0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Tooltip,{label:"Use for this conversation",side:"bottom",delayMs:500,children:(0, react_jsx_runtime.jsx)("button", {type:"button", className:Browser_module_css_default.tool, "aria-label":"Use for this conversation", "aria-busy":controlSelection.busy, disabled:controlSelection.busy||controlPaused, onClick:async()=>{setControlSelection({busy:true,message:"Selecting this page…",error:false});try{const value=await globalThis.__DSH_WORK_BROWSER_PROVIDER__.selectPage(tab.id);setControlSelection({busy:false,error:false,message:value.state==='waiting-for-turn'?"Page selected. Send your next message to continue.":"Page selected for this conversation."})}catch(error){const code=String(error);setControlSelection({busy:false,error:true,message:code.includes('CONTROL_DISABLED')?"Enable Browser use in Settings.":code.includes('COMPONENTS_REQUIRED')?"Install Playwright MCP in Settings > Browser.":code.includes('STOP_BEFORE_SWITCH')?"Stop browser control before choosing another page.":"Couldn't select this page. Try again."})}}, children:` + pointer + `})}),`
 
 	controlHook := "const[mountEpoch,setMountEpoch]=(0,react.useState)(0);"
 	controlState := controlHook + `const [controlSelection,setControlSelection]=(0,react.useState)({busy:false,message:"",error:false});`

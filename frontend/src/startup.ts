@@ -149,7 +149,7 @@ export function mountHost() {
     });
   });
 
-  const installedNode = () => selectedNode === "system" ? !!snapshot?.systemNode : !!snapshot?.nodes?.some(n => n.id === selectedNode && n.installed && n.verified);
+  const installedNode = () => selectedNode === "system" ? !!snapshot?.systemNode && !snapshot.systemNode.unsupported : !!snapshot?.nodes?.some(n => n.id === selectedNode && n.installed && n.verified && !n.unsupported);
   const installedRuntime = () => snapshot?.runtimes?.find(r => r.id === selectedRuntime && r.installed);
   const downloadableVersion = () => snapshot?.dshReleases?.some(r => r.version === selectedVersion());
   const selectedVersion = () => snapshot?.runtimes?.find(r => r.id === selectedRuntime)?.version ?? snapshot?.dshReleases?.find(r => `dsh-${r.version}` === selectedRuntime)?.version;
@@ -261,8 +261,13 @@ export function mountHost() {
         ? configuredId
         : firstSupportedInstalled ?? (newestSupportedRelease ? `dsh-${newestSupportedRelease.version}` : "");
     }
-    node.replaceChildren(new Option(`Node.js ${snapshot.systemNode?.version ?? ""} · ${t("startup.systemNode")}`, "system"));
-    for (const n of snapshot.nodes ?? []) node.add(new Option(`Node.js ${n.version}`, n.id));
+    const nodeOption = (label: string, id: string, unsupported = false) => {
+      const option = new Option(unsupported ? label + " · " + t("value.unsupportedRuntime") : label, id);
+      option.disabled = unsupported;
+      return option;
+    };
+    node.replaceChildren(nodeOption(`Node.js ${snapshot.systemNode?.version ?? ""} · ${t("startup.systemNode")}`, "system", snapshot.systemNode?.unsupported));
+    for (const n of snapshot.nodes ?? []) node.add(nodeOption(`Node.js ${n.version}`, n.id, n.unsupported));
     if (!Array.from(node.options).some(o => o.value === selectedNode)) node.add(new Option(`${selectedNode} · ${t("startup.missingComponent")}`, selectedNode));
     node.value = selectedNode;
     const versions = new Map((snapshot.runtimes ?? []).map(r => [r.id, r.version]));
@@ -364,7 +369,7 @@ export function mountHost() {
   releases.addEventListener("click", () => void action(refreshReleases));
   downloadNode.addEventListener("click", () => void action(async () => {
     snapshot = await ManagerService.InstallLatestNode();
-    const installed = snapshot.nodes?.find(n => n.version === snapshot?.latestNode?.version && n.installed && n.verified);
+    const installed = snapshot.nodes?.find(n => n.version === snapshot?.latestNode?.version && n.installed && n.verified && !n.unsupported);
     if (installed) selectedNode = installed.id;
     renderEnvironment();
     if (installedNode() && installedRuntime()) await prepareAndStart();
@@ -381,7 +386,7 @@ export function mountHost() {
     if (cancelRequested) return;
     snapshot = await ManagerService.InstallRuntime(version);
     if (!installedNode()) {
-      const installed = snapshot.nodes?.find(n => n.version === snapshot?.latestNode?.version && n.installed && n.verified);
+      const installed = snapshot.nodes?.find(n => n.version === snapshot?.latestNode?.version && n.installed && n.verified && !n.unsupported);
       if (installed) selectedNode = installed.id;
     }
     renderEnvironment();
@@ -394,11 +399,11 @@ export function mountHost() {
     }
     const needsInstallToolchain = !!bootstrapVersion && !installedRuntime() && selectedNode === "system" && !snapshot.systemNode?.npmPath;
     if (!installedNode() || needsInstallToolchain) {
-      const available = snapshot.nodes?.find(n => n.installed && n.verified);
+      const available = snapshot.nodes?.find(n => n.installed && n.verified && !n.unsupported);
       if (available) selectedNode = available.id;
       else {
         snapshot = await ManagerService.InstallLatestNode();
-        const installed = snapshot.nodes?.find(n => n.version === snapshot?.latestNode?.version && n.installed && n.verified);
+        const installed = snapshot.nodes?.find(n => n.version === snapshot?.latestNode?.version && n.installed && n.verified && !n.unsupported);
         if (installed) selectedNode = installed.id;
       }
     }

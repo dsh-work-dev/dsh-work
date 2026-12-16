@@ -59,6 +59,10 @@ try {
 
   mkdirSync(executables, { recursive: true });
   mkdirSync(resources, { recursive: true });
+  run(process.execPath, ['scripts/build-animator.mjs', '--arch', 'arm64', '--output-dir', executables]);
+  for (const name of ['WindowBorder.metal', 'dsh-cua-animations.LICENSE']) {
+    renameSync(join(executables, name), join(resources, name));
+  }
   const plist = join(contents, 'Info.plist');
   copyFileSync(join(repo, 'build/darwin/Info.plist'), plist);
   copyFileSync(join(repo, 'build/darwin/icons.icns'), join(resources, 'icons.icns'));

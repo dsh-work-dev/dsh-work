@@ -86,7 +86,7 @@ func TestLiveMacProfilePackageMaintenance(t *testing.T) {
 		return data
 	}
 	wantLock := read(lock)
-	const version = "0.2.2-rc.1"
+	const version = dshadapter.BundledRuntimeVersion
 	target := dshmanager.RunContext{RuntimeID: "fixture", Node: dshmanager.NodeSelection{Kind: dshmanager.NodeSelectionSystem},
 		Profile: dshmanager.ProfileRef{DataDirectoryID: "home", Name: "web"}}
 	resolver := runtime.NodeResolver(store)
@@ -322,7 +322,7 @@ func TestLiveMacProfilePrebuiltSources(t *testing.T) {
 	manager, err := dshmanager.New(dshmanager.Config{
 		StatePath: filepath.Join(work, "manager.json"), CommandRunner: runtime, PluginCommands: commands,
 		RuntimeInstaller: installer, NodeResolver: runtime.NodeResolver(store), ProfileCatalog: dshadapter.New(runtime),
-		Runtimes:        []dshmanager.RuntimeInfo{{ID: "fixture", Version: "0.2.2-rc.1", Path: runtime.cli}},
+		Runtimes:        []dshmanager.RuntimeInfo{{ID: "fixture", Version: dshadapter.BundledRuntimeVersion, Path: runtime.cli}},
 		DataDirectories: []dshmanager.DataDirectoryInfo{{ID: "home", Path: home, Ownership: dshmanager.DataDirectoryOwnershipDSHWork}},
 	})
 	if err != nil {

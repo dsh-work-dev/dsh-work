@@ -151,3 +151,48 @@ test('reports sign-out failure to the shell when the Remote method rejects', asy
     dispose();
   }
 });
+
+test('installs globalThis.dshOnboarding, forwards setActive, checks hasApiKey safely, and cleans up on dispose', async () => {
+  delete globalThis.dshOnboarding;
+  const {plugin, posted} = await loadPlugin();
+  const stream = accountStream();
+  const {ctx, dispose} = context(stream);
+  plugin.apply(ctx);
+  try {
+    assert.equal(typeof globalThis.dshOnboarding?.setActive, 'function');
+    assert.equal(typeof globalThis.dshOnboarding?.hasApiKey, 'function');
+
+    globalThis.dshOnboarding.setActive(true);
+    globalThis.dshOnboarding.setActive(0);
+    const onboardingMessages = posted.filter(p => p.message.type === 'dsh-work/onboarding-active');
+    assert.deepEqual(onboardingMessages, [
+      {message: {version: 1, type: 'dsh-work/onboarding-active', active: true}, origin: 'http://wails.localhost'},
+      {message: {version: 1, type: 'dsh-work/onboarding-active', active: false}, origin: 'http://wails.localhost'},
+    ]);
+
+    assert.equal(await globalThis.dshOnboarding.hasApiKey(), false);
+
+    ctx.remote.config = {get: async () => ({apiKey: 'sk-test'})};
+    assert.equal(await globalThis.dshOnboarding.hasApiKey(), true);
+
+    ctx.remote.config = {get: async () => { throw new Error('unavailable'); }};
+    assert.equal(await globalThis.dshOnboarding.hasApiKey(), false);
+  } finally {
+    dispose();
+  }
+  assert.equal('dshOnboarding' in globalThis, false);
+});
+
+test('does not install globalThis.dshOnboarding when dshDesktop is absent', async () => {
+  delete globalThis.dshOnboarding;
+  const {plugin} = await loadPlugin();
+  delete globalThis.dshDesktop;
+  const stream = accountStream();
+  const {ctx, dispose} = context(stream);
+  plugin.apply(ctx);
+  try {
+    assert.equal('dshOnboarding' in globalThis, false);
+  } finally {
+    dispose();
+  }
+});

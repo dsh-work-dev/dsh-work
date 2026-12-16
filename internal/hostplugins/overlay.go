@@ -4,12 +4,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
+
+	"gopkg.in/yaml.v3"
 )
 
 // Overlay owns the per-launch core overlay that mounts every host plugin
@@ -35,8 +39,9 @@ func NewOverlay(root, version string) *Overlay {
 
 // Prepare installs this application version's plugins and writes the patch
 // that inserts them for generation. configs holds each plugin's per-launch
-// configuration by package name (shell, account, pet).
-func (o *Overlay) Prepare(generation string, configs map[string]map[string]string) (string, error) {
+// configuration by package name (shell, account, pet). extraEntries appends
+// optional runtime-provided Cordis entries to the same launch overlay.
+func (o *Overlay) Prepare(generation string, configs map[string]map[string]string, extraEntries ...map[string]any) (string, error) {
 	if !safeGeneration.MatchString(generation) {
 		return "", errors.New("host plugin overlay needs a safe generation")
 	}
@@ -51,7 +56,7 @@ func (o *Overlay) Prepare(generation string, configs map[string]map[string]strin
 	if err != nil {
 		return "", err
 	}
-	entries := make([]any, 0, len(packageNames))
+	entries := make([]any, 0, len(packageNames)+len(extraEntries))
 	for _, name := range packageNames {
 		pkg, ok := packages[name]
 		if !ok {
@@ -61,12 +66,35 @@ func (o *Overlay) Prepare(generation string, configs map[string]map[string]strin
 		if config == nil {
 			config = map[string]string{}
 		}
+		if name == "automation" {
+			for _, override := range extraEntries {
+				if override["id"] == "cua-animations" && override["disabled"] == true {
+					config = maps.Clone(config)
+					config["officialVisuals"] = "true"
+					break
+				}
+			}
+		}
 		entries = append(entries, map[string]any{
 			"id": pkg.ID, "name": moduleURL(filepath.Join(pkg.Directory, "host.js")), "config": config,
 		})
 	}
+	var overrides []any
+	for _, entry := range extraEntries {
+		if entry == nil {
+			continue
+		}
+		if _, hasName := entry["name"]; hasName {
+			entries = append(entries, entry)
+		} else {
+			overrides = append(overrides, entry)
+		}
+	}
 	// JSON is valid YAML; the launcher consumes a patch-list overlay.
-	data, err := json.Marshal([]any{map[string]any{"insert": entries}})
+	patchList := make([]any, 0, 1+len(overrides))
+	patchList = append(patchList, map[string]any{"insert": entries})
+	patchList = append(patchList, overrides...)
+	data, err := json.Marshal(patchList)
 	if err != nil {
 		return "", err
 	}
@@ -137,4 +165,98 @@ func moduleURL(path string) string {
 		path = "/" + path
 	}
 	return (&url.URL{Scheme: "file", Path: path}).String()
+}
+
+// OfficialCUAPatch returns the Cordis patch override that synchronizes DSH
+// 0.3.0-rc.2+'s built-in dsh-web-app Computer Use toggle (`ui-cua.enabled`)
+// with DSH Work's official Computer Control setting. Unsupported platforms or
+// runtimes without dsh-web-app/cua.patch.yml return nil so startup never fails.
+func OfficialCUAPatch(runtimePath string, enabled bool) []map[string]any {
+	return officialCUAPatchForOS(runtimePath, runtime.GOOS, enabled)
+}
+
+func officialCUAPatchForOS(runtimePath, goos string, enabled bool) []map[string]any {
+	if goos != "darwin" && goos != "windows" {
+		return nil
+	}
+	path := builtInCUAPatchPath(runtimePath)
+	if path == "" {
+		return nil
+	}
+	rows := []map[string]any{
+		{"id": "ui-cua", "config": map[string]any{"enabled": enabled}},
+	}
+	if enabled && workVisualsCompatible(path) {
+		rows = append(rows, map[string]any{"id": "cua-animations", "disabled": true},
+			map[string]any{"id": "app-cast", "disabled": true})
+	}
+	return rows
+}
+
+// Replace the two matching presentation providers together. Unknown runtime
+// layouts keep their own visuals and never load a competing Work animator.
+func workVisualsCompatible(path string) bool {
+	var patches []struct {
+		Insert []struct {
+			ID     string
+			Group  bool
+			Config yaml.Node
+		}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || yaml.Unmarshal(data, &patches) != nil {
+		return false
+	}
+	for _, patch := range patches {
+		for _, group := range patch.Insert {
+			if group.ID != "cua-runtime" || !group.Group {
+				continue
+			}
+			var entries []struct{ ID, Name string }
+			if group.Config.Decode(&entries) != nil {
+				return false
+			}
+			var animator, preview bool
+			for _, e := range entries {
+				switch e.ID {
+				case "cua-animations":
+					animator = e.Name == "@deepseek-ai/dsh-cua-animations"
+				case "app-cast":
+					preview = e.Name == "@deepseek-ai/dsh-app-cast"
+				}
+			}
+			return animator && preview
+		}
+	}
+	return false
+}
+
+func builtInCUAPatchPath(runtimePath string) string {
+	if strings.TrimSpace(runtimePath) == "" {
+		return ""
+	}
+	candidates := []string{runtimePath}
+	if resolved, err := filepath.EvalSymlinks(runtimePath); err == nil && resolved != runtimePath {
+		candidates = append(candidates, resolved)
+	}
+	for _, candidate := range candidates {
+		dir := candidate
+		if info, err := os.Stat(dir); err == nil && !info.IsDir() {
+			dir = filepath.Dir(dir)
+		} else if err != nil {
+			dir = filepath.Dir(dir)
+		}
+		for range 8 {
+			cuaPatch := filepath.Join(dir, "node_modules", "@deepseek-ai", "dsh-web-app", "cua.patch.yml")
+			if info, err := os.Stat(cuaPatch); err == nil && !info.IsDir() {
+				return cuaPatch
+			}
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				break
+			}
+			dir = parent
+		}
+	}
+	return ""
 }

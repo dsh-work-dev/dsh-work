@@ -1,7 +1,7 @@
 import {Events} from "@wailsio/runtime";
 import {createEffect, createSignal, For, Show} from "solid-js";
 import {Portal} from "@solidjs/web";
-import {AutomationService, EmbeddedBrowserService, ShellService} from "../../../../bindings/github.com/local/dsh-work/internal/desktopclient";
+import {AutomationService, EmbeddedBrowserService, SettingsService, ShellService} from "../../../../bindings/github.com/local/dsh-work/internal/desktopclient";
 import type {Component, Snapshot} from "../../../../bindings/github.com/local/dsh-work/internal/automation";
 import type {InstallProgress} from "../../../../bindings/github.com/local/dsh-work/internal/embeddedbrowser/distribution/models";
 import type {BrowserPolicy} from "../../../../bindings/github.com/local/dsh-work/internal/settings";
@@ -35,6 +35,9 @@ export function BrowserPage(props: BrowserPageProps) {
     percent: 0,
   });
   const [embeddedInstallBusy, setEmbeddedInstallBusy] = createSignal(false);
+  const [linkOpenTarget, setLinkOpenTarget] = createSignal<"external" | "embedded">("external");
+  const [linkTargetBusy, setLinkTargetBusy] = createSignal(false);
+  const [linkTargetError, setLinkTargetError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [checking, setChecking] = createSignal(false);
   const [busyComponents, setBusyComponents] = createSignal<Record<string, boolean>>({});
@@ -103,7 +106,27 @@ export function BrowserPage(props: BrowserPageProps) {
     } catch {
       setStatusError(t("error.loadSettings"));
     }
+    try {
+      const settings = await SettingsService.GetSettings();
+      setLinkOpenTarget(settings?.linkOpenTarget === "embedded" ? "embedded" : "external");
+    } catch {
+      // Keep current link target when settings load fails.
+    }
     void checkComponents(false);
+  }
+
+  async function saveLinkOpenTarget(next: "external" | "embedded") {
+    if (linkTargetBusy() || !embeddedAvailable()) return;
+    setLinkTargetBusy(true);
+    setLinkTargetError("");
+    try {
+      const saved = await SettingsService.SetLinkOpenTarget(next);
+      setLinkOpenTarget(saved?.linkOpenTarget === "embedded" ? "embedded" : "external");
+    } catch {
+      setLinkTargetError(t("error.saveSettings"));
+    } finally {
+      setLinkTargetBusy(false);
+    }
   }
 
   async function runUpdate(operation: () => Promise<Snapshot>) {
@@ -313,6 +336,12 @@ export function BrowserPage(props: BrowserPageProps) {
         .catch(() => {
           // Ignore when embedded browser install state is unavailable.
         });
+      const offSettings = Events.On("settings", (event) => {
+        const raw = (event?.data as {linkOpenTarget?: unknown} | undefined)?.linkOpenTarget;
+        if (raw === "embedded" || raw === "external") {
+          setLinkOpenTarget(raw);
+        }
+      });
       const onFocusOrVis = () => {
         syncStatusSlot();
         syncConsentDialog();
@@ -322,6 +351,7 @@ export function BrowserPage(props: BrowserPageProps) {
       return () => {
         off();
         offEmbeddedInstall();
+        offSettings();
         window.removeEventListener("focus", onFocusOrVis);
         document.removeEventListener("visibilitychange", onFocusOrVis);
         if (pendingTimer) clearTimeout(pendingTimer);
@@ -456,8 +486,16 @@ export function BrowserPage(props: BrowserPageProps) {
   const activityItems = () => [...(snapshot()?.browserAccess?.activity ?? [])].reverse();
 
   const embeddedCapability = () => capabilities()?.embeddedBrowser;
+  const embeddedAvailable = () => embeddedCapability()?.available === true;
   const embeddedInstallable = () =>
     embeddedCapability()?.available === false && embeddedCapability()?.reason === "CEF_INSTALL_MISSING";
+  const effectiveLinkOpenTarget = () => (embeddedAvailable() ? linkOpenTarget() : "external");
+  const linkOpenDetail = () => {
+    if (linkTargetError()) return linkTargetError();
+    if (embeddedAvailable()) return t("browser.linkOpen.detail");
+    if (embeddedInstallable()) return t("browser.linkOpen.hintInstall");
+    return t("browser.linkOpen.hintUnavailable");
+  };
   const isEmbeddedInstalling = () => {
     const phase = embeddedInstall().phase;
     return phase === "downloading" || phase === "verifying" || phase === "extracting";
@@ -550,6 +588,34 @@ export function BrowserPage(props: BrowserPageProps) {
         </SettingsGroup>
       </Show>
       <CapabilityNotice capability="externalBrowser" />
+
+      <SettingsGroup>
+        <div id="browser-link-open-target-row">
+          <SettingRow
+            title={t("browser.linkOpen.title")}
+            detail={
+              <span id="browser-link-open-target-detail" class="setting-detail">
+                {linkOpenDetail()}
+              </span>
+            }
+            trail={
+              <select
+                id="browser-link-open-target"
+                aria-label={t("browser.linkOpen.title")}
+                value={effectiveLinkOpenTarget()}
+                disabled={!embeddedAvailable() || linkTargetBusy()}
+                onChange={(e) => {
+                  const next = e.currentTarget.value === "embedded" ? "embedded" : "external";
+                  void saveLinkOpenTarget(next);
+                }}
+              >
+                <option value="external">{t("browser.linkOpen.external")}</option>
+                <option value="embedded">{t("browser.linkOpen.embedded")}</option>
+              </select>
+            }
+          />
+        </div>
+      </SettingsGroup>
 
       <SettingsGroup>
         <Show when={snapshot() && !snapshot()!.availableProfile}>

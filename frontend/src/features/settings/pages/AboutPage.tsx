@@ -272,6 +272,18 @@ export function AboutPage(props: AboutPageProps) {
               </a>
             }
           />
+          <SettingRow
+            title={t("general.quickStart")}
+            detail={t("general.quickStartDetail")}
+            trail={
+              <Button
+                id="settings-open-quickstart"
+                onClick={() => window.dispatchEvent(new CustomEvent("dsh-work:open-quickstart"))}
+              >
+                {t("general.quickStartAction")}
+              </Button>
+            }
+          />
         </SettingsGroup>
         <p id="about-result" class="result" role="status">
           {copyStatus()}

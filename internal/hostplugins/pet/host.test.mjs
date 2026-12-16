@@ -40,19 +40,22 @@ class Response extends EventEmitter {
   body() { return this.chunks.join(''); }
 }
 
-function setup(inspectedEvents = [], sessionQuery) {
-  const routes = new Map(), listeners = new Map(), cleanups = [];
+function setup(inspectedEvents = [], customSessionQuery) {
+  const routes = new Map(), routeDefs = new Map(), listeners = new Map(), cleanups = [];
   let scheduleCleanup, attachSchedule;
   const clock = new FakeClock();
+  const defaultQuery = {
+    observeSession: async (_id, _options) => ({events: inspectedEvents, [Symbol.dispose]() {}}),
+  };
   const ctx = {
-    webServer: {register(route) { routes.set(route.path, route.handler); return () => routes.delete(route.path); }},
-    connection: {requestRejection: () => undefined},
+    webServer: {register(route) { routes.set(route.path, route.handler); routeDefs.set(route.path, route); return () => { routes.delete(route.path); routeDefs.delete(route.path); }; }},
+    connection: {isTrustedRequest: () => true},
     sessions: {list: () => [], get: () => null},
-    sessionController: {list: async () => ({items: []}), ...(sessionQuery ? {} : {inspect: async () => ({events: inspectedEvents})})},
+    sessionController: {list: async () => ({items: []})},
     sessionProjections: {snapshot: () => ({values: {}})},
     agents: {get: () => null, list: () => []},
     waterfall: async (_name, _input, fallback) => fallback(),
-    get: name => name === 'sessionQuery' ? sessionQuery : name === 'schedule' ? schedule : undefined,
+    get: name => name === 'sessionQuery' ? (customSessionQuery ?? defaultQuery) : name === 'schedule' ? schedule : undefined,
     on(name, listener) { listeners.set(name, listener); },
     effect(effect) { const cleanup = effect(); if (cleanup) cleanups.push(cleanup); },
     inject(dependencies, callback) {
@@ -67,7 +70,7 @@ function setup(inspectedEvents = [], sessionQuery) {
   const schedule = {catalog: async () => []};
   apply(ctx, {generation: 'generation-1', token: 't'.repeat(64)}, clock);
   const detachSchedule = () => { scheduleCleanup?.(); scheduleCleanup = undefined; };
-  return {routes, listeners, cleanups, clock, ctx, attachSchedule, detachSchedule};
+  return {routes, routeDefs, listeners, cleanups, clock, ctx, attachSchedule, detachSchedule};
 }
 
 function request(method, accept) {
@@ -147,18 +150,20 @@ test('quit inspection rejects a provider before its injection becomes ready', as
 });
 
 test('quit inspection preserves the authenticated route boundary', async () => {
-  const {routes, ctx} = setup();
+  const {routes, routeDefs, ctx} = setup();
+  assert.equal(routeDefs.get('/__dshwork/quit-inspection').auth, 'anonymous');
+  assert.equal(routeDefs.get('/__dshwork/pet-activity-client').auth, 'required');
   const handler = routes.get('/__dshwork/quit-inspection');
   const req = request('GET');
   req.headers['x-dsh-work-token'] = 'wrong';
   const denied = new Response();
   await handler(req, denied);
   assert.equal(denied.status, 403);
-  ctx.connection.requestRejection = () => 401;
-  const unauthenticated = new Response();
-  await handler(request('GET'), unauthenticated);
-  assert.equal(unauthenticated.status, 401);
-  ctx.connection.requestRejection = () => undefined;
+  ctx.connection.isTrustedRequest = () => false;
+  const untrusted = new Response();
+  await handler(request('GET'), untrusted);
+  assert.equal(untrusted.status, 403);
+  ctx.connection.isTrustedRequest = () => true;
   const post = new Response();
   await handler(request('POST'), post);
   assert.equal(post.status, 405);

@@ -9,7 +9,7 @@ function reportComponentReady(id) {
 }
 
 window.__ModuleLoader__.load({id: '@dsh-work/pet', factory: () => ({
-  inject: ['sessions', 'uiSession', 'uiWorkspace'],
+  inject: ['sessions', 'uiSession.sessionStatus', 'uiWorkspace'],
   apply(ctx, clock = globalThis) {
     reportComponentReady('pet');
     const origin = shellOrigin();

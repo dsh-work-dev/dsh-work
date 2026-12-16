@@ -17,7 +17,8 @@ import (
 // ShellService serves the trusted workbench shell from the UI process, which
 // owns the windows.
 type ShellService struct {
-	Open func(section string)
+	Open           func(section string)
+	PreviewCovered func(bool)
 	// ReportOpenedSession forwards the DSH frame's navigation result to the
 	// daemon with the caller window selected from Wails' trusted context.
 	ReportOpenedSession func(context.Context, string, string, string) error
@@ -246,6 +247,17 @@ func (s *ShellService) ReportSessionOpened(ctx context.Context, id, reportedErro
 		return errors.New("DSH page reporting is unavailable")
 	}
 	return s.ReportOpenedSession(ctx, window.Name(), id, reportedError)
+}
+
+// SetPreviewCovered keeps native content behind settings and modal dialogs.
+func (s *ShellService) SetPreviewCovered(ctx context.Context, covered bool) error {
+	if _, err := trustedWindow(ctx); err != nil {
+		return err
+	}
+	if s.PreviewCovered != nil {
+		s.PreviewCovered(covered)
+	}
+	return nil
 }
 
 // ReportInteraction reports pending interaction state from the framed DSH page.

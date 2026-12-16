@@ -1,4 +1,4 @@
-English | [简体中文](docs/zh-CN/COMMERCIAL.md) | [日本語](docs/ja-JP/COMMERCIAL.md)
+English | [简体中文](COMMERCIAL.zh-CN.md) | [日本語](COMMERCIAL.ja-JP.md)
 
 # Licensing Exceptions and Reservation of Rights
 

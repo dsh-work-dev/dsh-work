@@ -1,8 +1,10 @@
-//go:build !windows
+//go:build !windows && (!darwin || !cgo || server)
 
 package nativeui
 
 import "github.com/wailsapp/wails/v3/pkg/application"
+
+func RestoreWorkspace(w *application.WebviewWindow) { w.Show() }
 
 func ShowComputerOverlay(w *application.WebviewWindow, x, y int, pointer bool) {
 	w.SetPosition(x, y)

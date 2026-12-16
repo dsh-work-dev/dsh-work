@@ -12,7 +12,7 @@ import (
 	"github.com/local/dsh-work/internal/dshmanager"
 )
 
-const testDSHVersion = "0.2.1-rc.2"
+const testDSHVersion = dshadapter.BundledRuntimeVersion
 
 type preparationCommandRunner struct{ CommandExecutor }
 

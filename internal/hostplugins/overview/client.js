@@ -69,17 +69,17 @@ window.__ModuleLoader__.load({id: '@dsh-work/overview', factory: require => {
     }
     function Icon({size = 16, useSessionStatus}) {
       const state = React.useSyncExternalStore(listener => { listeners.add(listener); return () => listeners.delete(listener); }, () => badge);
+      const live = state.running && !state.pending && !state.offline;
       // Lucide LayoutDashboard v1.48.0, ISC; shape data from the app's pinned
       // lucide package (dist/esm/icons/layout-dashboard.mjs).
       return React.createElement('span', {ref: bind, style: {position: 'relative', display: 'inline-flex'}},
         typeof useSessionStatus === 'function' && React.createElement(StatusReporter, {useSessionStatus}),
-        React.createElement('svg', {width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true},
-          ...[[7, 9, 3, 3], [7, 5, 14, 3], [7, 9, 14, 12], [7, 5, 3, 16]].map(([width, height, x, y], i) => React.createElement('rect', {key: i, width, height, x, y, rx: 1}))),
-        (state.pending > 0 || state.offline || state.running) && React.createElement('span', {
-          className: !state.pending && !state.offline && state.running ? 'dsh-work-overview-pulse' : undefined,
-          style: {position: 'absolute', left: '65%', top: '-8px', minWidth: '10px', borderRadius: '8px', padding: state.pending || state.offline ? '0 3px' : '3px',
+        React.createElement('svg', {className: live ? 'dsh-work-overview-live' : undefined, width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true},
+          ...[[7, 9, 3, 3], [7, 5, 14, 3], [7, 9, 14, 12], [7, 5, 3, 16]].map(([width, height, x, y], i) => React.createElement('rect', {key: i, className: live ? `dsh-work-overview-tile dsh-work-overview-tile-${i}` : undefined, width, height, x, y, rx: 1}))),
+        (state.pending > 0 || state.offline) && React.createElement('span', {
+          style: {position: 'absolute', left: '62%', top: '-5px', minWidth: '14px', textAlign: 'center', borderRadius: '8px', padding: '0 3px',
             fontSize: '10px', lineHeight: '14px', background: state.offline && !state.pending ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-label-primary)', color: 'var(--dsw-specific-sidebar-fill)'}
-        }, state.pending > 0 ? String(Math.min(state.pending, 999)) : state.offline ? '!' : null));
+        }, state.pending > 0 ? String(Math.min(state.pending, 999)) : '!'));
     }
     const receive = event => {
       if (event.source !== window.parent || event.origin !== origin || event.data?.version !== 1) return;
@@ -113,7 +113,20 @@ window.__ModuleLoader__.load({id: '@dsh-work/overview', factory: require => {
       else if (next !== undefined) hasMainSession = true;
     });
     const css = document.createElement('style');
-    css.textContent = '@keyframes dsh-work-overview-pulse{50%{opacity:.35;transform:scale(.75)}}.dsh-work-overview-pulse{animation:dsh-work-overview-pulse 1.4s ease-in-out infinite}@media(prefers-reduced-motion:reduce){.dsh-work-overview-pulse{animation:none}}';
+    css.textContent = [
+      '@keyframes dsh-work-overview-tile{',
+      '0%,62%,100%{fill:currentColor;fill-opacity:0;stroke-opacity:.52;transform:scale(1)}',
+      '20%{fill:currentColor;fill-opacity:.36;stroke-opacity:1;transform:scale(1.07)}',
+      '42%{fill:currentColor;fill-opacity:.12;stroke-opacity:.82;transform:scale(1)}',
+      '}',
+      '.dsh-work-overview-live{overflow:visible;color:var(--dsw-alias-accent-primary,var(--dsw-alias-state-info-primary,currentColor))}',
+      '.dsh-work-overview-tile{transform-box:fill-box;transform-origin:center;animation:dsh-work-overview-tile 2.1s cubic-bezier(.4,0,.2,1) infinite}',
+      '.dsh-work-overview-tile-0{animation-delay:0s}',
+      '.dsh-work-overview-tile-1{animation-delay:.22s}',
+      '.dsh-work-overview-tile-2{animation-delay:.44s}',
+      '.dsh-work-overview-tile-3{animation-delay:.66s}',
+      '@media(prefers-reduced-motion:reduce){.dsh-work-overview-tile{animation:none;fill:currentColor;fill-opacity:.18;stroke-opacity:1}}'
+    ].join('');
     document.head.append(css);
     ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({name: 'sidebar.panellist', id: 'dsh-work-overview', order: -100, label}, Icon));
     ctx.effect(() => () => { detach(); window.removeEventListener('message', receive); unsubPanel?.(); unsubSessions?.(); css.remove(); listeners.clear(); });

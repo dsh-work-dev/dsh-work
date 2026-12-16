@@ -14,7 +14,6 @@ import {AboutPage, type AboutPageHandle} from "./pages/AboutPage";
 import {BrowserPage} from "./pages/BrowserPage";
 import {ComputerPage} from "./pages/ComputerPage";
 import {DiagnosticsPage} from "./pages/DiagnosticsPage";
-import {GeneralPage} from "./pages/GeneralPage";
 import {NotificationsPage} from "./pages/NotificationsPage";
 import {PetsPage} from "./pages/PetsPage";
 import {PluginsPage} from "./pages/PluginsPage";
@@ -33,7 +32,6 @@ export interface Settings2Handle {
   setManagedProfile: (ref: ProfileRef | undefined) => void;
   setProfileView: (view: "list" | "detail") => void;
   setBuiltinComponents: (value: unknown) => void;
-  refreshGeneral: () => Promise<boolean>;
   refreshNotifications: () => Promise<boolean>;
   refreshDiagnostics: () => Promise<void>;
   refreshAbout: () => Promise<void>;
@@ -68,7 +66,6 @@ export function mountSettings2(callbacks: {
   const [automationSnapshot, setAutomationSnapshot] = createSignal<AutomationSnapshot | undefined>(undefined);
   const [builtinComponents, setBuiltinComponents] = createSignal<unknown>(undefined);
 
-  let refreshGeneralFn: () => Promise<boolean> = async () => true;
   let refreshNotificationsFn: () => Promise<boolean> = async () => true;
   let refreshDiagnosticsFn: () => Promise<void> = async () => {};
   let refreshPetsFn: () => Promise<boolean> = async () => true;
@@ -116,15 +113,6 @@ export function mountSettings2(callbacks: {
   if (privacyHost) {
     privacyHost.replaceChildren();
     render(() => <PrivacyPage />, privacyHost);
-  }
-
-  const generalHost = document.getElementById("manager-section-settings");
-  if (generalHost) {
-    generalHost.replaceChildren();
-    render(
-      () => <GeneralPage onRegisterRefresh={(fn) => { refreshGeneralFn = fn; }} />,
-      generalHost,
-    );
   }
 
   const notificationsHost = document.getElementById("manager-section-notifications");
@@ -288,7 +276,6 @@ export function mountSettings2(callbacks: {
     setManagedProfile,
     setProfileView,
     setBuiltinComponents,
-    refreshGeneral: () => refreshGeneralFn(),
     refreshNotifications: () => refreshNotificationsFn(),
     refreshDiagnostics: () => refreshDiagnosticsFn(),
     refreshAbout: () => aboutHandle.refresh(),

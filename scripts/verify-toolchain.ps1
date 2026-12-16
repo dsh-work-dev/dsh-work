@@ -24,8 +24,9 @@ $wails = ([regex]::Match($wailsOutput, 'v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]
 if ($go -notmatch [regex]::Escape("go$($manifest.go.version)")) {
     throw "Go mismatch: expected go$($manifest.go.version), got $go"
 }
-if ($nodeVersion -lt $minimumNodeVersion) {
-    throw "Node mismatch: expected >=$($manifest.node.minimumVersion), got $node"
+$nodeCompatible = (($nodeVersion.Major -eq 24) -and ($nodeVersion -ge $minimumNodeVersion)) -or ($nodeVersion -ge [version]'26.13.1')
+if (-not $nodeCompatible) {
+    throw "Node mismatch: expected ^$($manifest.node.minimumVersion) || >=26.13.1, got $node"
 }
 $npmMajorMatch = [regex]::Match($npm, '^(?<major>\d+)\.')
 if (-not $npmMajorMatch.Success -or [int]$npmMajorMatch.Groups['major'].Value -lt [int]$manifest.packageManager.minimumMajor) {
