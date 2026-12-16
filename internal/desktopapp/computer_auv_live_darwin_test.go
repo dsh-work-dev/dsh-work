@@ -76,8 +76,8 @@ func TestLiveMacComputerAUV(t *testing.T) {
 	}
 	service := automation.New(manager, platform.NewAutomationPreparer(cache))
 	defer service.Close()
-	owner := computerRuntimeSupervisor(nil, cache).(*macComputerSupervisor)
-	owner.publication = func() (macowner.Publication, error) { return publication, nil }
+	// The fixture supplies its own verified publication outside an installed app.
+	owner := &macComputerSupervisor{cache: cache, publication: func() (macowner.Publication, error) { return publication, nil }}
 	probe := &fixtureAUVSupervisor{Adapter: owner}
 	service.ConfigureComputerGateway(automation.ComputerGatewayConfig{
 		Inspect: automation.InspectComputerTarget, Acquire: automation.AcquireComputerDesktopLease,
@@ -96,6 +96,11 @@ func TestLiveMacComputerAUV(t *testing.T) {
 		t.Fatalf("AUV tools not advertised: %+v tools=%d", state.Computer, len(state.ComputerTools))
 	}
 	target, err := automation.InspectComputerTarget(pid, window)
+	// AppKit can publish a window number before WindowServer lists it.
+	for deadline := time.Now().Add(2 * time.Second); err != nil && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+		target, err = automation.InspectComputerTarget(pid, window)
+	}
 	if err != nil || target.Title != "DSH Work AUV button fixture" || target.Level != "full" {
 		t.Fatalf("fixture is not an eligible independent macOS window: %+v %v", target, err)
 	}

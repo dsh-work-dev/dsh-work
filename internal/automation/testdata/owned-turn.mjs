@@ -81,9 +81,9 @@ export function ownedTurn(ctx,config,adapter,createUserMessage){
     if(!tools.some(t=>t.name===name))throw Error(name+' unavailable in assembled tools');
     if(tools.some(t=>auv?t.name==='cua_run_code':t.name.startsWith('my_computer_')))
       throw Error('inactive computer engine exposed tools');
-    // Move within the same Windows button so returning to the preview
+    // Move within the same button so returning to the preview
     // exercises the animator's origin as well as the scroll destination.
-    const x=op==='click' && process.platform==='win32' && ++clicks===2 ? 400 : 500;
+    const x=op==='click' && ++clicks===2 ? 400 : 500;
     let args={code:op==='click'?steps.click(x):steps[op],description:'Check the isolated acceptance window'};
     if(auv){
       args={pid:Number(config.pid),window_id:Number(config.window)};
