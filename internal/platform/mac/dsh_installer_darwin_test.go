@@ -35,7 +35,7 @@ func TestLiveMacProfileVersionApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	commands := dshadapter.NewPluginCommands()
-	args, err := commands.AllowVersion("web", "is-number@7.0.0", "0.2.2-rc.1")
+	args, err := commands.AllowVersion("web", "is-number@7.0.0", dshadapter.BundledRuntimeVersion)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestLiveMacProfileVersionApproval(t *testing.T) {
 	if err = json.Unmarshal(body, &exemptions); err != nil || len(exemptions) != 1 {
 		t.Fatalf("unexpected approval record: %s (%v)", body, err)
 	}
-	if versions := exemptions["is-number@7.0.0"]; len(versions) != 1 || versions[0] != "0.2.2-rc.1" {
+	if versions := exemptions["is-number@7.0.0"]; len(versions) != 1 || versions[0] != dshadapter.BundledRuntimeVersion {
 		t.Fatalf("incorrect approval scope: %s", body)
 	}
 	stale, err := commands.AllowVersion("web", "is-number@6.0.0", "0.2.1")
@@ -92,7 +92,7 @@ func TestLiveManagedMacDSHInstall(t *testing.T) {
 	if os.Getenv("DSH_WORK_TEST_LIVE_MAC_DSH") != "1" {
 		t.Skip("requires the signed Mac CEF fixture, pinned DSH and npm registry access")
 	}
-	const want = "0.2.2-rc.1"
+	const want = dshadapter.BundledRuntimeVersion
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

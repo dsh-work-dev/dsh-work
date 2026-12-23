@@ -109,6 +109,39 @@ ${D} [data-question-key] :is([role="radio"], [role="checkbox"])[aria-checked="tr
 ${D} [data-question-key] :is([role="radio"], [role="checkbox"])[aria-checked="true"] > :first-child {
   background-color: var(--dsh-work-marker-bg) !important; color: var(--dsh-work-marker-fg) !important; }
 `;
+/* L-shaped host window frame: title bar and left sidebar form one continuous surface,
+   while the right workspace pane is framed cleanly on its top and left inner corner
+   using the exact same --radius-group (--dsw-radius-panel) radius as Settings & Overview.
+   Mounted unconditionally for all themes (including native dsh) and scoped strictly to
+   AppFrame (:has(> [data-shell-overlay])) so dockkit/rightbar grids are never painted. */
+const LFRAME_STYLE = `
+html[data-dsh-work-lframe] div[style*="grid-template-columns"]:has(> [data-shell-overlay]) {
+  background: var(--dsw-specific-sidebar-fill) !important;
+}
+html[data-dsh-work-lframe] div[style*="grid-template-columns"]:has(> [data-shell-overlay]):not([data-sidebar-drawer]) > :nth-child(1) {
+  border-right: 0 !important;
+}
+html[data-dsh-work-lframe] div[style*="grid-template-columns"]:has(> [data-shell-overlay]):not([data-sidebar-drawer]) > :nth-child(2) {
+  background: var(--dsw-alias-bg-base) !important;
+  border-top: 1px solid var(--dsw-alias-border-l3) !important;
+  border-left: 1px solid var(--dsw-alias-border-l3) !important;
+  border-top-left-radius: var(--dsw-radius-panel, 0px) !important;
+  box-sizing: border-box !important;
+}
+html[data-dsh-work-lframe] div[style*="grid-template-columns"]:has(> [data-shell-overlay]):not([data-sidebar-drawer]) > :nth-child(3) {
+  border-top: 1px solid var(--dsw-alias-border-l3) !important;
+  box-sizing: border-box !important;
+}
+html[data-dsh-work-lframe] div[style*="grid-template-columns"]:has(> [data-shell-overlay])[data-sidebar-drawer] > :nth-child(3) {
+  background: var(--dsw-alias-bg-base) !important;
+  border-top: 1px solid var(--dsw-alias-border-l3) !important;
+  box-sizing: border-box !important;
+}
+html[data-dsh-work-lframe] div[style*="grid-template-columns"]:has(> [data-shell-overlay])[data-sidebar-drawer] > :nth-child(4) {
+  border-top: 1px solid var(--dsw-alias-border-l3) !important;
+  box-sizing: border-box !important;
+}
+`;
 // Mark the buttons and fields DSH draws as framed controls so the sheet can give
 // them the theme's control look; icon buttons, menu items and the composer keep
 // DSH's own. Each is read before it is marked, so the reading is DSH's styling.
@@ -301,9 +334,21 @@ function connectShell(ctx) {
   if (!shellOrigin || shellOrigin === 'null') return;
   const documentToken = globalThis.__DSH_WORK_EMBEDDED_VERSION__ ? decodeURIComponent((location.hash || '').slice(1).match(/(?:^|&)__dsh_work_doc=([^&]+)/)?.[1] || '') : undefined;
   const post = message => window.parent.postMessage({version: 1, ...(documentToken ? {document: documentToken} : {}), ...message}, shellOrigin);
-  // The workspace and layout services are optional: the menu keeps working
-  // without them, and the commands they serve report unavailable.
-  const services = {uiWorkspace: undefined, layout: undefined};
+  // The workspace, layout and sidebarRight services are optional: the menu and
+  // link policy keep working without them and fall back cleanly.
+  const services = {uiWorkspace: undefined, layout: undefined, sidebarRight: undefined};
+  openEmbeddedLink = url => {
+    const sr = services.sidebarRight;
+    if (typeof sr?.openTab !== 'function') return false;
+    if (typeof sr.commandTarget === 'function' && sr.commandTarget(document.activeElement) === undefined) return false;
+    try {
+      sr.openTab('browser', {params: {url}});
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  ctx.effect(() => () => { openEmbeddedLink = () => false; });
   let report = () => {};
   let pendingAppearance;
   let applyHostAppearance = () => {};
@@ -499,6 +544,10 @@ function connectShell(ctx) {
         }
         return;
       }
+      if (data.type === 'dsh-work/link-policy' && (data.target === 'external' || data.target === 'embedded')) {
+        linkOpenTarget = data.target;
+        return;
+      }
       if (data.type === 'dsh-work/modal-mask-click') {
         const modal = visibleModal();
         const mask = modal && modalMaskFor(modal);
@@ -574,8 +623,12 @@ function connectShell(ctx) {
     });
   });
 }
-// Other origins open in the system browser. DSH itself lives only in the shell
+// Other origins open in the system browser by default, or in DSH's right
+// sidebar browser tab when the host enables embedded link opening (requiring
+// the built-in browser to be available). DSH itself lives only in the shell
 // frame: same-origin new windows would be unmanaged DSH pages.
+let linkOpenTarget = 'external';
+let openEmbeddedLink = () => false;
 const recentlyOpenedExternal = new Map();
 function openExternal(raw) {
   const url = new URL(raw, location.href);
@@ -603,6 +656,7 @@ function installLinkPolicy() {
     const url = new URL(anchor.href, location.href);
     if (!globalThis.__DSH_WORK_ORIGINS__?.same(url,location.href)) {
       event.preventDefault();
+      if (linkOpenTarget === 'embedded' && !event.metaKey && !event.ctrlKey && openEmbeddedLink(url.href)) return;
       openExternal(url.href);
     } else if (isNewWindowTarget(anchor.target)) {
       event.preventDefault();
@@ -626,6 +680,16 @@ function installLinkPolicy() {
 window.__ModuleLoader__.load({id: '@dsh-work/shell', factory: () => ({
   inject: ['shortcuts'],
   apply(ctx) {
+    if (window.parent && window.parent !== window) {
+      document?.documentElement?.setAttribute?.('data-dsh-work-lframe', '');
+      if (typeof document?.createElement === 'function' && document?.head?.append) {
+        const lframeStyle = document.createElement('style');
+        lframeStyle.dataset.dshWork = 'lframe';
+        lframeStyle.textContent = LFRAME_STYLE;
+        document.head.append(lframeStyle);
+        ctx.effect(() => () => lframeStyle.remove());
+      }
+    }
     connectShell(ctx);
     installLinkPolicy();
   }

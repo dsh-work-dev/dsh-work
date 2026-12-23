@@ -1,5 +1,5 @@
 // Isolated live-test continuation. Network and model responses are replaced at
-// the transport boundary; the real rc.5 serializer reads the projected content.
+// the transport boundary; the installed DSH serializer reads the projected content.
 import fs from 'node:fs';import {createRequire} from 'node:module';
 const require=createRequire(process.argv[2]);
 const {DeepSeekAdapter,resolveAdapterOptions}=require('@deepseek-ai/dsh-llm-deepseek');
@@ -20,9 +20,9 @@ if(!line)throw Error('snapshot contract absent from final model-visible text');
 const observation=JSON.parse(line.slice('computer_observation '.length));
 if(!observation.pid||!observation.window_id||!observation.snapshot_id||!observation.click_coordinates.includes('screenshot pixels')||!observation.screenshot_width||!observation.screenshot_height)throw Error('incomplete final observation contract');
 let action;
-if(process.argv[4].startsWith('@point:')){
- const [x,y]=process.argv[4].slice(7).split(',').map(Number);
- if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||y<0||x>=observation.screenshot_width||y>=observation.screenshot_height||observation.elements.length!==0||!text.includes('AUV Windows screenshot'))throw Error('invalid AUV image-local point contract');
+if(process.argv[4]==='@center'||process.argv[4].startsWith('@point:')){
+ const [x,y]=process.argv[4]==='@center'?[Math.floor(observation.screenshot_width/2),Math.floor(observation.screenshot_height/2)]:process.argv[4].slice(7).split(',').map(Number);
+ if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||y<0||x>=observation.screenshot_width||y>=observation.screenshot_height||observation.elements.length!==0||!text.includes('AUV window screenshot'))throw Error('invalid AUV image-local point contract');
  action={x,y};
 }else{
  const matches=observation.elements.filter(x=>x.name===process.argv[4]);

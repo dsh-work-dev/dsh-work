@@ -13,14 +13,32 @@ type AutomationCapability struct {
 }
 
 type AutomationComputer struct {
-	Policy  *ComputerPolicy `json:"policy,omitempty"`
-	Enabled bool            `json:"enabled"`
-	Engine  string          `json:"engine,omitempty"`
+	DefaultView string          `json:"defaultView,omitempty"`
+	Policy      *ComputerPolicy `json:"policy,omitempty"`
+	Enabled     bool            `json:"enabled"`
+	Engine      string          `json:"engine,omitempty"`
+}
+
+func (m *Manager) SetComputerView(ctx context.Context, view string) (Values, error) {
+	if view != "preview" && view != "observe" {
+		return Values{}, failure("SETTINGS_STATE_INVALID", "Unknown computer view", "choose preview or observe")
+	}
+	if err := contextError(ctx); err != nil {
+		return Values{}, err
+	}
+	m.mu.Lock()
+	next := m.values
+	next.Automation.Computer.DefaultView = view
+	if err := m.store.Save(ctx, m.path, next); err != nil {
+		m.mu.Unlock()
+		return Values{}, err
+	}
+	return m.commit(next), nil
 }
 
 func (m *Manager) SetComputerEngine(ctx context.Context, engine string) (Values, error) {
-	if engine != "cua-driver" && engine != "auv" {
-		return Values{}, failure("SETTINGS_STATE_INVALID", "Unknown computer engine", "choose Cua Driver or AUV")
+	if engine != "official" && engine != "auv" {
+		return Values{}, failure("SETTINGS_STATE_INVALID", "Unknown computer engine", "choose official or AUV")
 	}
 	if err := contextError(ctx); err != nil {
 		return Values{}, err

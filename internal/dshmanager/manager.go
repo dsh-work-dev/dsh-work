@@ -928,10 +928,19 @@ func (m *Manager) Snapshot(ctx context.Context) (Snapshot, error) {
 	for i := range profiles {
 		applyPluginProvenance(profiles[i].Plugins, profiles[i].Ref, profiles[i].Path, provenance)
 	}
+	// Offer Node acquisition when the installed version cannot run the minimum DSH.
+	unsupportedNode := func(version string) bool {
+		return config.MinimumDSHVersion != "" && verifyRuntimeNodeCompatibility(config.RuntimeVerifier, config.MinimumDSHVersion, version) != nil
+	}
+	nodes := refreshNodes(config.Nodes)
+	for i := range nodes {
+		nodes[i].Unsupported = unsupportedNode(nodes[i].Version)
+	}
 	var systemNode *ResolvedNode
 	if config.NodeResolver != nil {
 		if resolved, err := config.NodeResolver.Resolve(ctx, NodeSelection{Kind: NodeSelectionSystem}, nil); err == nil && resolved.Version != "" {
 			resolved.Selection = NodeSelection{Kind: NodeSelectionSystem}
+			resolved.Unsupported = unsupportedNode(resolved.Version)
 			systemNode = &resolved
 		}
 	}
@@ -940,7 +949,7 @@ func (m *Manager) Snapshot(ctx context.Context) (Snapshot, error) {
 		RestorePoints:       versionPoints,
 		Runtimes:            refreshRuntimes(config.Runtimes, config.MinimumDSHVersion),
 		DSHReleases:         dshReleases,
-		Nodes:               refreshNodes(config.Nodes),
+		Nodes:               nodes,
 		SystemNode:          systemNode,
 		LatestNode:          latestNode,
 		DataDirectories:     cloneDataDirectories(config.DataDirectories),

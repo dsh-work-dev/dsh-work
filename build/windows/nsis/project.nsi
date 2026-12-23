@@ -589,6 +589,13 @@ Section "Program files" SEC_PROGRAM_FILES
     ClearErrors
     !insertmacro wails.files
     !insertmacro dshwork.cli
+    SetOutPath "$DshWorkStagingDir\animator"
+    File "${ARG_DSH_WORK_ANIMATOR_DIR}\dsh-cua-animator.exe"
+    File "${ARG_DSH_WORK_ANIMATOR_DIR}\dsh-cua-animator.exe.config"
+    File "${ARG_DSH_WORK_ANIMATOR_DIR}\dsh-cua-animations.LICENSE"
+    File "${ARG_DSH_WORK_ANIMATOR_DIR}\*.dll"
+    IfErrors packageStageFailed
+    SetOutPath "$DshWorkStagingDir"
     !ifdef ARG_DSH_WORK_CEF_DIR
         SetOutPath "$DshWorkStagingDir\embedded-cef"
         ; CEF's SET_LPAC_ACLS grants this SID on its build output, but NSIS

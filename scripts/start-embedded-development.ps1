@@ -21,7 +21,7 @@ try {
  Write-Host "[embedded] Go: $((Get-Command go).Source); Wails: $((Get-Command wails3).Source)"
  if($PrepareOnly){Write-Host 'Candidate GOFLAGS and toolchain preflight complete.';return}
  node (Join-Path $PSScriptRoot 'verify-node.mjs')
- if($LASTEXITCODE -ne 0){throw 'Node/npm preflight failed. Select Node >=24.9.0 in this ordinary terminal before starting the candidate.'}
+ if($LASTEXITCODE -ne 0){throw 'Node/npm preflight failed. Select Node ^24.22.3 || >=26.13.1 in this ordinary terminal before starting the candidate.'}
  $cef = if ($CefExecutable) { $CefExecutable } else { Join-Path $bin 'windows-cef-build/Release/dsh_cef_broker.exe' }
  if (!$Runner) {
   if (!(Test-Path -LiteralPath $cef -PathType Leaf)) { throw "Build the approved native broker first with scripts/build-windows-cef.ps1: $cef" }

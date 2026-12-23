@@ -16,7 +16,7 @@ import (
 	"github.com/local/dsh-work/internal/workspacecontext"
 )
 
-const testDSHVersion = "0.2.1-rc.2"
+const testDSHVersion = "0.3.0-rc.4"
 
 type fakeExecutor struct {
 	result CommandResult
@@ -44,7 +44,7 @@ func TestDiscoverAcceptsAnyVersionAtOrAboveMinimum(t *testing.T) {
 	if err := os.WriteFile(path, []byte("placeholder"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, version := range []string{"0.2.0-rc.2", "0.2.1-rc.2", "0.3.0"} {
+	for _, version := range []string{"0.3.0-rc.2", testDSHVersion, "0.3.0", "0.3.1"} {
 		executor := &fakeExecutor{result: CommandResult{Stdout: "dsh " + version + "\n"}}
 		adapter := New(executor)
 		adapter.SetExecutableOverride(path)
@@ -63,14 +63,14 @@ func TestDiscoverRejectsVersionsBelowMinimum(t *testing.T) {
 	if err := os.WriteFile(path, []byte("placeholder"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, version := range []string{"0.1.7-rc.2", "0.2.0-rc.1"} {
+	for _, version := range []string{"0.1.7-rc.2", "0.2.2-rc.5", "0.3.0-alpha.1"} {
 		adapter := New(&fakeExecutor{result: CommandResult{Stdout: "dsh " + version + "\n"}})
 		_, err := adapter.DiscoverPath(context.Background(), path)
 		var failure lifecycle.Failure
 		if err == nil || !asFailure(err, &failure) || failure.Code != lifecycle.ErrorDSHUnsupportedVersion {
 			t.Fatalf("DiscoverPath() with %s: expected unsupported version failure, got %v", version, err)
 		}
-		if !strings.Contains(failure.Detail, "0.2.0-rc.2") {
+		if !strings.Contains(failure.Detail, MinimumVersion) {
 			t.Fatalf("DiscoverPath() with %s: detail = %q, want the minimum version", version, failure.Detail)
 		}
 	}
@@ -112,10 +112,12 @@ func TestVerifyNodeCompatibilityUsesTheDSHReleaseEngineFloor(t *testing.T) {
 		node    string
 		wantErr bool
 	}{
-		{runtime: "0.2.1-rc.5", node: "24.2.0"},
-		{runtime: "0.2.2-rc.1", node: "24.9.0"},
-		{runtime: "0.2.2-rc.1", node: "v24.20.0"},
-		{runtime: "0.2.2-rc.1", node: "24.2.0", wantErr: true},
+		{runtime: "0.3.0-rc.2", node: "24.22.3"},
+		{runtime: "0.3.0-rc.2", node: "v24.25.0"},
+		{runtime: "0.3.0-rc.2", node: "26.13.1"},
+		{runtime: "0.3.0-rc.2", node: "24.9.0", wantErr: true},
+		{runtime: "0.3.0-rc.2", node: "25.0.0", wantErr: true},
+		{runtime: "0.3.0-rc.2", node: "26.13.0", wantErr: true},
 		{runtime: "0.3.0", node: "invalid", wantErr: true},
 	} {
 		err := adapter.VerifyNodeCompatibility(test.runtime, test.node)
@@ -124,7 +126,7 @@ func TestVerifyNodeCompatibilityUsesTheDSHReleaseEngineFloor(t *testing.T) {
 		}
 		if err != nil {
 			var failure lifecycle.Failure
-			if !asFailure(err, &failure) || failure.Code != lifecycle.ErrorRuntimeProfileIncompatible || !strings.Contains(failure.Detail, MinimumNodeVersion) {
+			if !asFailure(err, &failure) || failure.Code != lifecycle.ErrorRuntimeProfileIncompatible || !strings.Contains(failure.Detail, NodeEngineRequirement) {
 				t.Errorf("compatibility failure = %#v", err)
 			}
 		}

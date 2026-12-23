@@ -1,4 +1,4 @@
-English | [简体中文](zh-CN/branding.md) | [日本語](ja-JP/branding.md)
+English | [简体中文](branding.zh-CN.md) | [日本語](branding.ja-JP.md)
 
 # Name and Brand Use
 

@@ -245,6 +245,14 @@ func (s *AutomationService) AnswerComputerConsent(ctx context.Context, id, choic
 	return value, err
 }
 
+func (s *AutomationService) ComputerViewAction(ctx context.Context, id string, action string) error {
+	if s.Local != nil {
+		return s.Local.ComputerViewAction(ctx, id, action)
+	}
+	err := call(ctx, s.Client, "AutomationService", "ComputerViewAction", []any{id, action}, nil)
+	return err
+}
+
 func (s *AutomationService) GetComputerControl(ctx context.Context) (app.ComputerControlPanel, error) {
 	if s.Local != nil {
 		return s.Local.GetComputerControl(ctx)

@@ -48,6 +48,7 @@ export interface AutomationCapability {
 }
 
 export interface AutomationComputer {
+    "defaultView"?: string;
     "policy"?: ComputerPolicy | null;
     "enabled": boolean;
     "engine"?: string;
@@ -107,6 +108,21 @@ export interface ComputerPolicy {
     "apps": ComputerAppRule[] | null;
     "confirm": { [_ in string]?: string } | null;
 }
+
+/**
+ * LinkOpenTarget controls where external links clicked inside DSH open when
+ * the built-in browser is available.
+ */
+export enum LinkOpenTarget {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    LinkOpenExternal = "external",
+    LinkOpenEmbedded = "embedded",
+    DefaultLinkOpenTarget = "external",
+};
 
 /**
  * Locale is the dsh-work-owned language for its own chrome and settings copy.
@@ -229,8 +245,10 @@ export interface Values {
     "pet": PetPreference;
     "appearance": Appearance;
     "updateChannel": UpdateChannel;
+    "linkOpenTarget"?: LinkOpenTarget;
     "verboseLogging": boolean;
     "backgroundNoticeAcknowledged": boolean;
+    "quickStartCompleted"?: boolean;
 }
 
 /**

@@ -1,4 +1,4 @@
-English | [简体中文](zh-CN/enforcement.md) | [日本語](ja-JP/enforcement.md)
+English | [简体中文](enforcement.zh-CN.md) | [日本語](enforcement.ja-JP.md)
 
 # Responding to Suspected Infringement
 

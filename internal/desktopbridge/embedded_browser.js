@@ -1,7 +1,6 @@
 // Optional BrowserPage provider for the exact runtime projection. It owns only
 // presentation intent and observable toolbar state; Go owns native authority.
 (() => {
- globalThis.__DSH_WORK_EMBEDDED_VERSION__='0.2.2-rc.5';
  const shellOrigin=location.ancestorOrigins?.[0];if(!shellOrigin||shellOrigin==='null'||parent===window)return;
  const documentToken=decodeURIComponent(location.hash.slice(1).match(/(?:^|&)__dsh_work_doc=([^&]+)/)?.[1]||'');
  const pending=new Map();let blocked=false,layoutRevision=0,liveCover=false;

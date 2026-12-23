@@ -44,8 +44,8 @@ func embeddedConfigureManager(c *dshmanager.Config, adapter *dshadapter.Adapter)
 	if err != nil {
 		return err
 	}
-	if runtime.Version != "0.2.2-rc.5" {
-		return fmt.Errorf("CEF runtime seam requires DSH 0.2.2-rc.5; found %s", runtime.Version)
+	if runtime.Version != dshadapter.BundledRuntimeVersion {
+		return fmt.Errorf("CEF runtime seam requires DSH %s; found %s", dshadapter.BundledRuntimeVersion, runtime.Version)
 	}
 	c.Runtimes = []dshmanager.RuntimeInfo{{ID: dshmanager.DevelopmentFixtureRuntimeID, Version: runtime.Version, Path: runtime.Path, Source: dshmanager.RuntimeSourceDevelopmentFixture, Installed: true}}
 	c.DefaultRunContext = dshmanager.RunContext{RuntimeID: dshmanager.DevelopmentFixtureRuntimeID, Node: dshmanager.NodeSelection{Kind: dshmanager.NodeSelectionSystem}, Profile: dshmanager.ProfileRef{DataDirectoryID: "dsh-work", Name: dshmanager.AppProfileName}}

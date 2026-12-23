@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/coder/websocket"
+	"github.com/local/dsh-work/internal/dshadapter"
 	"io"
 	"net/http"
 	"net/url"
@@ -115,7 +116,7 @@ func webviewReady(ctx context.Context, port string) bool {
 		}
 		if dshID != 0 && !dshSent {
 			dshSent = true
-			if !send(4, "Runtime.evaluate", map[string]any{"contextId": dshID, "returnByValue": true, "expression": "Boolean(globalThis.__DSH_WORK_BROWSER_PROVIDER__?.protocolVersion === 1 && globalThis.__DSH_WORK_EMBEDDED_VERSION__ === '0.2.2-rc.5' && document.readyState === 'complete')"}) {
+			if !send(4, "Runtime.evaluate", map[string]any{"contextId": dshID, "returnByValue": true, "expression": "Boolean(globalThis.__DSH_WORK_BROWSER_PROVIDER__?.protocolVersion === 1 && globalThis.__DSH_WORK_EMBEDDED_VERSION__ === '" + dshadapter.BundledRuntimeVersion + "' && document.readyState === 'complete')"}) {
 				return false
 			}
 		}

@@ -33,12 +33,12 @@ test('Developer ID signs nested code before its containers with per-role entitle
   assert.deepEqual([...names].sort(), [
     'libcef_sandbox.dylib', frameworkName, ...helpers,
     'dsh-cef-owner', 'DSHWorkBrowser.app', 'workeripc-mac.node', 'dsh-preview-sandbox.node',
-    'dsh-work-cli', 'DSH Work.app', 'DSH Work.dmg',
+    'dsh-cua-animator', 'dsh-work-cli', 'DSH Work.app', 'DSH Work.dmg',
   ].sort());
   const before = (item, container) => assert(names.indexOf(item) < names.indexOf(container));
   before('libcef_sandbox.dylib', frameworkName);
   for (const part of [frameworkName, ...helpers, 'dsh-cef-owner']) before(part, 'DSHWorkBrowser.app');
-  for (const part of ['DSHWorkBrowser.app', 'workeripc-mac.node', 'dsh-preview-sandbox.node', 'dsh-work-cli']) {
+  for (const part of ['DSHWorkBrowser.app', 'workeripc-mac.node', 'dsh-preview-sandbox.node', 'dsh-cua-animator', 'dsh-work-cli']) {
     before(part, 'DSH Work.app');
   }
   before('DSH Work.app', 'DSH Work.dmg');
@@ -52,7 +52,7 @@ test('Developer ID signs nested code before its containers with per-role entitle
   );
   assert.deepEqual(
     signing.filter(args => args.includes('--options')).map(args => basename(args.at(-1))).sort(),
-    [...helpers, 'dsh-cef-owner', 'DSHWorkBrowser.app', 'dsh-work-cli', 'DSH Work.app'].sort(),
+    [...helpers, 'dsh-cef-owner', 'DSHWorkBrowser.app', 'dsh-cua-animator', 'dsh-work-cli', 'DSH Work.app'].sort(),
   );
   assert.deepEqual(commands.filter(args => args.includes('--verify')), [
     ['--verify', '--deep', '--strict', app],

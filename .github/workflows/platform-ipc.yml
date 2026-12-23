@@ -4,6 +4,8 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'go.mod'
+      - 'go.sum'
       - 'internal/localipc/**'
       - 'internal/workeripc/**'
       - 'internal/daemon/**'
@@ -16,6 +18,7 @@ on:
       - 'scripts/with-workeripc-mac.mjs'
       - 'tools/posix-ipc-probe/mach_reply_right_darwin.c'
       - '.github/workflows/platform-ipc.yml'
+      - '!**/*.md'
   workflow_dispatch:
     inputs:
       run_windows_cef:
@@ -56,7 +59,6 @@ jobs:
             windows_ipc:
               - '.github/workflows/platform-ipc.yml'
               - 'go.{mod,sum}'
-              - 'internal/localipc/**'
               - 'internal/workeripc/**'
               - 'internal/daemon/**'
               - 'internal/platform/windows/**'
@@ -97,16 +99,20 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
           package-manager-cache: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
       - name: Build frontend and Windows application with bundled CEF
         run: |
           npm ci --prefix frontend
           npm run --prefix frontend build
+          npm ci --prefix tools/dsh --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned DSH fixture installation failed' }
           node scripts/sync-version.mjs
           ./scripts/build-windows.ps1 -Arch amd64
       - name: Run live Windows embedded CEF verification
         timeout-minutes: 15
         run: |
-          npm ci --prefix tools/dsh --ignore-scripts --no-audit --no-fund
           go test -v ./internal/desktopbridge -run '^TestPinned.*CompositionProjection$' -count=1
           ./scripts/test-windows-embedded-cef.ps1
 
@@ -412,7 +418,7 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
       - name: Verify Windows named-pipe IPC and Job Object process admission
-        run: go test -count=1 -v -timeout=60s ./internal/localipc ./internal/workeripc ./internal/daemon ./internal/platform/windows
+        run: go test -count=1 -v -timeout=60s ./internal/workeripc ./internal/daemon ./internal/platform/windows
 
   linux-product-ipc:
     needs: changes

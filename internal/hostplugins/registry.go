@@ -24,7 +24,7 @@ var packageNames = []string{"shell", "account", "pet", "automation", "overview"}
 var safeVersion = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9.+-]{0,63}$")
 var packageFiles = map[string][]string{
 	"overview":   {"package.json", "host.js", "client.js", "README.md"},
-	"automation": {"package.json", "host.js", "README.md"},
+	"automation": {"package.json", "host.js", "visual.js", "README.md"},
 	"shell":      {"package.json", "host.js", "client.js", "README.md"},
 	"account":    {"package.json", "host.js", "client.js", "README.md"},
 	"pet":        {"package.json", "host.js", "client.js", "README.md"},

@@ -93,14 +93,9 @@ export function apply(ctx, config, timers = globalThis) {
         const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(2000)]);
         let observation;
         try {
-          // RC1 moved raw cold history to a caller-owned query observation.
-          // The Remote events API returns message records, not the domain log
-          // needed for activity. Earlier runtimes retain Controller.inspect.
-          const inspection = typeof ctx.sessionController.inspect === 'function'
-            ? await ctx.sessionController.inspect(sessionId, signal)
-            : observation = await ctx.get('sessionQuery').observeSession(sessionId, {signal, projectionMode: 'none'});
+          observation = await ctx.get('sessionQuery').observeSession(sessionId, {signal, projectionMode: 'none'});
           signal.throwIfAborted();
-          for (const event of inspection.events.slice(-512)) onEvent({id: sessionId}, event, true);
+          for (const event of observation.events.slice(-512)) onEvent({id: sessionId}, event, true);
         } finally {
           observation?.[Symbol.dispose]();
         }
@@ -215,9 +210,8 @@ export function apply(ctx, config, timers = globalThis) {
     return expected.length >= 32 && actual.length === expected.length && timingSafeEqual(actual, expected);
   }
   const reply = (res, status, data) => { res.writeHead(status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}); res.end(JSON.stringify(data)); };
-  ctx.effect(() => ctx.webServer.register({kind: 'exact', path: '/__dshwork/quit-inspection', handler: async (req, res) => {
-    const rejection = ctx.connection.requestRejection(req);
-    if (rejection !== undefined) return reply(res, rejection, {});
+  ctx.effect(() => ctx.webServer.register({kind: 'exact', path: '/__dshwork/quit-inspection', auth: 'anonymous', handler: async (req, res) => {
+    if (!ctx.connection.isTrustedRequest(req)) return reply(res, 403, {});
     if (!authorized(req)) return reply(res, 403, {});
     if (req.method !== 'GET') {
       res.setHeader?.('Allow', 'GET');
@@ -288,9 +282,8 @@ export function apply(ctx, config, timers = globalThis) {
     return JSON.parse(Buffer.concat(chunks).toString());
   }
   ctx.effect(() => {
-    const unregister = ctx.webServer.register({kind: 'exact', path: '/__dshwork/pet-activity', handler: async (req, res) => {
-      const rejection = ctx.connection.requestRejection(req);
-      if (rejection !== undefined) return reply(res, rejection, {});
+    const unregister = ctx.webServer.register({kind: 'exact', path: '/__dshwork/pet-activity', auth: 'anonymous', handler: async (req, res) => {
+      if (!ctx.connection.isTrustedRequest(req)) return reply(res, 403, {});
       if (!authorized(req)) return reply(res, 403, {});
       if (req.method !== 'GET') {
         res.setHeader?.('Allow', 'GET');
@@ -307,10 +300,9 @@ export function apply(ctx, config, timers = globalThis) {
       unregister?.();
     };
   });
-  // This route also passes through DSH's normal authenticated web trust boundary.
-  ctx.effect(() => ctx.webServer.register({kind: 'exact', path: '/__dshwork/pet-activity-client', handler: async (req, res) => {
-    const rejection = ctx.connection.requestRejection(req);
-    if (rejection !== undefined) return reply(res, rejection, {});
+  // WebServer auth:'required' enforces Host/Origin and browser session cookie authentication.
+  ctx.effect(() => ctx.webServer.register({kind: 'exact', path: '/__dshwork/pet-activity-client', auth: 'required', handler: async (req, res) => {
+    if (!ctx.connection.isTrustedRequest(req)) return reply(res, 403, {});
     if (req.method !== 'POST' || req.headers.origin !== `http://${req.headers.host}`) return reply(res, 403, {});
     try {
       const input = await body(req);

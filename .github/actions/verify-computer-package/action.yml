@@ -1,0 +1,49 @@
+name: Verify the Windows computer control package
+description: Install the Full candidate on a disposable Windows runner and verify the packaged components used by the Agent tests.
+runs:
+  using: composite
+  steps:
+    - name: Install and check the candidate without opening the workbench
+      shell: pwsh
+      env:
+        RUNNER_KIND: ${{ runner.environment }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if ($env:RUNNER_KIND -ne 'github-hosted' -or !$IsWindows) { throw 'Requires a fresh GitHub-hosted Windows runner' }
+        if (Test-Path 'HKCU:\Software\dsh-work\dsh-work') { throw 'An existing installation is registered' }
+        $files = @(Get-ChildItem -File bin/dsh-work-*-windows-amd64-installer.exe)
+        if ($files.Count -ne 1) { throw 'Expected one Full installer' }
+        $installer = $files[0].FullName
+        $digest = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
+        if ($digest -ne (Get-Content -Raw -LiteralPath "$installer.sha256").Split(' ')[0]) { throw 'Installer SHA-256 mismatch' }
+        Write-Host "Candidate SHA-256 $digest"
+        $installed = Join-Path $env:RUNNER_TEMP ('computer-package-' + [guid]::NewGuid().ToString('N'))
+        $process = Start-Process -FilePath $installer -ArgumentList '/S','/NORESTART',"/D=$installed" -Wait -PassThru
+        if ($process.ExitCode -ne 0) { throw "Installer exited with $($process.ExitCode)" }
+        $components = @('dsh-work.exe', 'dsh-work-cli.exe', 'animator/dsh-cua-animator.exe', 'animator/dsh-cua-animator.exe.config')
+        $components += Get-ChildItem bin/animator -File -Filter '*.dll' | ForEach-Object { "animator/$($_.Name)" }
+        foreach ($file in $components) {
+          $original = (Get-FileHash -LiteralPath "bin/$file").Hash
+          if ((Get-FileHash -LiteralPath "$installed/$file").Hash -ne $original) { throw "Installed file differs from the build: $file" }
+        }
+        & "$installed/dsh-work-cli.exe" cef-package-verify
+        if ($LASTEXITCODE -ne 0) { throw 'Installed CLI verification failed' }
+        $gui = Start-Process -FilePath "$installed/dsh-work.exe" -ArgumentList 'cef-package-verify' -Wait -PassThru
+        if ($gui.ExitCode -ne 0) { throw 'Installed application verification failed' }
+
+    - name: Verify background input with the candidate frontend and animator
+      shell: pwsh
+      env:
+        RUNNER_KIND: ${{ runner.environment }}
+      run: ./scripts/test-windows-computer-views.ps1 -UseBuiltFrontend -UseBuiltAnimator -HostedWitness
+
+    - name: Save release acceptance evidence
+      if: always()
+      uses: actions/upload-artifact@v6
+      with:
+        name: windows-computer-package
+        path: |
+          bin/computer-views/*/*/test.log
+          bin/computer-views/*/*/state.json
+          bin/computer-views/*/*/ui/*.html
+        retention-days: 7

@@ -162,6 +162,7 @@ export interface LoaderLayer {
  * into acquisition provenance.
  */
 export interface NodeInstallationInfo {
+    "unsupported"?: boolean;
     "id": string;
     "version": string;
     "platform": string;
@@ -455,6 +456,7 @@ export interface ResolvedLaunch {
 }
 
 export interface ResolvedNode {
+    "unsupported"?: boolean;
     "selection": NodeSelection;
     "version": string;
     "nodePath": string;

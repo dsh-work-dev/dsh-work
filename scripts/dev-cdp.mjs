@@ -18,7 +18,8 @@ const FRAME_TOP = 40;
 
 const [, , command, ...args] = process.argv;
 const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-const page = targets.find(t => t.type === 'page' && !/pet/i.test(t.url));
+const pagePath = process.env.DSH_WORK_CDP_PAGE;
+const page = targets.find(t => t.type === 'page' && (pagePath ? URL.parse(t.url)?.pathname === pagePath : !/pet/i.test(t.url)));
 if (!page) throw new Error('no workbench page; is the window created and the debug port set?');
 
 const ws = new WebSocket(page.webSocketDebuggerUrl);

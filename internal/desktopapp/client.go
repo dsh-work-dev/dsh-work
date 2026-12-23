@@ -250,7 +250,7 @@ func runDesktopClient(identity string, resources Resources) error {
 		Mac:     application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: false},
 		Services: []application.Service{
 			application.NewService(hostService), application.NewService(&desktopclient.ManagerService{Client: client}),
-			application.NewService(&desktopclient.OverviewService{Client: client}), application.NewService(&desktopclient.AutomationService{Client: client}), application.NewService(&desktopclient.SettingsService{Client: client}), application.NewService(&desktopclient.StorageService{Client: client}), application.NewService(&desktopclient.PetSettingsService{Client: client}),
+			application.NewService(&desktopclient.OverviewService{Client: client}), application.NewService(&desktopclient.AutomationService{Client: client}), application.NewService(&desktopclient.MacPermissionService{Client: client}), application.NewService(&desktopclient.SettingsService{Client: client}), application.NewService(&desktopclient.StorageService{Client: client}), application.NewService(&desktopclient.PetSettingsService{Client: client}),
 			application.NewService(&desktopclient.DiagnosticsService{Client: client}),
 			application.NewService(shellService), application.NewService(embeddedClient),
 			application.NewService(&desktopclient.LogService{}),
@@ -355,6 +355,26 @@ func runDesktopClient(identity string, resources Resources) error {
 			focusReports.enqueue(name, true)
 		}
 	}
+	view := &workspaceComputerView{app: desktop, client: client, assets: resources.Assets, surface: primarySurface, wake: make(chan struct{}, 1), closing: applicationShuttingDown.Load}
+	shellService.PreviewCovered = func(covered bool) {
+		application.InvokeAsync(func() {
+			view.covered = covered
+			if covered && view.panel != nil {
+				view.panel.Hide()
+			}
+			view.refresh()
+		})
+	}
+	view.hide = func() { hideWindow(primarySurface, view.window) }
+	view.restore = func(focus bool) {
+		if ledger.TryShow(primarySurface) {
+			if focus {
+				view.window.Show().Focus()
+			} else {
+				nativeui.RestoreWorkspace(view.window)
+			}
+		}
+	}
 	newOptions := func(name string) application.WebviewWindowOptions {
 		options := application.WebviewWindowOptions{Name: name, Title: "DSH Work", Width: 1180, Height: 760, MinWidth: 720, MinHeight: 480, URL: "/", InitialPosition: application.WindowCentered, Hidden: true, BackgroundColour: application.NewRGB(31, 37, 44)}
 		options.Permissions = webviewPermissions(name)
@@ -374,7 +394,14 @@ func runDesktopClient(identity string, resources Resources) error {
 		}
 		workOptions := newOptions(primarySurface)
 		if runtime.GOOS == "darwin" {
-			workOptions.Mac.TitleBar = application.MacTitleBarHiddenInset
+			workOptions.Mac.TitleBar = application.MacTitleBar{
+				AppearsTransparent:   true,
+				HideTitle:            true,
+				FullSizeContent:      true,
+				UseToolbar:           true,
+				HideToolbarSeparator: true,
+				ToolbarStyle:         application.MacToolbarStyleUnifiedCompact,
+			}
 		} else {
 			workOptions.Frameless = true
 		}
@@ -387,6 +414,7 @@ func runDesktopClient(identity string, resources Resources) error {
 		embeddedComposition(&workOptions)
 		workOptions.Zoom = state.Preferences.WorkspaceZoom
 		workspaceWindow := desktop.Window.NewWithOptions(workOptions)
+		view.window = workspaceWindow
 		workspace = workspaceWindow
 		registerWorkspaceWindow(primarySurface, workspaceWindow)
 		installEmbeddedPreviewConsumer(desktop, workspaceWindow, embeddedClient, ledger.VisibleCount)
@@ -428,6 +456,9 @@ func runDesktopClient(identity string, resources Resources) error {
 			return ""
 		}
 		target.Show().Focus()
+		if !created {
+			view.userOpened()
+		}
 		// A new workbench reads its section from the URL; a live one switches panels.
 		if navigate && !created {
 			if section == "" {
@@ -441,6 +472,13 @@ func runDesktopClient(identity string, resources Resources) error {
 	open = func(section, requestedWindow string) string {
 		return showWindow(section, requestedWindow, true)
 	}
+	menuCallbacks := applicationMenuCallbacks{
+		openSettings: func(section string) { open(section, primarySurface) },
+		showWindow:   func() { showWindow("", primarySurface, false) },
+		emitAction:   func(action string) { desktop.Event.Emit("shell-menu-action", action) },
+		openURL:      func(target string) { _ = desktop.Browser.OpenURL(target) },
+	}
+	installApplicationMenu(desktop, current.Preferences.Locale, menuCallbacks)
 	if runtime.GOOS == "darwin" {
 		desktop.Event.RegisterApplicationEventHook(events.Mac.ApplicationShouldHandleReopen, func(event *application.ApplicationEvent) {
 			// Wails would show every hidden window outside the workbench ledger.
@@ -495,6 +533,9 @@ func runDesktopClient(identity string, resources Resources) error {
 	defer stopStream()
 	desktop.OnShutdown(func() {
 		applicationShuttingDown.Store(true)
+		if view.panel != nil {
+			view.panel.Close()
+		}
 		if embeddedRuntimeReady() {
 			windowMu.Lock()
 			names := make([]string, 0, len(windows))
@@ -550,11 +591,15 @@ func runDesktopClient(identity string, resources Resources) error {
 			}
 			body, err := client.Stream(streamCtx, streamPath)
 			if err == nil {
+				go view.watch(streamCtx)
+				view.refresh()
 				processor := &streamProcessor{
-					current:   &current,
-					currentMu: &mu,
-					emitEvent: func(name string, data any) { desktop.Event.Emit(name, data) },
-					commands:  commands,
+					onComputerView:  view.refresh,
+					current:         &current,
+					currentMu:       &mu,
+					emitEvent:       func(name string, data any) { desktop.Event.Emit(name, data) },
+					onLocaleChanged: func(locale settings.Locale) { installApplicationMenu(desktop, locale, menuCallbacks) },
+					commands:        commands,
 				}
 				err = consumeDaemonStream(streamCtx, body, nil, processor.handle)
 			}

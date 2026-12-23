@@ -21,7 +21,7 @@ param(
     [ValidateSet('full', 'base', 'lite')]
     [string]$Edition = 'full',
     # Authenticode-sign the CEF runtime before publication, then the GUI and
-    # CLI as -Publisher. The certificate is read
+    # CLI and Work animator as -Publisher. The certificate is read
     # from the environment (scripts/windows-signing.ps1).
     [switch]$Sign
 )
@@ -92,6 +92,8 @@ try {
     Push-Location $root
     New-Item -ItemType Directory -Path $appDirectory -Force | Out-Null
     if ($cliDirectory -ne $appDirectory) { New-Item -ItemType Directory -Path $cliDirectory -Force | Out-Null }
+    & node scripts/build-animator.mjs --arch $Arch --output-dir $appDirectory
+    if ($LASTEXITCODE -ne 0) { throw 'Work animator build failed' }
     if ($hadSyso) {
         Copy-Item -LiteralPath $syso -Destination $backupSyso -Force
         $backupCreated = $true
@@ -153,7 +155,7 @@ try {
     }
 
     if ($Sign) {
-        Invoke-AuthenticodeSign -Path @($appPath, $cliPath) -Publisher $identity.Publisher
+        Invoke-AuthenticodeSign -Path @($appPath, $cliPath, (Join-Path $appDirectory 'animator/dsh-cua-animator.exe')) -Publisher $identity.Publisher
     }
     if ($Arch -eq 'amd64' -and $Edition -eq 'full') {
         $verification = Start-Process -FilePath $appPath -ArgumentList 'cef-package-verify' -WindowStyle Hidden -Wait -PassThru

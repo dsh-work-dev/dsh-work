@@ -9,7 +9,7 @@ import (
 
 const AUVVersion = "0.0.43"
 
-const DSHVersion = "0.2.2-rc.5"
+const DSHVersion = "0.3.0-rc.4"
 const MCPVersion = "0.0.83"
 const SDKVersion = "1.32.2"
 const BrowserWebSocketVersion = "8.22.1"

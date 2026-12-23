@@ -43,11 +43,73 @@ func (f *computerFixture) Execute(ctx context.Context, tool string, args map[str
 	return map[string]any{"structuredContent": map[string]any{"effect": "confirmed"}}, nil
 }
 func (f *computerFixture) Close() error { f.mu.Lock(); f.closed = true; f.mu.Unlock(); return nil }
+func (f *computerFixture) ExecuteWithPoint(ctx context.Context, tool string, args map[string]any, prepare func(context.Context, ComputerPoint) error) (any, error) {
+	if err := prepare(ctx, ComputerPoint{X: 100, Y: 50, WindowX: -600, WindowY: 80}); err != nil {
+		return nil, err
+	}
+	return f.Execute(ctx, tool, args)
+}
+
+func TestAUVStopDuringPointerWaitRevokesDelivery(t *testing.T) {
+	s, engine, _ := computerTestService(t)
+	s.state.ComputerEngine = "auv"
+	s.slots[AUV].state.Dependency = "prepared"
+	started := make(chan VisualEvent, 1)
+	ended := make(chan VisualEvent, 1)
+	s.OnVisual(func(ctx context.Context, e VisualEvent) {
+		switch e.Kind {
+		case "point":
+			started <- e
+			<-ctx.Done()
+		case "ended":
+			ended <- e
+		}
+	})
+	observe := computerRequest(s, "computer_observe")
+	computerExecute(t, s, observe, computerGrant(t, s, observe))
+	scroll := computerRequest(s, "computer_scroll")
+	scroll.Arguments["snapshot_id"] = "s00000001"
+	scroll.Arguments["direction"] = "down"
+	scroll.Permit = computerAuthorize(t, s, scroll).Permit
+	done := make(chan error, 1)
+	go func() { _, err := s.Execute(context.Background(), scroll); done <- err }()
+	select {
+	case e := <-started:
+		if e.WindowID != 20 || e.PID != 10 || e.X+e.WindowX != -500 || string(e.Gesture) != `{"kind":"move"}` {
+			t.Fatal("incorrect window/scroll projection", e)
+		}
+		if err := s.StopComputerUse(e.Session, e.Lifetime); err != nil {
+			t.Fatal(err)
+		}
+	case err := <-done:
+		t.Fatalf("no point before return: %v", err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("missing prepared point")
+	}
+	if err := <-done; !errors.Is(err, context.Canceled) && !errors.Is(err, ErrRevoked) {
+		t.Fatal(err)
+	}
+	select {
+	case e := <-ended:
+		if e.Turn != scroll.Turn || e.Session != scroll.Session || e.Lifetime != scroll.Lifetime {
+			t.Fatal("stopped wrong owner", e)
+		}
+	default:
+		t.Fatal("stop did not end preview")
+	}
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	if len(engine.calls) != 1 || engine.calls[0] != "get_window_state" {
+		t.Fatalf("input reached stopped engine: %v", engine.calls)
+	}
+}
+
 func computerTestService(t *testing.T) (*Service, *computerFixture, *ComputerTarget) {
 	t.Helper()
 	s := New(nil, nil)
 	s.Worker("g", true, true)
 	s.Gateway("g", true)
+	s.state.ComputerEngine = "cua-driver"
 	s.slots[Computer].state.Enabled = true
 	s.slots[Computer].state.Dependency = "prepared"
 	f := &computerFixture{}

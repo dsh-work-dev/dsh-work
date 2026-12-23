@@ -81,7 +81,7 @@ func NewRestrictedDSHAdapter(p Publication, node, cli, root string) (*Restricted
 		Name    string
 		Version string
 	}
-	if json.Unmarshal(data, &manifest) != nil || manifest.Name != "@deepseek-ai/dsh" || manifest.Version != "0.2.2-rc.5" || filepath.Base(cli) != "bin.js" {
+	if json.Unmarshal(data, &manifest) != nil || manifest.Name != "@deepseek-ai/dsh" || manifest.Version != dshadapter.BundledRuntimeVersion || filepath.Base(cli) != "bin.js" {
 		return nil, errors.New("MAC_PREVIEW_DSH_PUBLICATION_REJECTED")
 	}
 	if _, _, err = fileIdentity(node); err != nil {

@@ -13,14 +13,35 @@ let buffer=Buffer.alloc(0),nonce,authenticated=false,stopping=false,client,trans
 let serial=Promise.resolve();
 const mac=role=>createHmac('sha256',token).update(role).update(nonce).digest();
 const send=m=>{const b=Buffer.from(JSON.stringify(m));if(b.length>8*1024*1024)throw Error('COMPUTER_RESULT_TOO_LARGE');const h=Buffer.alloc(4);h.writeUInt32LE(b.length);socket.write(Buffer.concat([h,b]));};
-async function stop(){if(stopping)return;stopping=true;try{await backend?.close()}catch{}try{await client?.close()}catch{}try{await transport?.close()}catch{}socket.destroy()}
+let waiting;
+function prepare(id, point) {
+ const ready=Promise.withResolvers();
+ waiting={id,ready};
+ send({kind:'point',id,point});
+ return ready.promise;
+}
+async function stop(){if(stopping)return;stopping=true;waiting?.ready.reject(Error('AUTOMATION_REVOKED'));waiting=undefined;try{await backend?.close()}catch{}try{await client?.close()}catch{}try{await transport?.close()}catch{}socket.destroy()}
+socket.on('end',()=>void stop());
 socket.on('error',()=>void stop());socket.on('close',()=>void stop());socket.setTimeout(3000,()=>socket.destroy());
 socket.on('data',chunk=>{
  buffer=Buffer.concat([buffer,chunk]);
  if(!nonce&&buffer.length>=32){nonce=buffer.subarray(0,32);buffer=buffer.subarray(32);socket.write(mac('worker'))}
  if(nonce&&!authenticated&&buffer.length>=32){if(!timingSafeEqual(buffer.subarray(0,32),mac('host'))){socket.destroy();return}buffer=buffer.subarray(32);authenticated=true;socket.setTimeout(0)}
  if(!authenticated)return;
- while(buffer.length>=4){const n=buffer.readUInt32LE();if(!n||n>8*1024*1024){socket.destroy();return}if(buffer.length<n+4)return;const b=buffer.subarray(4,n+4);buffer=buffer.subarray(n+4);try{const m=JSON.parse(b);serial=serial.then(()=>receive(m)).catch(()=>void stop())}catch{socket.destroy();return}}
+ while(buffer.length>=4){
+  const n=buffer.readUInt32LE();
+  if(!n||n>8*1024*1024){socket.destroy();return}
+  if(buffer.length<n+4)return;
+  const b=buffer.subarray(4,n+4);buffer=buffer.subarray(n+4);
+  try {
+   const m=JSON.parse(b);
+   // The current serial call is waiting on this response; never queue it behind itself.
+   if(m.kind==='resume'){
+    if(!waiting||waiting.id!==m.id){void stop();return}
+    waiting.ready.resolve();waiting=undefined;
+   }else serial=serial.then(()=>receive(m)).catch(()=>void stop());
+  }catch{socket.destroy();return}
+ }
 });
 async function receive(m){
  if(stopping)return;
@@ -49,7 +70,11 @@ async function receive(m){
  }else if(m.kind==='call'){
   let dispatched=false;
   try{
-   if(backend){dispatched=true;const result=await backend.execute(m.tool,m.arguments);send({kind:'result',id:m.id,result});return}
+   if(backend){
+    dispatched=true;
+    const result=await backend.execute(m.tool,m.arguments,m.observePoint?point=>prepare(m.id,point):undefined);
+    send({kind:'result',id:m.id,result});return
+   }
    const schema=schemas?.find(t=>t.name===m.tool);if(!schema)throw Error('COMPUTER_TOOL_UNAVAILABLE');
    if(!m.arguments||typeof m.arguments!=='object'||Array.isArray(m.arguments)||Object.keys(m.arguments).some(k=>!Object.hasOwn(schema.inputSchema.properties??{},k)))throw Error('COMPUTER_INVALID_ARGUMENT');
    if(Buffer.byteLength(JSON.stringify(m.arguments))>256*1024)throw Error('COMPUTER_INPUT_TOO_LARGE');

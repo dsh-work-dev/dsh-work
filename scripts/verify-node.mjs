@@ -24,8 +24,11 @@ const versionAtLeast = (actual, minimum) => {
   return true;
 };
 
-if (!versionAtLeast(process.versions.node, minimumNodeVersion)) {
-  throw new Error(`Node mismatch: expected >=${minimumNodeVersion}, got ${process.version}`);
+const nodeParts = versionParts(process.versions.node);
+const min24Ok = nodeParts[0] === 24 && versionAtLeast(process.versions.node, minimumNodeVersion);
+const min26Ok = versionAtLeast(process.versions.node, "26.13.1");
+if (!min24Ok && !min26Ok) {
+  throw new Error(`Node mismatch: expected ^${minimumNodeVersion} || >=26.13.1, got ${process.version}`);
 }
 // frontend/package-lock.json and `npm ci` pin dependencies; the npm release
 // itself only needs to read that lockfile.

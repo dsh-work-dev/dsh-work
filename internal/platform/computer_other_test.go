@@ -17,7 +17,7 @@ func TestNonWindowsComputerBackendRemainsUnavailable(t *testing.T) {
 	if target, err := automation.InspectComputerTarget(0, 0); err == nil || target != (automation.ComputerTarget{}) {
 		t.Fatalf("invalid native target must be rejected: %+v, %v", target, err)
 	}
-	for _, engine := range []string{"cua-driver", "auv"} {
+	for _, engine := range []string{"auv"} {
 		t.Run(engine, func(t *testing.T) {
 			preparer := NewAutomationPreparer(t.TempDir())
 			if preparer != nil && (runtime.GOOS != "darwin" || runtime.GOARCH != "arm64") {

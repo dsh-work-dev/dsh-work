@@ -110,7 +110,7 @@
 :root[data-theme-id="classic"] :is(.page > :is(.section-desc, .note, .result, .manager-load-state), .section > :is(.section-desc, .note, .result), .permission-brand, .dashboard-head h1, .dashboard-head time, .dashboard-group-label h2) { color: #ffffff; }
 :root[data-theme-id="classic"] .theme-card { background: #c0c0c0; box-shadow: var(--bevel-out); }
 :root[data-theme-id="classic"] .computer-control-shell { border: 0; background: #c0c0c0; box-shadow: var(--bevel-out); }
-:root[data-theme-id="classic"] .shell-nav { box-shadow: var(--bevel-out); }
+:root[data-theme-id="classic"] .shell-nav { background: transparent; }
 
 /* bevelled controls */
 :root[data-theme-id="classic"] .button:active:not(:disabled) { box-shadow: var(--bevel-in); }

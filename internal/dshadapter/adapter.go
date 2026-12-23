@@ -22,16 +22,18 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// MinimumVersion is the oldest DSH release whose Worker carrier contract
-// (WebServer listenedPort and getOrigin) this dsh-work build supports.
-const MinimumVersion = "0.2.0-rc.2"
+// MinimumVersion is the oldest DSH release whose 0.3.x Worker and plugin
+// contracts this dsh-work build supports.
+const MinimumVersion = "0.3.0-rc.2"
 
-// DSH 0.2.2-rc.1 raised its Node engine floor. Keep this release-scoped so
-// older supported DSH runtimes can still run with the Node versions they
-// declare, while current and newer runtimes cannot be paired with Node 24.2.
+// BundledRuntimeVersion is the pinned DSH runtime version matched by embedded
+// browser seams and development fixtures.
+const BundledRuntimeVersion = "0.3.0-rc.4"
+
+// The bundled DSH requires Node ^24.22.3 || >=26.13.1 (built-in security-patched undici).
 const (
-	Node24RequirementVersion = "0.2.2-rc.1"
-	MinimumNodeVersion       = "24.9.0"
+	MinimumNodeVersion    = "24.22.3"
+	NodeEngineRequirement = "^24.22.3 || >=26.13.1"
 )
 
 var exactRuntimeVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$`)
@@ -77,11 +79,11 @@ type Adapter struct {
 	executor           CommandExecutor
 	executableOverride string
 	discoveryRoot      string
-	coreOverlayPatch   func(string) (string, error)
+	coreOverlayPatch   func(generation, runtimePath string) (string, error)
 }
 
 // SetCoreOverlayPatch installs a Host-owned, ephemeral overlay for each Worker.
-func (a *Adapter) SetCoreOverlayPatch(prepare func(string) (string, error)) {
+func (a *Adapter) SetCoreOverlayPatch(prepare func(generation, runtimePath string) (string, error)) {
 	a.coreOverlayPatch = prepare
 }
 
@@ -208,20 +210,21 @@ func (a *Adapter) VerifyWithEnvironment(ctx context.Context, path string, env ma
 	return runtime.Version, nil
 }
 
-// VerifyNodeCompatibility enforces DSH's release-level Node engine contract
-// after the runtime and selected Node have both been resolved.
+// VerifyNodeCompatibility enforces DSH 0.3.0's Node engine contract
+// (^24.22.3 || >=26.13.1) after the runtime and selected Node have both been resolved.
 func (a *Adapter) VerifyNodeCompatibility(runtimeVersion, nodeVersion string) error {
-	if !semver.IsValid("v"+runtimeVersion) || semver.Compare("v"+runtimeVersion, "v"+Node24RequirementVersion) < 0 {
+	if !semver.IsValid("v"+runtimeVersion) || semver.Compare("v"+runtimeVersion, "v"+MinimumVersion) < 0 {
 		return nil
 	}
 	nodeVersion = strings.TrimPrefix(strings.TrimSpace(nodeVersion), "v")
-	if semver.IsValid("v"+nodeVersion) && semver.Compare("v"+nodeVersion, "v"+MinimumNodeVersion) >= 0 {
+	v := "v" + nodeVersion
+	if semver.IsValid(v) && ((semver.Major(v) == "v24" && semver.Compare(v, "v"+MinimumNodeVersion) >= 0) || semver.Compare(v, "v26.13.1") >= 0) {
 		return nil
 	}
 	return lifecycle.Failure{
 		Code:      lifecycle.ErrorRuntimeProfileIncompatible,
 		Summary:   "The selected Node version is incompatible with this DSH runtime.",
-		Detail:    "DSH " + runtimeVersion + " requires Node " + MinimumNodeVersion + " or newer; selected Node is " + nodeVersion + ".",
+		Detail:    "DSH " + runtimeVersion + " requires Node " + NodeEngineRequirement + "; selected Node is " + nodeVersion + ".",
 		Retryable: false,
 	}
 }
@@ -311,7 +314,7 @@ func (a *Adapter) BuildLaunchPlan(launch LaunchContext) (supervisor.LaunchPlan, 
 		ExpectedOrigin:   origin,
 	}
 	if a.coreOverlayPatch != nil {
-		patch, err := a.coreOverlayPatch(launch.GenerationID)
+		patch, err := a.coreOverlayPatch(launch.GenerationID, launch.Runtime.Path)
 		if err != nil {
 			return supervisor.LaunchPlan{}, fmt.Errorf("prepare DSH core overlay: %w", err)
 		}

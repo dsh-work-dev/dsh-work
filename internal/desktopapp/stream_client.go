@@ -102,10 +102,12 @@ func consumeDaemonStream(ctx context.Context, body io.ReadCloser, clock clientSt
 }
 
 type streamProcessor struct {
-	current   *daemon.Snapshot
-	currentMu *sync.Mutex
-	emitEvent func(string, any)
-	commands  *commandDispatcher
+	onComputerView  func()
+	current         *daemon.Snapshot
+	currentMu       *sync.Mutex
+	emitEvent       func(string, any)
+	onLocaleChanged func(settings.Locale)
+	commands        *commandDispatcher
 
 	lastPreferences *settings.Values
 }
@@ -137,6 +139,10 @@ func (p *streamProcessor) handle(message hostevents.Message) {
 
 func (p *streamProcessor) handleState(message hostevents.Message) {
 	switch message.Topic {
+	case "computer-view":
+		if p.onComputerView != nil {
+			p.onComputerView()
+		}
 	case "automation":
 		var value automation.Snapshot
 		if p.decode(message, &value) == nil {
@@ -175,6 +181,9 @@ func (p *streamProcessor) handleState(message hostevents.Message) {
 		if previous := p.lastPreferences; previous != nil {
 			if previous.Locale != value.Locale {
 				p.emit("locale", value.Locale)
+				if p.onLocaleChanged != nil {
+					p.onLocaleChanged(value.Locale)
+				}
 			}
 			if previous.Appearance != value.Appearance {
 				p.emit("appearance", value.Appearance)

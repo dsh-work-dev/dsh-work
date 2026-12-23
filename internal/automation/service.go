@@ -96,6 +96,7 @@ type entry struct {
 	closeErr               error
 	desktopRelease         func() error
 	beforeDesktopRelease   func() error
+	visualEnd              *VisualEvent
 }
 type slot struct {
 	repair       bool
@@ -119,6 +120,7 @@ type Service struct {
 	stopped            map[string]bool
 	factory            Factory // validation probes only; browser execution uses its own backend
 	changed            func(Snapshot)
+	visual             func(context.Context, VisualEvent)
 	profiles           profileState
 	browserFactory     Factory
 	browserSchemas     []json.RawMessage
@@ -146,7 +148,7 @@ func New(manager *settings.Manager, prepare Preparer) *Service {
 	}
 	s.state.ComputerEngine = values.Automation.Computer.Engine
 	if s.state.ComputerEngine != "auv" {
-		s.state.ComputerEngine = "cua-driver"
+		s.state.ComputerEngine = "official"
 	}
 	s.state.DefaultBrowserEnabled = values.Automation.Browser.Default.Enabled
 	s.profiles = newProfileState(values.BrowserProfiles)
@@ -174,11 +176,20 @@ func (s *Service) snapshotLocked() Snapshot {
 	}
 	if !v.Computer.Enabled {
 		v.Computer.Availability = "disabled"
+	} else if s.state.ComputerEngine == "official" {
+		v.Computer.Dependency = "prepared"
+		v.Computer.Failure = ""
+		v.Computer.RepairFailure = ""
+		v.Computer.Step = ""
+		v.Computer.Availability = "unavailable"
+		if s.state.CanChange && s.state.GatewayConnected {
+			v.Computer.Availability = "available"
+		}
 	} else if v.Computer.Dependency != "preparing" {
 		v.Computer.Availability = "unavailable"
 	}
 	v.ComputerAccess = s.computerSnapshotLocked()
-	if s.computer != nil && s.computer.config.supports(v.ComputerEngine) && v.ComputerAccess.Failure == "" && s.state.CanChange && s.state.GatewayConnected && v.Computer.Enabled && v.Computer.Dependency == "prepared" {
+	if s.state.ComputerEngine != "official" && s.computer != nil && s.computer.config.supports(v.ComputerEngine) && v.ComputerAccess.Failure == "" && s.state.CanChange && s.state.GatewayConnected && v.Computer.Enabled && v.Computer.Dependency == "prepared" {
 		v.Computer.Availability = "available"
 		v.ComputerTools = ComputerToolSchemas(s.state.ComputerEngine)
 	}
@@ -250,6 +261,7 @@ func (s *Service) SetEnabled(ctx context.Context, c Capability, enabled bool) (S
 		slot.state.Step = ""
 	}
 	old := s.revokeLocked(c, "")
+	generation := s.state.Generation
 	if enabled {
 		s.probeLocked(c)
 		if c == Computer {
@@ -258,6 +270,9 @@ func (s *Service) SetEnabled(ctx context.Context, c Capability, enabled bool) (S
 	}
 	s.publishLocked()
 	s.mu.Unlock()
+	if c == Computer && !enabled {
+		s.resetVisual(generation)
+	}
 	s.release(old)
 	return s.Snapshot(), nil
 }
@@ -532,6 +547,7 @@ func (s *Service) Worker(generation string, ready, profile bool) {
 		s.gate.sessions = map[string]*browserConversation{}
 		s.gate.ownedIntents = map[string]*ownedBrowserIntent{}
 	}
+	previousGeneration := s.state.Generation
 	s.state.Generation = generation
 	s.state.CanChange = ready && profile
 	s.state.AvailableProfile = profile
@@ -554,6 +570,7 @@ func (s *Service) Worker(generation string, ready, profile bool) {
 	}
 	s.publishLocked()
 	s.mu.Unlock()
+	s.resetVisual(previousGeneration)
 	s.release(old)
 }
 
@@ -582,6 +599,9 @@ func (s *Service) Gateway(generation string, connected bool) {
 	}
 	s.publishLocked()
 	s.mu.Unlock()
+	if !connected {
+		s.resetVisual(generation)
+	}
 	s.release(old)
 }
 func (s *Service) validLocked(r Request) bool {
@@ -639,6 +659,9 @@ func (s *Service) Execute(ctx context.Context, r Request) (any, error) {
 	return s.executeOwned(ctx, r)
 }
 func (s *Service) executeOwned(ctx context.Context, r Request) (any, error) {
+	return s.executeOwnedWithPoint(ctx, r, nil)
+}
+func (s *Service) executeOwnedWithPoint(ctx context.Context, r Request, point func(context.Context, ComputerPoint) error) (any, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -783,7 +806,12 @@ func (s *Service) executeOwned(ctx context.Context, r Request) (any, error) {
 	if !valid || callCtx.Err() != nil {
 		return nil, ErrRevoked
 	}
-	value, err := resource.Execute(callCtx, r.Tool, r.Arguments)
+	var value any
+	if input, ok := resource.(pointingResource); ok && point != nil {
+		value, err = input.ExecuteWithPoint(callCtx, r.Tool, r.Arguments, point)
+	} else {
+		value, err = resource.Execute(callCtx, r.Tool, r.Arguments)
+	}
 	if err != nil {
 		if terminal, ok := resource.(interface{ AutomationTerminal() bool }); ok && terminal.AutomationTerminal() {
 			if s.failOwnedAutomationEntry(r, e) {
@@ -846,6 +874,9 @@ func (s *Service) revokeLocked(c Capability, session string) []*entry {
 func (s *Service) closeEntry(e *entry) {
 	e.once.Do(func() {
 		defer close(e.closed)
+		if e.visualEnd != nil {
+			s.showVisual(context.Background(), *e.visualEnd)
+		}
 		<-e.ready
 		if e.resource != nil {
 			if err := e.resource.Close(); err != nil {

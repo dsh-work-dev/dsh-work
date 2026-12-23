@@ -35,6 +35,13 @@ copyFileSync(binary, targetBinary);
 chmodSync(targetBinary, 0o755);
 
 const binaryDir = dirname(binary);
+const animator = join(binaryDir, "dsh-cua-animator");
+if (existsSync(animator)) {
+  copyFileSync(animator, join(macOSDir, "dsh-cua-animator"));
+  copyFileSync(join(binaryDir, "WindowBorder.metal"), join(resourcesDir, "WindowBorder.metal"));
+  copyFileSync(join(binaryDir, "dsh-cua-animations.LICENSE"), join(resourcesDir, "dsh-cua-animations.LICENSE"));
+  execFileSync("/usr/bin/codesign", ["--force", "--sign", "-", join(macOSDir, "dsh-cua-animator")]);
+}
 const bridgeSource = join(binaryDir, "workeripc-mac.node");
 const bridgeC = join(repo, "internal", "workeripc", "native", "bridge_darwin.c");
 const bridgeNeedsBuild =
