@@ -28,7 +28,7 @@ const MinimumVersion = "0.3.0-rc.2"
 
 // BundledRuntimeVersion is the pinned DSH runtime version matched by embedded
 // browser seams and development fixtures.
-const BundledRuntimeVersion = "0.3.0-rc.3"
+const BundledRuntimeVersion = "0.3.0-rc.4"
 
 // The bundled DSH requires Node ^24.22.3 || >=26.13.1 (built-in security-patched undici).
 const (

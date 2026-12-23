@@ -52,7 +52,7 @@ function mac() {
 try {
   if (!existsSync(join(source, 'package.json'))) throw Error('Run npm ci --prefix tools/dsh --ignore-scripts first.');
   const {version} = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8'));
-  if (version !== '0.3.0-rc.3') throw Error('Review Work animator patches before updating to DSH ' + version);
+  if (version !== '0.3.0-rc.4') throw Error('Review Work animator patches before updating to DSH ' + version);
   cpSync(join(source, 'native'), root, {recursive:true});
   brand(root);
   mkdirSync(output);

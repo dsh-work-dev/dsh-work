@@ -16,7 +16,7 @@ import (
 	"github.com/local/dsh-work/internal/workspacecontext"
 )
 
-const testDSHVersion = "0.3.0-rc.3"
+const testDSHVersion = "0.3.0-rc.4"
 
 type fakeExecutor struct {
 	result CommandResult

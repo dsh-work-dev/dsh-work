@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
@@ -265,7 +266,7 @@ func runControlWebviews(t *testing.T, service *automation.Service, c *computerVi
 								return fmt.Errorf("%s: wrong cursor path: %+v", step.name, m)
 							}
 							cursorSeq = m.Sequence
-							t.Logf("%s: RC3 cursor %d: (%.0f,%.0f) → (%.0f,%.0f), clicks=%d", step.name, m.Sequence, m.FromX, m.FromY, m.ToX, m.ToY, m.Clicks)
+							t.Logf("%s: native cursor %d: (%.0f,%.0f) → (%.0f,%.0f), clicks=%d", step.name, m.Sequence, m.FromX, m.FromY, m.ToX, m.ToY, m.Clicks)
 							break
 						}
 						if time.Now().After(deadline) {
@@ -320,11 +321,16 @@ func runControlWebviews(t *testing.T, service *automation.Service, c *computerVi
 		}
 		return nil
 	}
+	// These windows are queued before Run. WebView2 pumps native messages
+	// during startup, so a visible HWND alone does not make GetZoom safe.
+	var ownerReady, controlReady atomic.Bool
+	owner.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(*application.WindowEvent) { ownerReady.Store(true) })
+	w.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(*application.WindowEvent) { controlReady.Store(true) })
 	a.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		go func() {
 			defer a.Quit()
 			for {
-				visible := application.InvokeSyncWithResult(func() bool {
+				visible := ownerReady.Load() && controlReady.Load() && application.InvokeSyncWithResult(func() bool {
 					for _, window := range []*application.WebviewWindow{owner, w} {
 						if window.NativeWindow() == nil {
 							return false

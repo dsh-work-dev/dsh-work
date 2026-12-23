@@ -258,7 +258,7 @@ func TestMacAgentViews(t *testing.T) {
 				if m.StartedAt <= 0 || !m.ReducedMotion && m.FromX != m.ToX && m.TravelMs <= 0 {
 					t.Fatalf("missing cursor timing: %+v", m)
 				}
-				t.Logf("RC3 cursor %d: (%.0f,%.0f) → (%.0f,%.0f), clicks=%d, travel=%.1fms", m.Sequence, m.FromX, m.FromY, m.ToX, m.ToY, m.Clicks, m.TravelMs)
+				t.Logf("native cursor %d: (%.0f,%.0f) → (%.0f,%.0f), clicks=%d, travel=%.1fms", m.Sequence, m.FromX, m.FromY, m.ToX, m.ToY, m.Clicks, m.TravelMs)
 				present(d)
 				click("旁观")
 				d = await("hiding")
